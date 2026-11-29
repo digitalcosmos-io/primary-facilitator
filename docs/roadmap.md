@@ -77,6 +77,13 @@ Step 3 — run tests as jobs
 Whether this track replaces "an agent session on every node" or runs beside it is open
 (`docs/cluster-bootstrap.md` → "Open decisions").
 
+## Integration track — a package projects discover and use
+
+The facilitator as an independent package: a command a project's workflow discovers, a
+versioned machine-readable interface, the project's own manifest, a consumer kit. Design:
+`docs/integration.md`; stages I1–I8: `docs/implementation-plan.md` → "Integration track".
+The repository's knowledge graph is in `okf/`.
+
 ## Phase 2 — containerised runner (Docker-in-Docker)
 
 Replace the hand-built node with a reproducible runner image, one or more per node, each with a

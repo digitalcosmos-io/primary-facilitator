@@ -206,6 +206,29 @@ cmd_project_capacity() {
   done
 }
 
+# The same facts as project-capacity, tab-separated, for the command-line interface:
+#   node  <name> <alloc_millicpu> <alloc_Mi> <free_millicpu> <free_Mi>
+#   size  <stage> <label> <millicpu> <Mi> <fits_now> <fits_ever> <runs_at_once> <chosen 0|1>
+cmd_project_capacity_raw() {
+  local nodes s sizes label cpus mem chosen first
+  need_project
+  nodes=$(node_capacity)
+  [ -z "$nodes" ] || printf '%s\n' "$nodes" | awk '{ printf "node\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, $4, $5 }'
+  for s in $(stages); do
+    sizes=$(stage_sizes "$s")
+    first=$(printf '%s\n' "$sizes" | head -n 1 | cut -d' ' -f1)
+    chosen=$(printf '%s\n' "$sizes" | while read -r label cpus mem; do
+      [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && echo "$label" || true
+    done | tail -n 1)
+    printf '%s\n' "$sizes" | while read -r label cpus mem; do
+      printf 'size\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$s" "$label" "$(to_millicpu "$cpus")" "$(to_mi "$mem")" \
+        "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" "$(printf '%s\n' "$nodes" | fits 2 3 "$cpus" "$mem")" \
+        "$(printf '%s\n' "$nodes" | awk -v c="$(to_millicpu "$cpus")" -v m="$(to_mi "$mem")" '{ a = int($4 / c); b = int($5 / m); n += (a < b ? a : b) } END { print n + 0 }')" \
+        "$([ "$label" = "${chosen:-$first}" ] && echo 1 || echo 0)"
+    done
+  done
+}
+
 # ---------------------------------------------------------------- project-sync
 
 cmd_project_sync() {
@@ -272,10 +295,12 @@ spec:
           resources:
             requests: {cpu: 50m, memory: 64Mi}
           volumeMounts:
-            - {name: checkout, mountPath: /src/$PROJECT, readOnly: true}
+            # Only the repository's .git directory: commits and refs of every worktree, and
+            # none of the working tree, where gitignored credentials live.
+            - {name: repository, mountPath: /src/$PROJECT, readOnly: true}
       volumes:
-        - name: checkout
-          hostPath: {path: "$(expand_home "$(pget checkout)")", type: Directory}
+        - name: repository
+          hostPath: {path: "$(expand_home "$(pget checkout)")/.git", type: Directory}
 ---
 apiVersion: v1
 kind: Service
@@ -324,6 +349,7 @@ case ${1:-} in
   list) cmd_project_list ;;
   check) cmd_project_check ;;
   capacity) cmd_project_capacity ;;
+  capacity-raw) cmd_project_capacity_raw ;;
   sync) cmd_project_sync ;;
   *) die "usage: $0 add|list|check|capacity|sync" ;;
 esac

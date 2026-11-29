@@ -1,0 +1,107 @@
+{
+ "@context": "../context.jsonld",
+ "@graph": [
+  {
+   "@id": "pf:DirMake",
+   "@type": "okf:Entity",
+   "label": "make/",
+   "kind": "directory",
+   "path": "make",
+   "description": "One file per command group; each starts with the group's title line.",
+   "subsystem": "pf:DevGates",
+   "source": "make"
+  },
+  {
+   "@id": "pf:DirScripts",
+   "@type": "okf:Entity",
+   "label": "scripts/",
+   "kind": "directory",
+   "path": "scripts",
+   "description": "What the make targets run: one script per group, shared code in lib/.",
+   "subsystem": "pf:DevGates",
+   "source": "scripts"
+  },
+  {
+   "@id": "pf:DirConfig",
+   "@type": "okf:Entity",
+   "label": "config/",
+   "kind": "directory",
+   "path": "config",
+   "description": "Templates of the files the operator edits; real ones live in the gitignored config/local/.",
+   "subsystem": "pf:LocalConfiguration",
+   "source": "config",
+   "relatesTo": [
+    {
+     "predicate": "describedBy",
+     "target": "cfg:Configuration"
+    }
+   ]
+  },
+  {
+   "@id": "pf:DirRunners",
+   "@type": "okf:Entity",
+   "label": "runners/",
+   "kind": "directory",
+   "path": "runners",
+   "description": "What runs on the cluster: the runner image and the cluster manifests. Has its own graph in runners/okf/.",
+   "subsystem": "pf:RunnerImage",
+   "source": "runners",
+   "relatesTo": [
+    {
+     "predicate": "describedBy",
+     "target": "run:Runners"
+    }
+   ]
+  },
+  {
+   "@id": "pf:DirTests",
+   "@type": "okf:Entity",
+   "label": "tests/",
+   "kind": "directory",
+   "path": "tests",
+   "description": "End-to-end tests: against disposable SSH hosts, a throwaway repository, or no cluster at all.",
+   "subsystem": "pf:DevGates",
+   "source": "tests"
+  },
+  {
+   "@id": "pf:DirDocs",
+   "@type": "okf:Entity",
+   "label": "docs/",
+   "kind": "directory",
+   "path": "docs",
+   "description": "Architecture, plans, the project contract, the integration design, findings from real runs.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "docs"
+  },
+  {
+   "@id": "pf:DirOkf",
+   "@type": "okf:Entity",
+   "label": "okf/",
+   "kind": "directory",
+   "path": "okf",
+   "description": "This graph.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "okf"
+  },
+  {
+   "@id": "pf:DirBin",
+   "@type": "okf:Entity",
+   "label": "bin/",
+   "kind": "directory",
+   "path": "bin",
+   "description": "The pf command: the one thing installed onto PATH, and how a project finds this installation.",
+   "subsystem": "pf:ConsumerInterface",
+   "source": "bin"
+  },
+  {
+   "@id": "pf:DirControl",
+   "@type": "okf:Entity",
+   "label": "control/",
+   "kind": "directory",
+   "path": "control",
+   "description": "Placeholder for the Python command-line interface and the optional supervisor.",
+   "subsystem": "pf:Supervisor",
+   "source": "control"
+  }
+ ]
+}

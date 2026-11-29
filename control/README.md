@@ -1,12 +1,6 @@
-# Control node (phase 1)
+# Supervisor (optional, planned)
 
-Not implemented yet. The `fleet` CLI and the dispatcher that run on the operator's machine and
-drive every node over SSH + tmux.
-
-```
-fleet               entry point: check | doctor | status | start | stop | send | attach | logs | drain
-lib/                ssh transport, tmux session handling, inventory and profile loading
-dispatcher/         lanes, roles and item assignment
-```
-
-Build order and open decisions: `docs/roadmap.md` → Phase 1.
+Nothing here yet. A project with its own orchestrator does not need one: it uses the `pf`
+command (`bin/pf`, `docs/integration.md`). This directory is kept for an optional orchestrator
+on the primary for projects that have none, built on the same interface a project uses
+(`docs/implementation-plan.md`, stage 8; the pattern is `docs/dispatch-model.md`).

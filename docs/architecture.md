@@ -1,5 +1,10 @@
 # Architecture
 
+> **Read `docs/integration.md` first.** The current design is a package that provides a cluster
+> and a view of its resources to a project's own agentic workflow. This document describes the
+> earlier shape — the facilitator driving an agent session on every node — which remains a
+> possible optional layer; its vocabulary is still used throughout.
+
 ## Vocabulary
 
 | Term | Meaning |

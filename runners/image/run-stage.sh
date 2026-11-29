@@ -4,6 +4,8 @@
 # Inputs (environment, set by the job):
 #   PF_REPOSITORY   where to fetch from            PF_REF       the commit (or ref) under test
 #   PF_COMMAND      the stage command               PF_STAGE     its name, for the log
+#   PF_FETCH_DEPTH  how much history to fetch: 1 (default) the commit alone, N that many
+#                   commits back, 0 everything reachable from it
 #   PF_SECRET_FILES "id=target id=target …": files mounted at /pf/secret-files/<id>, and where
 #                   the stage needs them, relative to the checkout
 #   CODE_HOST_TOKEN optional; used for an https fetch, never written to disk or to the log
@@ -33,7 +35,14 @@ fi
 rm -rf "$CHECKOUT"
 git init -q "$CHECKOUT"
 git -C "$CHECKOUT" remote add origin "$PF_REPOSITORY"
-if ! git -C "$CHECKOUT" fetch -q --depth 1 origin "$PF_REF"; then
+wanted=${PF_FETCH_DEPTH:-1}
+case $wanted in
+  0) depth='' ;;
+  *[!0-9]*) log "PF_FETCH_DEPTH must be a number"; exit 91 ;;
+  *) depth="--depth=$wanted" ;;
+esac
+# shellcheck disable=SC2086
+if ! git -C "$CHECKOUT" fetch -q $depth origin "$PF_REF"; then
   log "could not fetch $PF_REF from the repository"
   exit 90
 fi

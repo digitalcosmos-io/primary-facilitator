@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test of image-build and of the stage runner inside the image, against a throwaway repository.
 # Needs Docker and network access for the base image. Pushes nothing; removes what it builds.
+# shellcheck disable=SC2016  # commands meant to expand inside the job, not here
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=tests/lib.sh
@@ -30,6 +31,9 @@ chmod -R a+rX "$CO"
 make -s project-add NAME=example-project CHECKOUT="$CO" >/dev/null
 sed -i.bak 's|^image_setup =.*|image_setup = image-setup.sh|' "$P"
 
+sed -i.bak 's|^image_setup =.*|image_setup = ../../etc/hostname|' "$P"
+expect fail "without '..'" 'image_setup may not point outside the project' make -s image-build DRY_RUN=1
+sed -i.bak 's|^image_setup =.*|image_setup = image-setup.sh|' "$P"
 expect 0 'docker build' 'image-build DRY_RUN prints the plan' make -s image-build DRY_RUN=1
 expect 0 'built localhost' 'image-build builds the image' make -s image-build
 IMG=$(sed -n 's/^built \(localhost[^ ]*\).*/\1/p' "$OUT")
@@ -63,6 +67,11 @@ ok 'the stage sees its size and its secret file, and the token is not printed'
 expect 7 'finished with exit code 7' "the stage's exit code is the job's" run 'sh -c "exit 7"'
 expect 90 'could not fetch' 'an unknown commit is a fetch failure, not a test failure' \
   run 'make hello' -e PF_REF=0000000000000000000000000000000000000000
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m second
+REF=$(git -C "$CO" rev-parse HEAD)
+expect 0 '^count=1$' 'by default a job fetches the commit alone' run 'echo count=$(git rev-list --count HEAD)'
+expect 0 '^count=2$' 'PF_FETCH_DEPTH=0 fetches the history too' run 'echo count=$(git rev-list --count HEAD)' -e PF_FETCH_DEPTH=0
+expect 91 'must be a number' 'a fetch depth that is not a number is bad input' run 'true' -e PF_FETCH_DEPTH=all
 expect 0 'Compose' 'the image carries the Docker client with compose' \
   docker run --rm --entrypoint docker "$IMG" compose version
 printf 'all %d checks passed\n' "$n"

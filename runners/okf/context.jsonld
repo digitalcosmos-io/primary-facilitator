@@ -1,0 +1,84 @@
+{
+ "@context": {
+  "schema": "https://schema.org/",
+  "xsd": "http://www.w3.org/2001/XMLSchema#",
+  "pf": "urn:primary-facilitator:kg:",
+  "run": "urn:primary-facilitator:kg:runners:",
+  "cfg": "urn:primary-facilitator:kg:config:",
+  "okf": "urn:okf:",
+  "label": "schema:name",
+  "description": "schema:description",
+  "okf:Entity": {
+   "@id": "okf:Entity",
+   "comment": "A thing this repository holds: a command, a script, a directory, a document, a manifest"
+  },
+  "okf:Subsystem": {
+   "@id": "okf:Subsystem",
+   "comment": "A concern that crosses files: a stage of the build order, an interface"
+  },
+  "okf:Invariant": {
+   "@id": "okf:Invariant",
+   "comment": "A load-bearing rule that must hold, and what holds it"
+  },
+  "path": {
+   "@id": "pf:path",
+   "comment": "Repository-relative path of the thing"
+  },
+  "kind": {
+   "@id": "pf:kind",
+   "comment": "command | script | directory | document | manifest | test | template"
+  },
+  "status": {
+   "@id": "pf:status",
+   "comment": "done (run for real) | written (code exists, dry-run only) | planned (no code)"
+  },
+  "group": {
+   "@id": "pf:group",
+   "comment": "The make group a command belongs to"
+  },
+  "source": {
+   "@id": "schema:citation",
+   "comment": "Where in the repository this fact lives - read that, not this"
+  },
+  "partOf": {
+   "@id": "schema:isPartOf",
+   "@type": "@id"
+  },
+  "subsystem": {
+   "@id": "pf:subsystem",
+   "@type": "@id"
+  },
+  "relatesTo": {
+   "@id": "okf:relatesTo",
+   "@container": "@set",
+   "comment": "Edges to other nodes; each is an object with predicate + target"
+  },
+  "predicate": {
+   "@id": "okf:predicate"
+  },
+  "target": {
+   "@id": "okf:target",
+   "@type": "@id"
+  },
+  "rule": {
+   "@id": "okf:rule",
+   "comment": "The normative statement of an invariant"
+  },
+  "rationale": {
+   "@id": "okf:rationale"
+  },
+  "mechanism": {
+   "@id": "okf:mechanism",
+   "comment": "What makes an invariant hold: gate | test | code | none (stated only); joined with ' + '"
+  },
+  "enforcedBy": {
+   "@id": "okf:enforcedBy",
+   "@type": "@id",
+   "@container": "@set"
+  },
+  "verify": {
+   "@id": "pf:verify",
+   "comment": "The command that proves a change to this thing is correct"
+  }
+ }
+}

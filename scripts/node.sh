@@ -232,11 +232,117 @@ cmd_node_forget() {
 }
 
 
+# ---------------------------------------------------------------- node-poweroff / node-reboot / node-resume
+
+POWER_NOTE=primary-facilitator/power
+
+have_cluster() { [ -f "$KUBECONFIG_FILE" ] && kc get nodes >/dev/null 2>&1; }
+
+# The cluster nodes to act on: role agent only (the primary is never in the list), or NODE=.
+power_targets() { nodes_selected | awk '$4 == "agent" { print $1 }'; }
+
+# Refuses while test runs are executing on a target, unless FORCE=1: powering a machine off
+# under a run loses it.
+refuse_running_runs() { # TARGETS
+  local busy
+  have_cluster || return 0
+  busy=$(kc get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Running \
+    -o jsonpath='{range .items[*]}{.spec.nodeName} {.metadata.labels.primary-facilitator/run}{"\n"}{end}' 2>/dev/null |
+    awk -v t=" $(printf '%s' "$1" | tr '\n' ' ') " 'index(t, " " $1 " ") { printf "  %s on %s\n", $2, $1 }')
+  [ -z "$busy" ] || [ "${FORCE:-0}" = 1 ] ||
+    die "test runs are executing on these machines; wait, cancel them (make test-cancel), or add FORCE=1:
+$busy"
+}
+
+# power ACTION WHY — cordon each target so nothing new lands on it, then ask it to power off or
+# reboot a second later (so the SSH command returns cleanly).
+power() {
+  local action=$1 targets name
+  targets=$(power_targets)
+  [ -n "$targets" ] || die "no cluster node selected"
+  if dry; then
+    for name in $targets; do
+      plan @local "kubectl cordon $name; kubectl annotate node $name $POWER_NOTE=$action"
+      plan "$name" "sudo -n systemctl $action"
+    done
+    return 0
+  fi
+  refuse_running_runs "$targets"
+  confirm "$(printf '%s' "$action" | sed 's/poweroff/Power off/; s/reboot/Reboot/') $(printf '%s' "$targets" | tr '\n' ' ')? The primary is not touched."
+  for name in $targets; do
+    if ! pf_ssh "$name" true </dev/null 2>/dev/null; then say "$name: not reachable (already off?)"; continue; fi
+    if have_cluster && kc get "node/$name" >/dev/null 2>&1; then
+      kc cordon "$name" >/dev/null
+      kc annotate --overwrite "node/$name" "$POWER_NOTE=$action" >/dev/null
+    fi
+    BOOT_IDS="$BOOT_IDS$name=$(pf_ssh "$name" 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null) "
+    pf_ssh "$name" "sudo -n sh -c '(sleep 1; systemctl $action) >/dev/null 2>&1 &'" </dev/null
+    say "$name: $action requested"
+  done
+}
+
+cmd_node_poweroff() {
+  BOOT_IDS=''
+  power poweroff
+  dry || say "Powered-off machines stay out of scheduling. After switching them on: make node-resume"
+}
+
+# resume_one NAME — once the node is Ready again, let the scheduler use it.
+resume_one() {
+  local name=$1 i=0
+  have_cluster && kc get "node/$name" >/dev/null 2>&1 || return 0
+  until kc wait --for=condition=Ready "node/$name" --timeout=10s >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 30 ] || { warn "$name: not Ready in the cluster yet; run make node-resume later"; return 1; }
+  done
+  kc uncordon "$name" >/dev/null
+  kc annotate "node/$name" "$POWER_NOTE-" >/dev/null
+  say "$name: Ready and schedulable"
+}
+
+cmd_node_reboot() {
+  local name before now i failed=0
+  BOOT_IDS=''
+  power reboot
+  dry && return
+  for name in $(power_targets); do
+    before=$(printf '%s' "$BOOT_IDS" | tr ' ' '\n' | sed -n "s/^$name=//p")
+    [ -n "$before" ] || continue
+    i=0
+    until now=$(pf_ssh "$name" 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null) && [ -n "$now" ] && [ "$now" != "$before" ]; do
+      i=$((i + 1))
+      if [ "$i" -ge 60 ]; then warn "$name: did not come back within 5 minutes"; failed=1; continue 2; fi
+      sleep 5
+    done
+    say "$name: back up"
+    resume_one "$name" || failed=1
+  done
+  [ "$failed" = 0 ] || die "not every machine came back; see above"
+}
+
+# Machines this tool took out of scheduling (node-poweroff, or a reboot that was not waited out).
+cmd_node_resume() {
+  local name note failed=0 any=0
+  have_cluster || die "no cluster to resume nodes in"
+  for name in $(power_targets); do
+    note=$(kc get "node/$name" -o jsonpath="{.metadata.annotations.primary-facilitator/power}" 2>/dev/null || true)
+    [ -n "$note" ] || continue
+    any=1
+    if dry; then plan @local "wait for node/$name to be Ready; kubectl uncordon $name"; continue; fi
+    resume_one "$name" || failed=1
+  done
+  [ "$any" = 1 ] || say "no machine is waiting to be resumed"
+  [ "$failed" = 0 ] || die "some machines are not Ready yet (still booting, or still off)"
+}
+
 case ${1:-} in
   add) cmd_node_add ;;
   enroll) cmd_node_enroll ;;
   check) cmd_node_check ;;
   list) cmd_node_list ;;
   forget) cmd_node_forget ;;
-  *) die "usage: $0 add|enroll|check|list|forget" ;;
+  poweroff) cmd_node_poweroff ;;
+  reboot) cmd_node_reboot ;;
+  resume) cmd_node_resume ;;
+  *) die "usage: $0 add|enroll|check|list|forget|poweroff|reboot|resume" ;;
 esac

@@ -51,7 +51,7 @@ tool() {
 }
 
 cmd_primary_check() {
-  local os addr v k3s busy hits mem disk sync sleep_mode agent_cli code_cli
+  local os addr v k3s busy hits mem disk pct floor sync sleep_mode agent_cli code_cli
   if dry; then plan @local "read-only checks of this machine: tools, resources, ports, k3s, configuration"; return; fi
   printf '%-5s %-18s %s\n' STATE CHECK DETAIL
 
@@ -78,7 +78,15 @@ cmd_primary_check() {
     if [ -f /sys/fs/cgroup/cgroup.controllers ]; then row ok cgroup v2; else row warn cgroup "v1 — k3s prefers v2"; fi
   fi
   disk=$(df -Pk / | awk 'NR==2 {printf "%.0f", $4/1048576}')
-  if [ "$disk" -ge 20 ]; then row ok disk "${disk} GB free on /"; else row warn disk "${disk} GB free on / — images and worktrees need room"; fi
+  pct=$(df -Pk / | awk 'NR==2 {printf "%.0f", $4 * 100 / $2}')
+  if grep -qs 'eviction-hard' "$K3S_CONFIG"; then floor=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi); floor=${floor%Gi}
+  else floor=''; fi
+  if [ -z "$floor" ] && [ "$pct" -lt 7 ]; then
+    row FAIL disk "${disk} GB free on / is only ${pct}% — below 5% k3s evicts its pods (the registry first). Free space, or re-run make cluster-init to apply primary_min_free_disk"
+  elif [ -n "$floor" ] && [ "$disk" -le "$((floor + 2))" ]; then
+    row FAIL disk "${disk} GB free on / — at ${floor} GB k3s evicts its pods (the registry first)"
+  elif [ "$disk" -ge 20 ]; then row ok disk "${disk} GB free on / (${pct}%)"
+  else row warn disk "${disk} GB free on / — images and worktrees need room"; fi
   if have timedatectl; then
     sync=$(timedatectl show -p NTPSynchronized --value 2>/dev/null || true)
     if [ "$sync" = yes ]; then row ok clock synchronised; else row warn clock "not synchronised — node certificates depend on time"; fi
@@ -133,8 +141,40 @@ cmd_primary_check() {
   say "ready. Next: make node-add / node-enroll, then make cluster-init"
 }
 
+# ---------------------------------------------------------------- the pf command
+
+# Where a project looks: the command on PATH, and a file that says where it is without running it.
+cli_paths() {
+  CLI_BIN=${BIN_DIR:-$HOME/.local/bin}/pf
+  CLI_ENDPOINT=${XDG_CONFIG_HOME:-$HOME/.config}/primary-facilitator/endpoint.json
+}
+
+cmd_primary_install_cli() {
+  cli_paths
+  if dry; then plan @local "ln -s $ROOT/bin/pf $CLI_BIN; write $CLI_ENDPOINT"; return; fi
+  if [ -e "$CLI_BIN" ] && [ "$(readlink "$CLI_BIN" 2>/dev/null || true)" != "$ROOT/bin/pf" ]; then
+    die "$CLI_BIN exists and is not this installation's; remove it first"
+  fi
+  mkdir -p "${CLI_BIN%/*}" "${CLI_ENDPOINT%/*}"
+  ln -sfn "$ROOT/bin/pf" "$CLI_BIN"
+  printf '{\n "command": "%s",\n "root": "%s",\n "contract": %s,\n "version": "%s"\n}\n' \
+    "$CLI_BIN" "$ROOT" "$(sed -n 's/^CONTRACT = //p' "$ROOT/bin/pf")" "$(cat "$ROOT/VERSION")" >"$CLI_ENDPOINT"
+  say "installed $CLI_BIN -> $ROOT/bin/pf; discovery file $CLI_ENDPOINT"
+  case ":$PATH:" in *":${CLI_BIN%/*}:"*) ;; *) warn "${CLI_BIN%/*} is not on PATH; add it so projects can find pf" ;; esac
+}
+
+cmd_primary_uninstall_cli() {
+  cli_paths
+  if dry; then plan @local "rm $CLI_BIN $CLI_ENDPOINT"; return; fi
+  [ "$(readlink "$CLI_BIN" 2>/dev/null || true)" != "$ROOT/bin/pf" ] || rm -f "$CLI_BIN"
+  rm -f "$CLI_ENDPOINT"
+  say "removed the pf link and the discovery file"
+}
+
 case ${1:-} in
   init) cmd_primary_init ;;
+  install-cli) cmd_primary_install_cli ;;
+  uninstall-cli) cmd_primary_uninstall_cli ;;
   check) cmd_primary_check ;;
-  *) die "usage: $0 init|check" ;;
+  *) die "usage: $0 init|check|install-cli|uninstall-cli" ;;
 esac

@@ -50,4 +50,7 @@ expect 0 'integration .* small .*would queue' 'project-capacity queues at the sm
 printf 'lab-host-a 1000 2000 1000 2000\n' >"$PF_LOCAL_DIR/nodes"
 expect fail 'fits on no node' 'project-check fails a stage no node can ever hold' \
   env PF_NODES_FILE="$PF_LOCAL_DIR/nodes" make -s project-check
+sed -i.bak 's|^pipeline_source =.*|pipeline_source = primary|' "$P"
+mkdir -p "$PF_LOCAL_DIR/state/images" && echo 'pf/example-project-runner:abc123' >"$PF_LOCAL_DIR/state/images/example-project"
+expect 0 'read-only git service' 'project-sync DRY_RUN plans the source service for pipeline_source = primary' make -s project-sync DRY_RUN=1
 printf 'all %d checks passed\n' "$n"

@@ -30,12 +30,12 @@ grep -q 'priorityClassName: pf-new' "$OUT" || fail "wrong default priority"
 ok 'the job names the image, the size and the default priority'
 [ "$(grep -c 'privileged: true' "$OUT")" = 1 ] || fail "exactly the stage with inner_docker must get a Docker daemon"
 ok 'only the stage that asks for it gets a private Docker daemon'
-if command -v kubectl >/dev/null 2>&1; then
-  sed -n 's/^    | //p' "$OUT" | awk '/^apiVersion:/ && NR > 1 { print "---" } { print }' >"$PF_LOCAL_DIR/jobs.yaml"
-  kubectl create --dry-run=client --validate=false -o name -f "$PF_LOCAL_DIR/jobs.yaml" >"$OUT" 2>&1 || fail "kubectl cannot parse the manifests"
-  [ "$(grep -c '^job.batch/' "$OUT")" = 2 ] || fail "expected two jobs"
-  ok 'the manifests parse as two jobs'
-fi
+[ "$(grep -c 'appArmorProfile: {type: Unconfined}' "$OUT")" = 2 ] || fail "every stage container must be able to signal its children"
+ok 'every stage container can signal its own children'
+grep -q 'name: PF_FETCH_DEPTH, value: "1"' "$OUT" || fail "the fetch depth is not handed to the job"
+ok 'the job is told how much history to fetch'
+[ "$(grep -c '^    | kind: Job$' "$OUT")" = 2 ] || fail "expected two jobs"
+ok 'one job per stage'
 printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"
 expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large

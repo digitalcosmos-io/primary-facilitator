@@ -49,6 +49,12 @@ See `docs/findings/stack-sizing.md`.
   first; the facilitator picks by what is free.
 - **A listing of what a commit touches**, so a run is sized by what changed, not for the worst case.
 
+## Being a consumer of an installed facilitator
+
+How a project finds the facilitator, what it may call and what it adds to its own tree (a
+manifest, a presence check, an executor switch, a graph node) is `docs/integration.md`. A
+project must keep working, unchanged, where no facilitator is installed.
+
 ## Recommended
 
 - Use the node / runner identity in claims so a dead holder can be identified.

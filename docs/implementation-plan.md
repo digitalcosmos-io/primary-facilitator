@@ -17,8 +17,9 @@ State: **done** = run for real · **written** = code exists, dry-run only · **p
 | 5 | Register a project | `project-*` | done |
 | 6 | Runner image | `image-*` | done |
 | 7 | Tests as jobs | `test-*` | core done |
-| 8 | Supervisor | `supervisor-*` | planned |
-| 9 | Day-two operations | `cluster-*`, `node-*` | planned |
+| 8 | Supervisor (optional, see the integration track) | `supervisor-*` | planned |
+| 9 | Day-two operations | `cluster-*`, `node-*` | partly written |
+| I1–I8 | Integration track: a package projects discover and use | `pf` | planned |
 
 Rules for every stage: targets are `<group>-<action>`; each supports `DRY_RUN=1` and is safe to
 repeat; everything real stays under `config/local/`; on a node, only things this tool created are
@@ -185,6 +186,9 @@ How a job is built:
   (`pipeline_source = primary`): `project-sync` then runs a read-only git service in the
   project's namespace over the primary's checkout, reachable from pods only, so unpushed
   commits can be tested and no token leaves the primary.
+- **The stage container is not confined by the runtime's default AppArmor profile**, which on
+  some nodes refuses a process a signal to its own child; without this `timeout` and every
+  test harness that stops a helper hang (`docs/findings/first-test-jobs.md`).
 - **The deadline counts from when the pod starts**, not from submission: a queued run does not
   time out in the queue.
 
@@ -243,6 +247,7 @@ and none of them stops the supervisor: it re-reads capacity each round.
 |---|---|---|
 | Add a machine later | `node-add` → `node-enroll NODE=…` → `node-prepare NODE=…` → `node-check NODE=…` → `cluster-join NODE=…`. Other nodes are not contacted. The new capacity is used from the next round. | written (`node-prepare` planned) |
 | Take a machine out for a while | `cluster-drain NODE=…`: no new test runs land there, running ones finish (or are moved after `TIMEOUT=`). `cluster-resume NODE=…` brings it back. k3s stays installed. | planned |
+| Switch the lab off, or restart it | `node-poweroff` / `node-reboot` (all cluster nodes, or `NODE=…`; the primary is never included). Both refuse while runs execute on a target and take the node out of scheduling first. A reboot waits for the machine to come back and resumes it; after a power-off, `node-resume` once the machines are on again. Switching machines on is by hand (wake-on-LAN is not implemented). | written; exercised with `DRY_RUN=1` and against disposable hosts only |
 | Remove a machine from the cluster | `cluster-leave NODE=…`: drain, delete it from the cluster, uninstall k3s there. The machine stays enrolled and can re-join. | written |
 | Remove a machine entirely | `cluster-leave NODE=…` → `node-forget NODE=…`: also removes the fleet key, the sudo rule and whatever `node-prepare` changed. | written (undo of `node-prepare` planned) |
 | A machine died or is unreachable | `cluster-leave NODE=… FORCE=1`: delete it from the cluster without contacting it; runs that were on it are reported as lost and re-queued. When it comes back, `cluster-leave` once more cleans it, or `cluster-join` re-adds it. | planned |
@@ -269,10 +274,55 @@ What must hold, and gets tested with disposable hosts before real ones:
 | `node-reserve NODE=… CPU=… MEM=…` | Change what a node keeps back for its other workload. |
 | `primary-backup` | Archive `config/local/` (the fleet key, kubeconfig, profiles) to a path the operator names. Losing it means re-enrolling every node. |
 
+## Integration track — a package projects discover and use
+
+Design and reasons: `docs/integration.md`. The stages above make a cluster and run jobs for a
+project the operator registered by hand. This track turns that into an independent package a
+project's own agentic workflow finds and uses without anyone registering anything, and that the
+project still works without. **The facilitator provides resources; the project orchestrates.**
+
+| # | Stage | Delivers | State |
+|---|---|---|---|
+| I1 | Package and entry point | `bin/pf` runnable from any directory; `VERSION`; `make primary-install-cli` links it onto `PATH` and writes the well-known endpoint file; `pf version`, `pf doctor` | written, tested |
+| I2 | Machine-readable interface (contract 1) | `--json` for `discover`, `capacity`, `run`, `status`; the exit codes; the JSON shapes written down and held by a test; contract number in every answer | written, tested (`run` gives one final object, not yet an event stream) |
+| I3 | The manifest moves into the project | `.facilitator/project.conf` in the project, found from the current directory (worktrees included); local overlay for secrets, quota and decisions; `pf project init` writes the template there; first use ensures namespace, source service and image | written, tested against a throwaway project; no real project carries a manifest yet |
+| I4 | Resource overview for workflows | `pf capacity`: nodes, per-stage sizes and fit, runs that fit now, the primary's own free CPU and memory, one line of advice a workflow can act on | written, tested (the advice line is not yet there) |
+| I5 | Consumer kit | `consumer/`: a discover-or-fall-back shell helper, a make fragment for the executor switch, a health-check row, an agent instruction file, a graph-node snippet — each copyable on its own and tested against a throwaway project | planned |
+| I6 | First consumer | In a real project, through that project's own change process: the manifest, the presence row, the executor switch on its verify entry point, size awareness, capacity-aware fan-out. Measured before and after | planned |
+| I7 | Autonomy and safety | Fair shares between projects; retry of a run lost with its node; cleanup; `discover` answers "not usable" when nodes are off, and optionally wakes them; nothing a consumer can ask for touches another project | planned |
+| I8 | Release | Versioning and a changelog, compatibility rule for the contract number, install and uninstall, the repository made public | planned |
+
+Order and what each needs:
+
+1. **I1 → I2 → I4** need nothing from any project and are testable here with a throwaway
+   repository. I2 is where the Python command-line interface starts (JSON in shell is the wrong
+   tool); the existing shell scripts stay as they are for bootstrap and are called by it.
+2. **I3** changes where a profile lives. The current `config/local/projects/<name>.conf` keeps
+   working as the local overlay, so nothing registered today breaks.
+3. **I5** is written against the test project of I2, then **I6** applies it to a real one.
+   I6 is the only stage that changes another repository, and it does so by that repository's rules.
+4. **I7 and I8** harden what the first consumer shows is actually used.
+
+Done when: in a project that carries a manifest, on a machine where `pf` is installed, an agent
+runs the project's ordinary verify command in a worktree and the stage executes on the cluster,
+sized by what is free — and on a machine without `pf`, the same command runs locally with one
+line saying so.
+
+What this changes in the stages above:
+
+- **Stage 8 (supervisor) becomes optional.** A project with its own orchestrator does not need
+  one. It stays in the plan for projects that have none, built on the same interface a
+  consumer uses rather than on private access.
+- **`project-add` and the hand-written profile** become the fallback for a project that carries
+  no manifest.
+- **The knowledge graph** (`okf/`) is how a consumer's graph refers to this package; the gate
+  `make dev-okf` keeps it in step with the tree.
+
 ## Decisions needed before the stage that depends on them
 
 | Before | Decision | Leaning |
 |---|---|---|
 | 3 | Is the primary the k3s server, given it may sleep or reboot? | Yes for now; `primary-check` warns when sleep is enabled |
+| I1 | Is the facilitator a provider that projects call, or an orchestrator that drives them? | Provider (`docs/integration.md`); an orchestrator stays possible as an optional layer |
 | 8 | Does "all agent sessions on the primary" replace roadmap phase 1 (a session on every node)? | Yes; phase 1's inventory, lanes and roles carry over, its tmux-on-node transport does not |
 | 8 | Supervisor language | Python, standard library only, as already decided for `control/`; shell stays for bootstrap |

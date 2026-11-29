@@ -32,6 +32,15 @@ user-defined networks. Sections under "Open" were not exercised.
   primary under `localhost`, pulled by all four nodes under the cluster-wide registry name.
   Writing the registry mapping restarts a node's agent; nodes stayed `Ready` throughout.
 
+- **A nearly full disk on the primary took the registry down.** The kubelet's default is to
+  evict pods when less than 5% of the disk is free. On a workstation with a large disk that is
+  tens of GB still free: the node reported disk pressure, the registry pod was evicted and its
+  replacement could not be scheduled, so nothing could be pushed. `cluster-init` now sets an
+  absolute floor instead (`primary_min_free_disk`, default 5Gi), `primary-check` fails when
+  the disk is near the floor in force, `cluster-status` prints any pressure a node reports, and
+  `pf discover` answers "not usable" while the registry is down. Applying the floor to an
+  existing cluster means running `make cluster-init` again.
+
 ## Consequences
 
 - Stage 3 of `docs/implementation-plan.md` (`cluster-init`, `cluster-join`, `cluster-status`)

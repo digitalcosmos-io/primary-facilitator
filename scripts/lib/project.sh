@@ -14,6 +14,15 @@ pget() { conf_get "$1" "$PROFILE"; }
 # Sets PROJECT and PROFILE. With one registered project, PROJECT= may be left out.
 need_project() {
   local found
+  # The command-line interface hands over the profile it resolved (a project's own manifest
+  # merged with the local overlay); everything else finds one by name.
+  if [ -n "${PF_PROFILE:-}" ]; then
+    PROFILE=$PF_PROFILE
+    [ -f "$PROFILE" ] || die "no profile $PROFILE"
+    PROJECT=$(pget name)
+    [ -n "$PROJECT" ] || die "$PROFILE names no project"
+    return
+  fi
   if [ -z "$PROJECT" ]; then
     found=$(find "$PROJECTS" -maxdepth 1 -name '*.conf' 2>/dev/null | sort || true)
     [ -n "$found" ] || die "no project registered; start with: make project-add NAME=… CHECKOUT=…"

@@ -1,0 +1,625 @@
+{
+ "@context": "../context.jsonld",
+ "@graph": [
+  {
+   "@id": "pf:CmdClusterDestroy",
+   "@type": "okf:Entity",
+   "label": "make cluster-destroy",
+   "kind": "command",
+   "group": "cluster",
+   "status": "written",
+   "description": "Remove k3s from every node and from this machine (asks to confirm)",
+   "path": "make/cluster.mk",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCluster"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdClusterInit",
+   "@type": "okf:Entity",
+   "label": "make cluster-init",
+   "kind": "command",
+   "group": "cluster",
+   "status": "done",
+   "description": "Install the k3s server on this machine [PRIMARY_ADDR=… K3S_VERSION=… PRIMARY_SCHEDULABLE=1]",
+   "path": "make/cluster.mk",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCluster"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdClusterJoin",
+   "@type": "okf:Entity",
+   "label": "make cluster-join",
+   "kind": "command",
+   "group": "cluster",
+   "status": "done",
+   "description": "Install the k3s agent on every checked node and join it",
+   "path": "make/cluster.mk",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCluster"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdClusterLeave",
+   "@type": "okf:Entity",
+   "label": "make cluster-leave",
+   "kind": "command",
+   "group": "cluster",
+   "status": "written",
+   "description": "Drain NODE=<name>, remove it from the cluster and uninstall k3s there",
+   "path": "make/cluster.mk",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCluster"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdClusterRegistry",
+   "@type": "okf:Entity",
+   "label": "make cluster-registry",
+   "kind": "command",
+   "group": "cluster",
+   "status": "done",
+   "description": "Run the image registry on this machine and point every node at it [REGISTRY_PORT=5000]",
+   "path": "make/cluster.mk",
+   "subsystem": "pf:ClusterServices",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCluster"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdClusterServices",
+   "@type": "okf:Entity",
+   "label": "make cluster-services",
+   "kind": "command",
+   "group": "cluster",
+   "status": "done",
+   "description": "Apply the base manifests: namespace and priority classes for test runs",
+   "path": "make/cluster.mk",
+   "subsystem": "pf:ClusterServices",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCluster"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdClusterStatus",
+   "@type": "okf:Entity",
+   "label": "make cluster-status",
+   "kind": "command",
+   "group": "cluster",
+   "status": "done",
+   "description": "Nodes, readiness, allocatable vs. requested CPU and memory, registry",
+   "path": "make/cluster.mk",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCluster"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdDevLint",
+   "@type": "okf:Entity",
+   "label": "make dev-lint",
+   "kind": "command",
+   "group": "dev",
+   "status": "done",
+   "description": "Run shellcheck over scripts/ and tests/ (uses a container if shellcheck is not installed)",
+   "path": "make/dev.mk",
+   "subsystem": "pf:DevGates",
+   "source": "make/dev.mk",
+   "relatesTo": []
+  },
+  {
+   "@id": "pf:CmdDevOkf",
+   "@type": "okf:Entity",
+   "label": "make dev-okf",
+   "kind": "command",
+   "group": "dev",
+   "status": "done",
+   "description": "Check the knowledge graph: references and paths resolve, every command, script and directory has a node",
+   "path": "make/dev.mk",
+   "subsystem": "pf:DevGates",
+   "source": "make/dev.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptCheckOkf"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdDevTest",
+   "@type": "okf:Entity",
+   "label": "make dev-test",
+   "kind": "command",
+   "group": "dev",
+   "status": "done",
+   "description": "Run the tests: primary-* in a temporary directory, node-* against disposable SSH hosts (needs Docker)",
+   "path": "make/dev.mk",
+   "subsystem": "pf:DevGates",
+   "source": "make/dev.mk",
+   "relatesTo": []
+  },
+  {
+   "@id": "pf:CmdImageBuild",
+   "@type": "okf:Entity",
+   "label": "make image-build",
+   "kind": "command",
+   "group": "image",
+   "status": "done",
+   "description": "Build the runner image from the profile's base, packages and setup script [PROJECT=… FORCE=1]",
+   "path": "make/image.mk",
+   "subsystem": "pf:RunnerImage",
+   "source": "make/image.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptImage"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdImageList",
+   "@type": "okf:Entity",
+   "label": "make image-list",
+   "kind": "command",
+   "group": "image",
+   "status": "done",
+   "description": "Runner images per project: built here, present in the cluster registry",
+   "path": "make/image.mk",
+   "subsystem": "pf:RunnerImage",
+   "source": "make/image.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptImage"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdImagePush",
+   "@type": "okf:Entity",
+   "label": "make image-push",
+   "kind": "command",
+   "group": "image",
+   "status": "done",
+   "description": "Push the runner image to the cluster registry [PROJECT=…]",
+   "path": "make/image.mk",
+   "subsystem": "pf:RunnerImage",
+   "source": "make/image.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptImage"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodeAdd",
+   "@type": "okf:Entity",
+   "label": "make node-add",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Record a machine: NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent [ROLE=agent|ssh-only] [RESERVE_CPU=1 RESERVE_MEM=2Gi]",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodeCheck",
+   "@type": "okf:Entity",
+   "label": "make node-check",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Read-only table: is every node reachable and fit to join",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodeEnroll",
+   "@type": "okf:Entity",
+   "label": "make node-enroll",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Create the fleet key, copy it to the nodes (asks the password once), install the sudo rule [SUDO_RULE=0 to skip]",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodeForget",
+   "@type": "okf:Entity",
+   "label": "make node-forget",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Remove this machine's key and sudo rule from NODE=<name> and drop it from the configuration",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodeList",
+   "@type": "okf:Entity",
+   "label": "make node-list",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "The machines recorded in the local configuration",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodePoweroff",
+   "@type": "okf:Entity",
+   "label": "make node-poweroff",
+   "kind": "command",
+   "group": "node",
+   "status": "written",
+   "description": "Power off every cluster node, never the primary (asks to confirm) [NODE=… FORCE=1 CONFIRM=yes]",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodeReboot",
+   "@type": "okf:Entity",
+   "label": "make node-reboot",
+   "kind": "command",
+   "group": "node",
+   "status": "written",
+   "description": "Reboot every cluster node, never the primary, and wait until each is Ready again [NODE=… FORCE=1 CONFIRM=yes]",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdNodeResume",
+   "@type": "okf:Entity",
+   "label": "make node-resume",
+   "kind": "command",
+   "group": "node",
+   "status": "written",
+   "description": "Put machines back into scheduling after they were powered off and switched on again [NODE=…]",
+   "path": "make/node.mk",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdPrimaryCheck",
+   "@type": "okf:Entity",
+   "label": "make primary-check",
+   "kind": "command",
+   "group": "primary",
+   "status": "done",
+   "description": "Read-only table: does this machine have what the primary needs (tools, ports, address, configuration)",
+   "path": "make/primary.mk",
+   "subsystem": "pf:PrimarySetup",
+   "source": "make/primary.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptPrimary"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdPrimaryInit",
+   "@type": "okf:Entity",
+   "label": "make primary-init",
+   "kind": "command",
+   "group": "primary",
+   "status": "done",
+   "description": "Create the local configuration, the fleet key and record this machine's address [PRIMARY_ADDR=…]",
+   "path": "make/primary.mk",
+   "subsystem": "pf:PrimarySetup",
+   "source": "make/primary.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptPrimary"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdPrimaryInstallCli",
+   "@type": "okf:Entity",
+   "label": "make primary-install-cli",
+   "kind": "command",
+   "group": "primary",
+   "status": "done",
+   "description": "Put the pf command on PATH (a link in ~/.local/bin) so projects can discover this installation [BIN_DIR=…]",
+   "path": "make/primary.mk",
+   "subsystem": "pf:ConsumerInterface",
+   "source": "make/primary.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptPrimary"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdPrimaryUninstallCli",
+   "@type": "okf:Entity",
+   "label": "make primary-uninstall-cli",
+   "kind": "command",
+   "group": "primary",
+   "status": "done",
+   "description": "Remove the pf link and the discovery file",
+   "path": "make/primary.mk",
+   "subsystem": "pf:ConsumerInterface",
+   "source": "make/primary.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptPrimary"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdProjectAdd",
+   "@type": "okf:Entity",
+   "label": "make project-add",
+   "kind": "command",
+   "group": "project",
+   "status": "done",
+   "description": "Create a profile: NAME=example-project [CHECKOUT=~/src/example-project] [REPOSITORY=…]",
+   "path": "make/project.mk",
+   "subsystem": "pf:ProjectRegistration",
+   "source": "make/project.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdProjectCapacity",
+   "@type": "okf:Entity",
+   "label": "make project-capacity",
+   "kind": "command",
+   "group": "project",
+   "status": "done",
+   "description": "Read-only: free capacity per node, and which size of each stage a run would get now [PROJECT=…]",
+   "path": "make/project.mk",
+   "subsystem": "pf:StageSizing",
+   "source": "make/project.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdProjectCheck",
+   "@type": "okf:Entity",
+   "label": "make project-check",
+   "kind": "command",
+   "group": "project",
+   "status": "done",
+   "description": "Read-only table: what the project provides of the contract, and what is missing [PROJECT=…]",
+   "path": "make/project.mk",
+   "subsystem": "pf:ProjectRegistration",
+   "source": "make/project.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdProjectList",
+   "@type": "okf:Entity",
+   "label": "make project-list",
+   "kind": "command",
+   "group": "project",
+   "status": "done",
+   "description": "The registered projects",
+   "path": "make/project.mk",
+   "subsystem": "pf:ProjectRegistration",
+   "source": "make/project.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdProjectSync",
+   "@type": "okf:Entity",
+   "label": "make project-sync",
+   "kind": "command",
+   "group": "project",
+   "status": "done",
+   "description": "Create the project's namespace and quota on the cluster and load its secrets [PROJECT=…]",
+   "path": "make/project.mk",
+   "subsystem": "pf:ProjectRegistration",
+   "source": "make/project.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdTestCancel",
+   "@type": "okf:Entity",
+   "label": "make test-cancel",
+   "kind": "command",
+   "group": "test",
+   "status": "done",
+   "description": "Stop and remove a run: RUN=<id> [PROJECT=…]",
+   "path": "make/test.mk",
+   "subsystem": "pf:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptTest"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdTestLogs",
+   "@type": "okf:Entity",
+   "label": "make test-logs",
+   "kind": "command",
+   "group": "test",
+   "status": "done",
+   "description": "The log of a run: RUN=<id> [PROJECT=…]",
+   "path": "make/test.mk",
+   "subsystem": "pf:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptTest"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdTestQueue",
+   "@type": "okf:Entity",
+   "label": "make test-queue",
+   "kind": "command",
+   "group": "test",
+   "status": "done",
+   "description": "Free capacity per node; running, pending, passed and failed runs per project; why a run waits",
+   "path": "make/test.mk",
+   "subsystem": "pf:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptTest"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdTestRun",
+   "@type": "okf:Entity",
+   "label": "make test-run",
+   "kind": "command",
+   "group": "test",
+   "status": "done",
+   "description": "Run a commit's stages on the cluster and wait for the verdict [REF=HEAD STAGE=… SIZE=… PRIORITY=new|fix|land WAIT=0 PROJECT=…]",
+   "path": "make/test.mk",
+   "subsystem": "pf:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptTest"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CmdTestStatus",
+   "@type": "okf:Entity",
+   "label": "make test-status",
+   "kind": "command",
+   "group": "test",
+   "status": "done",
+   "description": "Runs of a project: stage, size, state, node, duration [PROJECT=…]",
+   "path": "make/test.mk",
+   "subsystem": "pf:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptTest"
+    }
+   ]
+  }
+ ]
+}

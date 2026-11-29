@@ -1,0 +1,81 @@
+{
+ "@context": "./context.jsonld",
+ "@graph": [
+  {
+   "@id": "pf:PrimaryFacilitator",
+   "@type": "schema:SoftwareSourceCode",
+   "label": "primary-facilitator",
+   "description": "An independent package that turns the machines of a home or office lab into a k3s cluster and offers its processors and memory to the agentic workflow of any project: a view of what is free, and verification stages run as jobs. It provides resources; the project's own workflow orchestrates. Project-agnostic: no project is named or assumed in this tree.",
+   "schema:programmingLanguage": [
+    "Bash",
+    "Python"
+   ],
+   "source": [
+    "README.md",
+    "docs/integration.md"
+   ],
+   "schema:hasPart": [
+    {
+     "@id": "pf:PrimarySetup"
+    },
+    {
+     "@id": "pf:NodeLifecycle"
+    },
+    {
+     "@id": "pf:ClusterBootstrap"
+    },
+    {
+     "@id": "pf:ClusterServices"
+    },
+    {
+     "@id": "pf:ProjectRegistration"
+    },
+    {
+     "@id": "pf:RunnerImage"
+    },
+    {
+     "@id": "pf:TestJobs"
+    },
+    {
+     "@id": "pf:StageSizing"
+    },
+    {
+     "@id": "pf:LocalConfiguration"
+    },
+    {
+     "@id": "pf:ConsumerInterface"
+    },
+    {
+     "@id": "pf:Supervisor"
+    },
+    {
+     "@id": "pf:DevGates"
+    },
+    {
+     "@id": "pf:KnowledgeGraph"
+    }
+   ],
+   "okf:knowledgeAnchors": [
+    "README.md",
+    "CLAUDE.md",
+    "docs/implementation-plan.md",
+    "docs/integration.md",
+    "docs/project-contract.md"
+   ],
+   "relatesTo": [
+    {
+     "predicate": "describedBy",
+     "target": "pf:DocReadme"
+    },
+    {
+     "predicate": "hasSubGraph",
+     "target": "run:Runners"
+    },
+    {
+     "predicate": "hasSubGraph",
+     "target": "cfg:Configuration"
+    }
+   ]
+  }
+ ]
+}

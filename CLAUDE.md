@@ -1,9 +1,11 @@
 # primary-facilitator — guidance for agents
 
-Tooling that operates physical lab machines as a fleet of unattended AI agent workers for a
-software project, from one control node. Current focus: **phase 1**, central control over
-existing hand-built machines via SSH + tmux (`docs/roadmap.md`).
-Read `README.md` first, then `docs/architecture.md`.
+An independent package that turns physical lab machines into a k3s cluster, from one primary
+machine, and offers its resources to the agentic workflow of any project: a view of what is
+free, and the project's verification stages run as jobs. It provides resources; the project
+orchestrates.
+Read `README.md` first, then `docs/integration.md` (what this package is to a project) and
+`docs/implementation-plan.md` (what is built). `okf/` is the same repository as a graph.
 
 ## Hard rules
 
@@ -30,7 +32,9 @@ Read `README.md` first, then `docs/architecture.md`.
 
 | Path | What |
 |---|---|
-| `docs/architecture.md` | vocabulary and the shape of a runner |
+| `docs/integration.md` | provider and consumer: discovery, the interface, the manifest in the project |
+| `okf/`, `runners/okf/`, `config/okf/` | the repository as a knowledge graph (JSON-LD); `okf/README.md` is the map |
+| `docs/architecture.md` | vocabulary, and the earlier shape (a session on every node) |
 | `docs/dispatch-model.md` | how the control node surveys, picks, assigns and lands work |
 | `docs/implementation-plan.md` | build order, stage by stage, with the make commands each stage adds and its state |
 | `docs/cluster-bootstrap.md` | plan for the `make` commands that enrol lab machines and form the k3s test cluster |
@@ -38,12 +42,13 @@ Read `README.md` first, then `docs/architecture.md`.
 | `docs/project-contract.md` | what a project must provide to be run |
 | `docs/manual-baseline.md` | the hand-run workflow this automates, and what makes it hard to containerise |
 | `config/inventory.example.yaml` | the fleet inventory schema, by example |
-| `control/` | control-node CLI and dispatcher (phase 1) |
+| `control/` | placeholder for an optional supervisor |
 | `docs/roadmap.md` | phases and open decisions |
 | `runners/k8s/` | cluster manifests: `base/` (namespace, priority classes), `registry/` |
 | `docs/findings/` → `first-test-jobs.md`, `stack-sizing.md` | what real runs showed; read before changing how jobs are built or sized |
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
 | `runners/docker/` | Docker runner (planned) |
+| `bin/pf` | the command a project's workflow uses (contract 1); Python, standard library only |
 | `Makefile`, `make/<group>.mk` | operator commands, one file per group; `make help` lists them |
 | `config/project.example.conf` | template of a project profile (`config/local/projects/<name>.conf`) |
 | `scripts/<group>.sh`, `scripts/lib/` | what the targets run; shared code in `lib/common.sh` |
@@ -63,6 +68,11 @@ Read `README.md` first, then `docs/architecture.md`.
 - A new operator setting is a `key = value` in `config/cluster.example.conf`, read with
   `setting ENV_NAME key default`; never a new local file to edit.
 - Run `make dev-lint` and `make dev-test` before committing a change to `scripts/`.
+- **Add the graph node in the change that adds the thing**: a make target, a script, a test, a
+  top-level directory, a document, a rule. `make dev-okf` names what is missing. A directory
+  gets its own `okf/` only when someone can work inside it without the rest.
+- The facilitator provides resources and never orchestrates a project: no command here chooses
+  work, reads a backlog or assumes a project's workflow (`docs/integration.md`).
 - Claude commands kept in this repository (`.claude/commands/`) are named with the prefix `dd-`.
 - Shell scripts: `set -euo pipefail`, pass `shellcheck`, support `--dry-run` where they change a host.
 - Keep docs short and current; when a decision in `docs/roadmap.md` → "Open decisions" is made,

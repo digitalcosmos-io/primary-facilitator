@@ -16,3 +16,6 @@ inventory.local.*
 .idea/
 .vscode/
 *.log
+
+# Python byte code
+__pycache__/

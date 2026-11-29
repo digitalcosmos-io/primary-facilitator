@@ -30,6 +30,27 @@ workspace gate set, three runs of it submitted at once.
 - **The project's gate set used almost no memory** (around 100–160 MB) and up to 5 CPUs: for
   that stage, CPU is the size that matters.
 
+## A job could not signal its own children
+
+The project's whole gate set, run as a stage, never finished: three runs sat for the full
+60-minute deadline and were killed. They were not slow. Inside the job, `timeout 2 sleep 30`
+never returned and `kill` on a process's own child answered "Permission denied".
+
+Cause, from the node's kernel log: the container runtime's default AppArmor profile denied the
+`signal` operation. On nodes with AppArmor 5 a container's processes carry a stacked label
+(`<profile>//&unconfined`), which the profile's own "signal my peers" rule does not match. So
+every `timeout`, every `kill`, every test harness that stops a helper process silently fails,
+and any suite that waits for a helper to die waits forever.
+
+Fix, in the job only: the stage container sets `appArmorProfile: Unconfined` (and
+`allowPrivilegeEscalation: false`; it still runs as an unprivileged user). Nothing on the node
+is changed. A stage that runs `timeout 2 sleep 30` now reports exit 124 after 2 seconds, and the
+gate set gets past the suites it used to hang in.
+
+Worth keeping in mind for any workload on such nodes: a pod that needs to signal its children
+needs the same setting. How to notice it: a job that is alive, uses no CPU and has a `timeout`
+process older than its own limit.
+
 ## Fixed along the way
 
 - The stage command must travel on the pod, not only on the job, for the runner to read it.

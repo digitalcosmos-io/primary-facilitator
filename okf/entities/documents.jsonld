@@ -1,0 +1,175 @@
+{
+ "@context": "../context.jsonld",
+ "@graph": [
+  {
+   "@id": "pf:DocArchitecture",
+   "@type": "okf:Entity",
+   "label": "architecture.md",
+   "kind": "document",
+   "path": "docs/architecture.md",
+   "description": "Vocabulary and the shape of the earlier design: sessions on every node.",
+   "subsystem": "pf:Supervisor",
+   "source": "docs/architecture.md"
+  },
+  {
+   "@id": "pf:DocRoadmap",
+   "@type": "okf:Entity",
+   "label": "roadmap.md",
+   "kind": "document",
+   "path": "docs/roadmap.md",
+   "description": "Phases, the test-cluster track, open decisions.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "docs/roadmap.md"
+  },
+  {
+   "@id": "pf:DocImplementationPlan",
+   "@type": "okf:Entity",
+   "label": "implementation-plan.md",
+   "kind": "document",
+   "path": "docs/implementation-plan.md",
+   "description": "Build order stage by stage, with each stage's commands and state, and the integration track.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "docs/implementation-plan.md"
+  },
+  {
+   "@id": "pf:DocClusterBootstrap",
+   "@type": "okf:Entity",
+   "label": "cluster-bootstrap.md",
+   "kind": "document",
+   "path": "docs/cluster-bootstrap.md",
+   "description": "How machines become a cluster: input, commands, how the automated parts work.",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "docs/cluster-bootstrap.md"
+  },
+  {
+   "@id": "pf:DocProjectContract",
+   "@type": "okf:Entity",
+   "label": "project-contract.md",
+   "kind": "document",
+   "path": "docs/project-contract.md",
+   "description": "What a project must provide to be run, and the environment a session or job is given.",
+   "subsystem": "pf:ProjectRegistration",
+   "source": "docs/project-contract.md"
+  },
+  {
+   "@id": "pf:DocIntegration",
+   "@type": "okf:Entity",
+   "label": "integration.md",
+   "kind": "document",
+   "path": "docs/integration.md",
+   "description": "How a project's agentic workflow finds and uses the facilitator: discovery, the interface, the manifest, the consumer side.",
+   "subsystem": "pf:ConsumerInterface",
+   "source": "docs/integration.md"
+  },
+  {
+   "@id": "pf:DocDispatchModel",
+   "@type": "okf:Entity",
+   "label": "dispatch-model.md",
+   "kind": "document",
+   "path": "docs/dispatch-model.md",
+   "description": "The survey / pick / assign / collect pattern for an orchestrator on the primary.",
+   "subsystem": "pf:Supervisor",
+   "source": "docs/dispatch-model.md"
+  },
+  {
+   "@id": "pf:DocManualBaseline",
+   "@type": "okf:Entity",
+   "label": "manual-baseline.md",
+   "kind": "document",
+   "path": "docs/manual-baseline.md",
+   "description": "The hand-run workflow this started from, and what resists containerisation.",
+   "subsystem": "pf:Supervisor",
+   "source": "docs/manual-baseline.md"
+  },
+  {
+   "@id": "pf:FindingPipelineRunnerModels",
+   "@type": "okf:Entity",
+   "label": "pipeline-runner-models.md",
+   "kind": "document",
+   "path": "docs/findings/pipeline-runner-models.md",
+   "description": "How hosted pipeline systems run jobs on self-hosted machines, and what was taken from them.",
+   "subsystem": "pf:TestJobs",
+   "source": "docs/findings/pipeline-runner-models.md"
+  },
+  {
+   "@id": "pf:FindingK3sBesideDocker",
+   "@type": "okf:Entity",
+   "label": "k3s-beside-docker.md",
+   "kind": "document",
+   "path": "docs/findings/k3s-beside-docker.md",
+   "description": "The first real cluster: k3s next to an existing Docker daemon.",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "docs/findings/k3s-beside-docker.md"
+  },
+  {
+   "@id": "pf:FindingStackSizing",
+   "@type": "okf:Entity",
+   "label": "stack-sizing.md",
+   "kind": "document",
+   "path": "docs/findings/stack-sizing.md",
+   "description": "Why a single-machine stack limits a cluster, and the size mechanism that follows.",
+   "subsystem": "pf:StageSizing",
+   "source": "docs/findings/stack-sizing.md"
+  },
+  {
+   "@id": "pf:FindingFirstTestJobs",
+   "@type": "okf:Entity",
+   "label": "first-test-jobs.md",
+   "kind": "document",
+   "path": "docs/findings/first-test-jobs.md",
+   "description": "The first test jobs, and the AppArmor signal denial that hung them.",
+   "subsystem": "pf:TestJobs",
+   "source": "docs/findings/first-test-jobs.md"
+  },
+  {
+   "@id": "pf:FindingHeadlessAssignment",
+   "@type": "okf:Entity",
+   "label": "headless-assignment.md",
+   "kind": "document",
+   "path": "docs/findings/headless-assignment.md",
+   "description": "Running an agent assignment non-interactively and reading its event stream.",
+   "subsystem": "pf:Supervisor",
+   "source": "docs/findings/headless-assignment.md"
+  },
+  {
+   "@id": "pf:DocAgentGuidance",
+   "@type": "okf:Entity",
+   "label": "CLAUDE.md",
+   "kind": "document",
+   "path": "CLAUDE.md",
+   "description": "Hard rules and conventions for agents working on this repository.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "CLAUDE.md"
+  },
+  {
+   "@id": "pf:DocReadme",
+   "@type": "okf:Entity",
+   "label": "README.md",
+   "kind": "document",
+   "path": "README.md",
+   "description": "What this is, its status, the layout.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "README.md"
+  },
+  {
+   "@id": "pf:FileVersion",
+   "@type": "okf:Entity",
+   "label": "VERSION",
+   "kind": "document",
+   "path": "VERSION",
+   "description": "The version of this package; the contract number of the interface lives in bin/pf.",
+   "subsystem": "pf:ConsumerInterface",
+   "source": "VERSION"
+  },
+  {
+   "@id": "pf:FileMakefile",
+   "@type": "okf:Entity",
+   "label": "Makefile",
+   "kind": "document",
+   "path": "Makefile",
+   "description": "The entry point: exports, the grouped help, the include of make/*.mk.",
+   "subsystem": "pf:DevGates",
+   "source": "Makefile"
+  }
+ ]
+}

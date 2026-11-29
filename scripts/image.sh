@@ -19,6 +19,7 @@ setup_script() {
   local value dir
   value=$(pget image_setup)
   [ -n "$value" ] || return 0
+  case $value in /* | *..*) die "image_setup must be a relative path without '..': $value" ;; esac
   dir=$(expand_home "$(pget checkout)")
   if [ -f "$dir/$value" ]; then printf '%s' "$dir/$value"
   elif [ -f "$PROJECTS/$value" ]; then printf '%s' "$PROJECTS/$value"

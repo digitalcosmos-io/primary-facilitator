@@ -39,7 +39,9 @@ refuse_foreign_k3s() { # NODE
 }
 
 cmd_cluster_init() {
-  local primary first cluster_cidr service_cidr schedulable
+  local primary first cluster_cidr service_cidr schedulable min_free
+  min_free=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi)
+  [[ $min_free =~ ^[0-9]+(Mi|Gi)$ ]] || die "primary_min_free_disk must look like 5Gi: $min_free"
   primary=$(setting PRIMARY_ADDR primary_addr "")
   cluster_cidr=$(setting CLUSTER_CIDR cluster_cidr "")
   service_cidr=$(setting SERVICE_CIDR service_cidr "")
@@ -69,6 +71,10 @@ cmd_cluster_init() {
     say "write-kubeconfig-mode: \"0600\""
     say "node-label: [\"$LABEL/role=primary\"]"
     [ "$schedulable" = 1 ] || say "node-taint: [\"CriticalAddonsOnly=true:NoExecute\"]"
+    # The kubelet's default is to evict pods when less than 5% of the disk is free. On a
+    # workstation with a large, well-used disk that is tens of GB still free, and it takes the
+    # registry down. An absolute floor instead.
+    say "kubelet-arg: [\"eviction-hard=nodefs.available<$min_free,imagefs.available<$min_free,nodefs.inodesFree<5%,memory.available<100Mi\"]"
     [ -z "$cluster_cidr" ] || say "cluster-cidr: $cluster_cidr"
     [ -z "$service_cidr" ] || say "service-cidr: $service_cidr"
   } | put @local "$K3S_CONFIG" 0644
@@ -230,6 +236,8 @@ cmd_cluster_status() {
       printf "%-16s %-10s %-16s %-14s %s\n", "NODE", "ALLOC_CPU", "REQUESTED_CPU", "ALLOC_MEM", "REQUESTED_MEM"
       for (i = 1; i <= n; i++) { k = order[i]; printf "%-16s %-10s %-16s %-14s %s\n", k, acpu[k], rcpu[k], amem[k], rmem[k] }
     }'
+  kc get nodes -o jsonpath='{range .items[*]}{.metadata.name}{range .status.conditions[?(@.status=="True")]} {.type}{end}{"\n"}{end}' |
+    awk '{ bad = ""; for (i = 2; i <= NF; i++) if ($i != "Ready") bad = bad " " $i; if (bad != "") printf "warning: %s reports%s — pods are being evicted or refused there\n", $1, bad }'
   say
   if kc -n "$LABEL" get deployment registry >/dev/null 2>&1; then
     if curl -sf -m 5 -o /dev/null "http://localhost:$(registry_port)/v2/"; then

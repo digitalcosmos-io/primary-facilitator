@@ -1,0 +1,341 @@
+{
+ "@context": "../context.jsonld",
+ "@graph": [
+  {
+   "@id": "pf:ScriptPrimary",
+   "@type": "okf:Entity",
+   "label": "primary.sh",
+   "kind": "script",
+   "path": "scripts/primary.sh",
+   "description": "Prepare and inspect the primary facilitator: the machine the operator sits at, which holds the fleet key and will run the k3s server, the agent sessions and the supervisor.",
+   "subsystem": "pf:PrimarySetup",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/primary.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "pf:LibCommon"
+    }
+   ]
+  },
+  {
+   "@id": "pf:ScriptNode",
+   "@type": "okf:Entity",
+   "label": "node.sh",
+   "kind": "script",
+   "path": "scripts/node.sh",
+   "description": "Record lab machines, enrol them over SSH with the fleet key, check them, forget them. Normally run through `make` (see `make help`). Design: docs/cluster-bootstrap.md",
+   "subsystem": "pf:NodeLifecycle",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/node.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "pf:LibCommon"
+    }
+   ]
+  },
+  {
+   "@id": "pf:ScriptCluster",
+   "@type": "okf:Entity",
+   "label": "cluster.sh",
+   "kind": "script",
+   "path": "scripts/cluster.sh",
+   "description": "Install, join, inspect and remove the k3s test cluster on enrolled machines. Normally run through `make` (see `make help`). Design: docs/cluster-bootstrap.md",
+   "subsystem": "pf:ClusterBootstrap",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/cluster.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "pf:LibCommon"
+    }
+   ]
+  },
+  {
+   "@id": "pf:ScriptProject",
+   "@type": "okf:Entity",
+   "label": "project.sh",
+   "kind": "script",
+   "path": "scripts/project.sh",
+   "description": "Register a project with the facilitator, check it against the project contract, and prepare the cluster for it. Normally run through `make` (see `make help`).",
+   "subsystem": "pf:ProjectRegistration",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/project.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "pf:LibCommon"
+    },
+    {
+     "predicate": "sources",
+     "target": "pf:LibProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:ScriptImage",
+   "@type": "okf:Entity",
+   "label": "image.sh",
+   "kind": "script",
+   "path": "scripts/image.sh",
+   "description": "Build the image a project's test jobs run in, and push it to the cluster registry. Normally run through `make` (see `make help`). Design: docs/implementation-plan.md, stage 6.",
+   "subsystem": "pf:RunnerImage",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/image.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "pf:LibCommon"
+    },
+    {
+     "predicate": "sources",
+     "target": "pf:LibProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:ScriptTest",
+   "@type": "okf:Entity",
+   "label": "test.sh",
+   "kind": "script",
+   "path": "scripts/test.sh",
+   "description": "Run a project's verification stages as jobs on the cluster: one commit, one stage, one pod. Normally run through `make` (see `make help`). Design: docs/implementation-plan.md, stage 7.",
+   "subsystem": "pf:TestJobs",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/test.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "pf:LibCommon"
+    },
+    {
+     "predicate": "sources",
+     "target": "pf:LibProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:ScriptCheckOkf",
+   "@type": "okf:Entity",
+   "label": "check-okf.py",
+   "kind": "script",
+   "path": "scripts/check-okf.py",
+   "description": "The gate over this graph: every file parses, every reference resolves, every command, script, test and top-level directory has a node, every path a node names exists, sub-graphs use their own prefix and their bridges into the root resolve.",
+   "subsystem": "pf:KnowledgeGraph",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/check-okf.py",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
+   "@id": "pf:LibCommon",
+   "@type": "okf:Entity",
+   "label": "common.sh",
+   "kind": "script",
+   "path": "scripts/lib/common.sh",
+   "description": "Shared by every script: paths, the configuration file and setting(), dry-run, the check table, kubectl access, the SSH transport, node selection.",
+   "subsystem": "pf:LocalConfiguration",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/lib/common.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
+   "@id": "pf:LibProject",
+   "@type": "okf:Entity",
+   "label": "project.sh",
+   "kind": "script",
+   "path": "scripts/lib/project.sh",
+   "description": "Shared by the scripts that act on one project: finding and reading a profile, stages, sizes, node capacity.",
+   "subsystem": "pf:StageSizing",
+   "partOf": "pf:DirScripts",
+   "source": "scripts/lib/project.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
+   "@id": "pf:TestLib",
+   "@type": "okf:Entity",
+   "label": "lib.sh",
+   "kind": "script",
+   "path": "tests/lib.sh",
+   "description": "Shared by the tests: a temporary local-configuration directory and the expect / ok / fail helpers.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/lib.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
+   "@id": "pf:TestPrimaryInit",
+   "@type": "okf:Entity",
+   "label": "primary-init.sh",
+   "kind": "test",
+   "path": "tests/primary-init.sh",
+   "description": "Test of primary-init and primary-check in a temporary directory. Changes nothing on the machine.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/primary-init.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:ScriptPrimary"
+    }
+   ]
+  },
+  {
+   "@id": "pf:TestNodeEnrolment",
+   "@type": "okf:Entity",
+   "label": "node-enrolment.sh",
+   "kind": "test",
+   "path": "tests/node-enrolment.sh",
+   "description": "End-to-end test of the node-* commands against two disposable SSH hosts (containers). Touches nothing outside a temporary directory and containers labelled primary-facilitator.test.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/node-enrolment.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "pf:TestProject",
+   "@type": "okf:Entity",
+   "label": "project.sh",
+   "kind": "test",
+   "path": "tests/project.sh",
+   "description": "Test of the project-* commands against a throwaway checkout. No cluster is contacted.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/project.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "pf:TestTestRun",
+   "@type": "okf:Entity",
+   "label": "test-run.sh",
+   "kind": "test",
+   "path": "tests/test-run.sh",
+   "description": "Test of what test-run would submit: stage order, size choice, the job manifest. No cluster.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/test-run.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:ScriptTest"
+    }
+   ]
+  },
+  {
+   "@id": "pf:TestImage",
+   "@type": "okf:Entity",
+   "label": "image.sh",
+   "kind": "test",
+   "path": "tests/image.sh",
+   "description": "Test of image-build and of the stage runner inside the image, against a throwaway repository. Needs Docker and network access for the base image. Pushes nothing; removes what it builds.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/image.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:ScriptImage"
+    }
+   ]
+  },
+  {
+   "@id": "pf:TestOkf",
+   "@type": "okf:Entity",
+   "label": "okf.sh",
+   "kind": "test",
+   "path": "tests/okf.sh",
+   "description": "Proves the graph gate fails what it exists to fail: a dangling reference, a missing node, a path that does not exist.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/okf.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:ScriptCheckOkf"
+    }
+   ]
+  },
+  {
+   "@id": "pf:TestPf",
+   "@type": "okf:Entity",
+   "label": "pf.sh",
+   "kind": "test",
+   "path": "tests/pf.sh",
+   "description": "Proves the consumer interface against a throwaway project: discovery and its exit code, the manifest and opting out, worktrees, the JSON shapes of contract 1, a dry-run of a run, install and uninstall.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/pf.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:CliPf"
+    }
+   ]
+  },
+  {
+   "@id": "pf:CliPf",
+   "@type": "okf:Entity",
+   "label": "pf",
+   "kind": "script",
+   "path": "bin/pf",
+   "description": "The command a project's workflow uses (contract 1): version, discover, capacity, run, status, logs, cancel, doctor, project init. Finds the project from the current directory, reads its manifest or a local profile, and calls the scripts. Python, standard library only.",
+   "subsystem": "pf:ConsumerInterface",
+   "partOf": "pf:DirBin",
+   "source": "bin/pf",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "calls",
+     "target": "pf:ScriptProject"
+    },
+    {
+     "predicate": "calls",
+     "target": "pf:ScriptImage"
+    },
+    {
+     "predicate": "calls",
+     "target": "pf:ScriptTest"
+    },
+    {
+     "predicate": "calls",
+     "target": "pf:ScriptPrimary"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:ConsumerWorksWithoutFacilitator"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:InfrastructureIsNotAVerdict"
+    }
+   ]
+  }
+ ]
+}

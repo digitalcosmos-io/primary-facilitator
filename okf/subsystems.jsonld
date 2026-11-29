@@ -1,0 +1,109 @@
+{
+ "@context": "./context.jsonld",
+ "@graph": [
+  {
+   "@id": "pf:PrimarySetup",
+   "@type": "okf:Subsystem",
+   "label": "Preparing the primary",
+   "status": "done",
+   "description": "The operator's machine: local configuration, the fleet key, its recorded address, a readiness table.",
+   "source": "docs/implementation-plan.md"
+  },
+  {
+   "@id": "pf:NodeLifecycle",
+   "@type": "okf:Subsystem",
+   "label": "Lab machines: enrol, check, power, forget",
+   "status": "done",
+   "description": "Recording machines, password-to-key enrolment, the sudo rule, readiness, power off / reboot / resume, removal of access.",
+   "source": "docs/cluster-bootstrap.md"
+  },
+  {
+   "@id": "pf:ClusterBootstrap",
+   "@type": "okf:Subsystem",
+   "label": "Forming and removing the k3s cluster",
+   "status": "done",
+   "description": "Server on the primary, agents on the nodes, pinned to one version, settings in k3s's own configuration file, a k3s this tool did not install never touched. Removal is written and not yet run for real.",
+   "source": "docs/cluster-bootstrap.md"
+  },
+  {
+   "@id": "pf:ClusterServices",
+   "@type": "okf:Subsystem",
+   "label": "Cluster services",
+   "status": "done",
+   "description": "The facilitator's namespace, priority classes for runs, the image registry on the primary and each node's mapping to it.",
+   "source": "docs/implementation-plan.md"
+  },
+  {
+   "@id": "pf:ProjectRegistration",
+   "@type": "okf:Subsystem",
+   "label": "Registering a project",
+   "status": "done",
+   "description": "A profile per project, a contract table, a namespace with a quota on requests, secret files loaded by name, an optional read-only source service.",
+   "source": "docs/project-contract.md"
+  },
+  {
+   "@id": "pf:RunnerImage",
+   "@type": "okf:Subsystem",
+   "label": "The runner image",
+   "status": "done",
+   "description": "The image a test job runs in, built from the profile under a tag hashed from its inputs, and the stage runner that is its entrypoint.",
+   "source": "docs/implementation-plan.md"
+  },
+  {
+   "@id": "pf:TestJobs",
+   "@type": "okf:Subsystem",
+   "label": "Verification as jobs",
+   "status": "done",
+   "description": "One commit, one stage, one pod: submission, a private Docker daemon when a stage needs one, the verdict, status, logs, cancel, queue.",
+   "source": "docs/findings/first-test-jobs.md"
+  },
+  {
+   "@id": "pf:StageSizing",
+   "@type": "okf:Subsystem",
+   "label": "Sizes chosen from free capacity",
+   "status": "done",
+   "description": "A stage declares the sizes it can run at; a run gets the largest that fits a node's free capacity, else the smallest, queued; the stage is told what it got.",
+   "source": "docs/findings/stack-sizing.md"
+  },
+  {
+   "@id": "pf:LocalConfiguration",
+   "@type": "okf:Subsystem",
+   "label": "Local configuration",
+   "status": "done",
+   "description": "One gitignored file the operator edits, key = value, plus generated keys and state beside it; a setting on the command line overrides the file.",
+   "source": "config/cluster.example.conf"
+  },
+  {
+   "@id": "pf:ConsumerInterface",
+   "@type": "okf:Subsystem",
+   "label": "The interface a project's workflow uses",
+   "status": "written",
+   "description": "Discovery (the pf command on PATH, pf discover, a well-known file), a versioned machine-readable interface, the manifest in the project. Written and tested against a throwaway project; the consumer kit and a first real consumer are planned.",
+   "source": "docs/integration.md"
+  },
+  {
+   "@id": "pf:Supervisor",
+   "@type": "okf:Subsystem",
+   "label": "Supervisor",
+   "status": "planned",
+   "description": "An optional orchestrator on the primary for projects that have none: survey, measure, pick, assign, collect.",
+   "source": "docs/dispatch-model.md"
+  },
+  {
+   "@id": "pf:DevGates",
+   "@type": "okf:Subsystem",
+   "label": "This repository's own checks",
+   "status": "done",
+   "description": "shellcheck over every script, end-to-end tests against disposable hosts, and the gate over this graph.",
+   "source": "make/dev.mk"
+  },
+  {
+   "@id": "pf:KnowledgeGraph",
+   "@type": "okf:Subsystem",
+   "label": "This graph",
+   "status": "done",
+   "description": "The repository as typed, linked nodes; kept in step with the tree by a gate that checks coverage in both directions.",
+   "source": "okf/README.md"
+  }
+ ]
+}

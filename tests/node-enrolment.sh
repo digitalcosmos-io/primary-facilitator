@@ -53,6 +53,11 @@ expect 0 'registry.pf.internal' 'cluster-join DRY_RUN maps the registry name to 
   make -s cluster-join DRY_RUN=1 NODE=lab-host-b PRIMARY_ADDR=192.0.2.1
 expect 0 'http://192.0.2.1:5001' 'cluster-registry DRY_RUN plans the registry and the node mapping' \
   make -s cluster-registry DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 REGISTRY_PORT=5001
+expect 0 'lab-host-b: sudo -n systemctl poweroff' 'node-poweroff DRY_RUN plans every cluster node' make -s node-poweroff DRY_RUN=1
+expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reboot' make -s node-reboot DRY_RUN=1 NODE=lab-host-a
+! grep -q 'lab-host-b' "$OUT" || fail 'NODE= did not limit the reboot'
+ok 'NODE= limits the reboot to one machine'
+expect fail 'cancelled\|no terminal\|tty' 'node-poweroff does nothing without a confirmation' make -s node-poweroff
 expect 0 'forgotten' 'node-forget removes access' env CONFIRM=yes make -s node-forget NODE=lab-host-a
 [ -z "$(docker exec pf-test-a sh -c 'ls /etc/sudoers.d | grep primary || true; cat /home/agent/.ssh/authorized_keys')" ] ||
   fail "node-forget left the sudo rule or the key behind"

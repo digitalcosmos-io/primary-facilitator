@@ -98,10 +98,17 @@ fi)
       containers:
         - name: runner
           image: $REGISTRY_NAME/$image
+          # The container runtime's default AppArmor profile can refuse a process a signal to
+          # its own child (seen with AppArmor 5: \`timeout\` never stops anything, and a test
+          # suite that relies on it never ends). The stage runs unprivileged and unconfined.
+          securityContext:
+            appArmorProfile: {type: Unconfined}
+            allowPrivilegeEscalation: false
           env:
             - {name: PF_REPOSITORY, value: "$(fetch_url)"}
             - {name: PF_REF, value: "$ref"}
             - {name: PF_STAGE, value: "$stage"}
+            - {name: PF_FETCH_DEPTH, value: "$(v=$(pget fetch_depth); printf '%s' "${v:-1}")"}
             - {name: PF_COMMAND, valueFrom: {fieldRef: {fieldPath: "metadata.annotations['$LABEL/command']"}}}
             - {name: PF_SECRET_FILES, value: "${secret_files% }"}
             - {name: FACILITATOR_PROJECT, value: "$PROJECT"}
@@ -134,7 +141,7 @@ pod_of() { kc -n "pf-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[
 # follow RUN — wait for the run, streaming its log; returns the stage's exit code
 # (or 93 when the run ended without one: evicted, deadline, deleted).
 follow() {
-  local id=$1 ns=pf-$PROJECT pod phase reason last='' code state
+  local id=$1 ns=pf-$PROJECT pod phase reason last='' code state why stuck=0
   while :; do
     pod=$(pod_of "$id")
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -144,6 +151,17 @@ follow() {
     if [ -n "$pod" ]; then
       reason=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.conditions[?(@.type=="PodScheduled")].message}{.status.containerStatuses[*].state.waiting.reason}' 2>/dev/null || true)
       [ "$reason" = "$last" ] || { say "[$id] waiting: ${reason:-starting}"; last=$reason; }
+      # An image that cannot be pulled never becomes a verdict: stop after two minutes of it.
+      case $reason in
+        *ErrImagePull* | *ImagePullBackOff* | *InvalidImageName*)
+          stuck=$((stuck + 1))
+          if [ "$stuck" -ge 40 ]; then
+            say "[$id] the job's image cannot be pulled (is the registry up? make cluster-status); cancelling"
+            kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
+            return 93
+          fi ;;
+        *) stuck=0 ;;
+      esac
     fi
     kc -n "$ns" get job "$id" >/dev/null 2>&1 || { say "[$id] the run no longer exists"; return 93; }
     sleep 3
@@ -156,6 +174,12 @@ follow() {
     sleep 2
   done
   code=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.terminated.exitCode}' 2>/dev/null || true)
+  why=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.containerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].lastState.terminated.reason}' 2>/dev/null || true)
+  # Running out of memory or time is about the size or the limit, not about the code under test.
+  case $why in
+    *OOMKilled*) say "[$id] ran out of memory at this size; run it at a larger one (SIZE=…) or raise the stage's memory"; return 93 ;;
+    *DeadlineExceeded*) say "[$id] exceeded the stage's time limit (timeout_minutes)"; return 93 ;;
+  esac
   if [ -z "$code" ]; then
     say "[$id] ended without an exit code: $(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.message}' 2>/dev/null || echo 'pod gone')"
     return 93
@@ -188,6 +212,15 @@ ordered_stages() {
   done
 }
 
+# result … — one line per run for a program to read, when PF_RESULT_FILE names a file:
+# run, stage, commit, size, cpus, memory, node, exit code (empty: not waited for), seconds.
+result() {
+  [ -n "${PF_RESULT_FILE:-}" ] || return 0
+  local node
+  node=$(kc -n "pf-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$node" "$7" "$8" >>"$PF_RESULT_FILE"
+}
+
 cmd_test_run() {
   local ref dir sha stage label cpus mem id rc=0 started picked order
   need_project
@@ -208,13 +241,14 @@ cmd_test_run() {
     fi
     manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
     say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
-    [ "${WAIT:-1}" = 1 ] || continue
+    if [ "${WAIT:-1}" != 1 ]; then result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
     started=$(date +%s)
     follow "$id" || rc=$?
+    result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
     if [ "$rc" = 0 ]; then say "[$id] PASSED in $(($(date +%s) - started))s"
     else
       say "[$id] FAILED with exit code $rc after $(($(date +%s) - started))s (make test-logs RUN=$id)"
-      exit 1
+      exit "$rc"
     fi
   done
 }
