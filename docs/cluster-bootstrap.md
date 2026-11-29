@@ -55,7 +55,8 @@ by `make node-add` or by hand. A setting is `key = value`; the same name in capi
 `make` command line overrides the file for that run.
 
 Every command uses `ssh -F config/local/ssh/config`; the operator's own `~/.ssh` is neither
-read nor changed, so options set there for a host (ciphers, key types) do not apply. The node
+read nor changed (an empty one is created if the machine has none, because `ssh-copy-id` needs
+the directory), so options set there for a host (ciphers, key types) do not apply. The node
 names are the `ssh:` aliases the inventory refers to.
 
 ## Commands

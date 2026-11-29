@@ -88,6 +88,9 @@ cmd_node_enroll() {
   fi
 
   require_askpass_support
+  # ssh-copy-id keeps its scratch files under ~/.ssh and fails on a machine that has never used
+  # SSH. Nothing of the operator's is read or written there; only the directory must exist.
+  [ -d "$HOME/.ssh" ] || mkdir -m 700 "$HOME/.ssh"
   tmp=$(mktemp -d)
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" EXIT
