@@ -42,6 +42,32 @@ Step 3 — delegate work
 Exit criterion: the operator runs one command on the control node and the fleet works the
 backlog for a day without anyone opening an SSH session.
 
+## Track T — test cluster (in planning, runs alongside phase 1)
+
+Verification is the bottleneck, and it is what overloads a machine. This track moves test runs
+off the machine that does the work: the **primary facilitator** runs the agent sessions, the
+lab machines form a k3s cluster that runs each test run as a job, as many at once as their
+processors and memory allow. It pulls the k3s install helper forward from phase 3 and does not
+need the containerised agent runner of phase 2. Background:
+`docs/findings/pipeline-runner-models.md`; plan: `docs/cluster-bootstrap.md`.
+
+Step 1 — enrol machines
+- [x] `make node-add | node-enroll | node-check | node-forget`: addresses in, fleet key out, one table
+
+Step 2 — form the cluster
+- [ ] `make cluster-init | cluster-join | cluster-status | cluster-leave | cluster-destroy`
+      (written, dry-run only; first real install pending)
+- [ ] Finding: k3s beside an existing Docker daemon on a lab host
+
+Step 3 — run tests as jobs
+- [ ] Finding: memory and time of one full verification run in a pod
+- [ ] Profile fields: stages, command per stage, resource requests, required node labels
+- [ ] Submit a run for a commit, wait, read verdict and log — one command an agent can call
+- [ ] Queue view: running, pending and why, per node allocatable vs. requested
+
+Whether this track replaces "an agent session on every node" or runs beside it is open
+(`docs/cluster-bootstrap.md` → "Open decisions").
+
 ## Phase 2 — containerised runner (Docker-in-Docker)
 
 Replace the hand-built node with a reproducible runner image, one or more per node, each with a

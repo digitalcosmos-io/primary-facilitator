@@ -32,6 +32,7 @@ Read `README.md` first, then `docs/architecture.md`.
 |---|---|
 | `docs/architecture.md` | vocabulary and the shape of a runner |
 | `docs/dispatch-model.md` | how the control node surveys, picks, assigns and lands work |
+| `docs/cluster-bootstrap.md` | plan for the `make` commands that enrol lab machines and form the k3s test cluster |
 | `docs/findings/` | dated results of experiments; say what was measured and what is still open |
 | `docs/project-contract.md` | what a project must provide to be run |
 | `docs/manual-baseline.md` | the hand-run workflow this automates, and what makes it hard to containerise |
@@ -40,6 +41,7 @@ Read `README.md` first, then `docs/architecture.md`.
 | `docs/roadmap.md` | phases and open decisions |
 | `config/project.example.yaml` | the project profile schema, by example |
 | `runners/docker/`, `runners/k8s/` | runner implementations |
+| `Makefile` | operator commands; `make help` lists them by group |
 | `scripts/` | host-side helpers; POSIX-ish bash, must run on a stock Ubuntu LTS server |
 
 ## Conventions
@@ -47,6 +49,10 @@ Read `README.md` first, then `docs/architecture.md`.
 - Nodes: mostly Ubuntu LTS servers reached over SSH with keys; a macOS node must keep working in
   phase 1. Anything run on a node must not assume GNU-only tools without checking.
 - Every command that acts on a node supports `--dry-run` and prints what it would run there.
+- Make targets are named `<group>-<action>` (`node-add`, `cluster-join`, `dev-lint`). `make help`
+  prints them per group, groups and targets in alphabetical order; a new group gets one
+  `#@ <group> <title>` line in the `Makefile`. No ungrouped targets other than `help`.
+- Claude commands kept in this repository (`.claude/commands/`) are named with the prefix `dd-`.
 - Shell scripts: `set -euo pipefail`, pass `shellcheck`, support `--dry-run` where they change a host.
 - Keep docs short and current; when a decision in `docs/roadmap.md` → "Open decisions" is made,
   move it into `docs/architecture.md` and delete it from the list.

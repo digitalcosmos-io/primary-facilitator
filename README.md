@@ -15,7 +15,9 @@ workflow**: what a ticket is, how it is claimed, what "done" means. See
 
 ## Status
 
-Early scaffold. Nothing is runnable yet.
+Early scaffold. Runnable today: enrolling lab machines over SSH (`make help`). Forming the k3s
+test cluster is written but has not been run on real machines yet
+([docs/cluster-bootstrap.md](docs/cluster-bootstrap.md)).
 
 | Phase | What | State |
 |---|---|---|
@@ -33,7 +35,8 @@ config/             example project profile and fleet inventory; real ones are g
 control/            control-node CLI and dispatcher (phase 1)
 runners/docker/     Docker runner (phase 2)
 runners/k8s/        k3s / k8s runner (phase 3)
-scripts/            node-side helpers
+Makefile            operator commands, grouped by prefix (`make help`)
+scripts/            cluster bootstrap and node-side helpers
 ```
 
 ## Principles
