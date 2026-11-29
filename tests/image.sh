@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Test of image-build and of the stage runner inside the image, against a throwaway repository.
+# Needs Docker and network access for the base image. Pushes nothing; removes what it builds.
+# shellcheck disable=SC2016  # commands meant to expand inside the job, not here
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=tests/lib.sh
+. tests/lib.sh
+CO=$PF_LOCAL_DIR/checkout
+P=$PF_LOCAL_DIR/projects/example-project.conf
+IMG=
+
+cleanup() {
+  [ -z "$IMG" ] || docker rmi -f "$IMG" >/dev/null 2>&1 || true
+  rm -rf "$PF_LOCAL_DIR"
+}
+trap cleanup EXIT
+
+mkdir -p "$CO"
+git -C "$CO" init -q -b main
+git -C "$CO" remote add origin https://example.invalid/example-org/example-project.git
+# shellcheck disable=SC2016
+printf 'hello:\n\t@echo "tool: $$(example-tool)"; echo "size: $$FACILITATOR_SIZE"; cat app/.env\nbroken:\n\t@exit 7\n' >"$CO/Makefile"
+printf 'app/.env\n' >"$CO/.gitignore"
+printf '#!/bin/sh\nprintf "#!/bin/sh\\necho from-setup\\n" > /usr/local/bin/example-tool\nchmod 755 /usr/local/bin/example-tool\n' >"$CO/image-setup.sh"
+git -C "$CO" add -A
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -m init
+REF=$(git -C "$CO" rev-parse HEAD)
+chmod -R a+rX "$CO"
+
+make -s project-add NAME=example-project CHECKOUT="$CO" >/dev/null
+sed -i.bak 's|^image_setup =.*|image_setup = image-setup.sh|' "$P"
+
+sed -i.bak 's|^image_setup =.*|image_setup = ../../etc/hostname|' "$P"
+expect fail "without '..'" 'image_setup may not point outside the project' make -s image-build DRY_RUN=1
+sed -i.bak 's|^image_setup =.*|image_setup = image-setup.sh|' "$P"
+expect 0 'docker build' 'image-build DRY_RUN prints the plan' make -s image-build DRY_RUN=1
+expect 0 'built localhost' 'image-build builds the image' make -s image-build
+IMG=$(sed -n 's/^built \(localhost[^ ]*\).*/\1/p' "$OUT")
+[ -n "$IMG" ] || fail "could not read the image name"
+expect 0 'up to date' 'image-build repeated rebuilds nothing' make -s image-build
+expect 0 'example-project .* yes ' 'image-list shows it as built' make -s image-list
+sed -i.bak 's|^toolchain_apt =.*|toolchain_apt = jq file|' "$P"
+expect 0 'docker build' 'a changed profile names a different image' make -s image-build DRY_RUN=1
+! grep -qF "$IMG" "$OUT" || fail "the tag did not change with the profile"
+ok 'the tag is a hash of the inputs'
+expect 0 'built localhost' 'the changed profile builds a second image' make -s image-build
+IMG2=$(sed -n 's/^built \(localhost[^ ]*\).*/\1/p' "$OUT")
+expect 0 "removed $IMG" 'image-prune removes the older image' make -s image-prune
+docker image inspect "$IMG2" >/dev/null 2>&1 || fail "image-prune removed the current image"
+ok 'image-prune keeps the current image'
+IMG=$IMG2
+
+mkdir -p "$PF_LOCAL_DIR/sf"
+printf 'SECRET=from-the-secret-file\n' >"$PF_LOCAL_DIR/sf/app-env"
+# The throwaway repository belongs to another user than the one in the image.
+printf '[safe]\n\tdirectory = *\n' >"$PF_LOCAL_DIR/gitconfig"
+chmod -R a+rX "$PF_LOCAL_DIR/sf" "$PF_LOCAL_DIR/gitconfig"
+run() { # COMMAND [extra docker args…]
+  local command=$1
+  shift
+  docker run --rm -v "$CO:/src:ro" -v "$PF_LOCAL_DIR/sf:/pf/secret-files:ro" \
+    -v "$PF_LOCAL_DIR/gitconfig:/home/runner/.gitconfig:ro" \
+    -e PF_REPOSITORY=file:///src -e PF_REF="$REF" -e PF_STAGE=unit -e PF_COMMAND="$command" \
+    -e PF_SECRET_FILES=app-env=app/.env -e FACILITATOR_SIZE=small -e FACILITATOR_CPUS=2 \
+    -e FACILITATOR_MEMORY_MB=4096 -e CODE_HOST_TOKEN=do-not-print "$@" "$IMG"
+}
+expect 0 'tool: from-setup' 'the stage runner fetches the commit and runs the stage with the project toolchain' run 'make hello'
+grep -q 'size: small' "$OUT" || fail "the size was not handed to the stage"
+grep -q 'SECRET=from-the-secret-file' "$OUT" || fail "the secret file was not placed"
+! grep -q 'do-not-print' "$OUT" || fail "the token was printed"
+ok 'the stage sees its size and its secret file, and the token is not printed'
+expect 7 'finished with exit code 7' "the stage's exit code is the job's" run 'sh -c "exit 7"'
+expect 90 'could not fetch' 'an unknown commit is a fetch failure, not a test failure' \
+  run 'make hello' -e PF_REF=0000000000000000000000000000000000000000
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m second
+REF=$(git -C "$CO" rev-parse HEAD)
+expect 0 '^count=1$' 'by default a job fetches the commit alone' run 'echo count=$(git rev-list --count HEAD)'
+expect 0 '^count=2$' 'PF_FETCH_DEPTH=0 fetches the history too' run 'echo count=$(git rev-list --count HEAD)' -e PF_FETCH_DEPTH=0
+expect 91 'must be a number' 'a fetch depth that is not a number is bad input' run 'true' -e PF_FETCH_DEPTH=all
+expect 0 'Compose' 'the image carries the Docker client with compose' \
+  docker run --rm --entrypoint docker "$IMG" compose version
+printf 'all %d checks passed\n' "$n"

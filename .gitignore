@@ -1,0 +1,21 @@
+# Real profiles, secrets and host inventories never enter the tree
+config/local/
+secrets/
+*.env
+.env*
+!*.env.example
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+kubeconfig*
+inventory.local.*
+
+# Agent / editor local state
+.claude/settings.local.json
+.idea/
+.vscode/
+*.log
+
+# Python byte code
+__pycache__/

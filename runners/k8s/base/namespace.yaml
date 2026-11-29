@@ -1,0 +1,8 @@
+# The facilitator's own namespace: the registry and, later, the supervisor's cluster-side parts.
+# Projects get a namespace each (make project-sync).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: primary-facilitator
+  labels:
+    primary-facilitator/part: base

@@ -1,0 +1,315 @@
+#!/usr/bin/env bash
+# Run a project's verification stages as jobs on the cluster: one commit, one stage, one pod.
+# Normally run through `make` (see `make help`). Design: docs/implementation-plan.md, stage 7.
+# shellcheck disable=SC2034,SC2015  # variables are used inside nested here-documents
+set -euo pipefail
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/project.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/project.sh"
+
+DIND_IMAGE=${PF_DIND_IMAGE:-docker:27-dind}
+RUN=${RUN:-}
+
+# pick_size STAGE — "label cpus memory": the SIZE= asked for, else the largest size that fits a
+# node's free capacity now, else the smallest (the run then queues).
+pick_size() {
+  local sizes nodes label cpus mem chosen=''
+  sizes=$(stage_sizes "$1")
+  if [ -n "${SIZE:-}" ]; then
+    chosen=$(printf '%s\n' "$sizes" | awk -v l="$SIZE" '$1 == l')
+    [ -n "$chosen" ] || die "stage $1 has no size '$SIZE' (it has: $(printf '%s\n' "$sizes" | cut -d' ' -f1 | tr '\n' ' '))"
+    printf '%s\n' "$chosen"
+    return
+  fi
+  nodes=$(node_capacity)
+  while read -r label cpus mem; do
+    [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && chosen="$label $cpus $mem" || true
+  done <<<"$sizes"
+  printf '%s\n' "${chosen:-$(printf '%s\n' "$sizes" | head -n 1)}"
+}
+
+# Where a job fetches the commit from.
+fetch_url() {
+  case $(pget pipeline_source) in
+    primary) printf 'git://source.pf-%s.svc.cluster.local/%s' "$PROJECT" "$PROJECT" ;;
+    *) v=$(pget fetch_url); printf '%s' "${v:-$(pget repository)}" ;;
+  esac
+}
+
+# manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
+manifest() {
+  local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
+  local ns=pf-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm
+  image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
+  [ -n "$image" ] || die "no runner image for $PROJECT: make image-build image-push"
+  command=$(pget "stage.$stage.command")
+  inner=$(pget "stage.$stage.inner_docker")
+  node_label=$(pget "stage.$stage.node_label")
+  timeout=$(pget timeout_minutes)
+  ttl=$(setting RUN_TTL_HOURS run_ttl_hours 24)
+  mc=$(to_millicpu "$cpus") mi=$(to_mi "$mem")
+  for sid in $(secret_ids); do secret_files="$secret_files$sid=$(pget "secret_file.$sid.target") "; done
+  # With a private Docker daemon the containers the stage starts run inside the daemon's
+  # container, so it gets most of the size; the runner keeps a fifth.
+  if [ "$inner" = 1 ]; then rc=$((mc / 5)) rm=$((mi / 5)) dc=$((mc - mc / 5)) dm=$((mi - mi / 5)); else rc=$mc rm=$mi; fi
+  cat <<YAML
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: $id
+  namespace: $ns
+  labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label"}
+  annotations: {$LABEL/ref: "$ref", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: $((ttl * 3600))
+  template:
+    metadata:
+      labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/run: "$id"}
+      annotations: {$LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
+    spec:
+      restartPolicy: Never
+      priorityClassName: pf-${PRIORITY:-new}
+      activeDeadlineSeconds: $((${timeout:-60} * 60))
+      nodeSelector:
+        $LABEL/role: test
+$([ -z "$node_label" ] || printf '        %s: "%s"\n' "${node_label%%=*}" "${node_label#*=}")
+      securityContext: {fsGroup: 10001}
+$(if [ "$inner" = 1 ]; then cat <<DIND
+      initContainers:
+        # A private Docker daemon for this job only. It is a sidecar (restartPolicy: Always):
+        # started before the runner, stopped when the runner exits. Reached over a socket in a
+        # shared volume, never over the network.
+        - name: docker
+          image: $DIND_IMAGE
+          restartPolicy: Always
+          command: ["dockerd", "--host=unix:///pf/docker/docker.sock", "--group=10001"]
+          securityContext: {privileged: true}
+          resources:
+            requests: {cpu: ${dc}m, memory: ${dm}Mi}
+            limits: {memory: ${dm}Mi}
+          volumeMounts:
+            - {name: docker-socket, mountPath: /pf/docker}
+            - {name: docker-data, mountPath: /var/lib/docker}
+            - {name: work, mountPath: /work}
+DIND
+fi)
+      containers:
+        - name: runner
+          image: $REGISTRY_NAME/$image
+          # The container runtime's default AppArmor profile can refuse a process a signal to
+          # its own child (seen with AppArmor 5: \`timeout\` never stops anything, and a test
+          # suite that relies on it never ends). The stage runs unprivileged and unconfined.
+          securityContext:
+            appArmorProfile: {type: Unconfined}
+            allowPrivilegeEscalation: false
+          env:
+            - {name: PF_REPOSITORY, value: "$(fetch_url)"}
+            - {name: PF_REF, value: "$ref"}
+            - {name: PF_STAGE, value: "$stage"}
+            - {name: PF_FETCH_DEPTH, value: "$(v=$(pget fetch_depth); printf '%s' "${v:-1}")"}
+            - {name: PF_COMMAND, valueFrom: {fieldRef: {fieldPath: "metadata.annotations['$LABEL/command']"}}}
+            - {name: PF_SECRET_FILES, value: "${secret_files% }"}
+            - {name: FACILITATOR_PROJECT, value: "$PROJECT"}
+            - {name: FACILITATOR_RUNNER_ID, value: "$id"}
+            - {name: FACILITATOR_NODE, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+            - {name: FACILITATOR_SIZE, value: "$label"}
+            - {name: FACILITATOR_CPUS, value: "$((mc / 1000 > 0 ? mc / 1000 : 1))"}
+            - {name: FACILITATOR_MEMORY_MB, value: "$mi"}
+$([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix:///pf/docker/docker.sock"}\n')
+          envFrom:
+            - secretRef: {name: env, optional: true}
+          resources:
+            requests: {cpu: ${rc}m, memory: ${rm}Mi}
+            limits: {memory: ${rm}Mi}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: secret-files, mountPath: /pf/secret-files, readOnly: true}
+$([ "$inner" != 1 ] || printf '            - {name: docker-socket, mountPath: /pf/docker}\n')
+      volumes:
+        - {name: work, emptyDir: {}}
+        - name: secret-files
+          secret: {secretName: files, optional: true}
+$([ "$inner" != 1 ] || printf '        - {name: docker-socket, emptyDir: {}}\n        - {name: docker-data, emptyDir: {}}\n')
+YAML
+}
+
+# pod_of RUN — the name of the run's pod, or nothing yet.
+pod_of() { kc -n "pf-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true; }
+
+# follow RUN — wait for the run, streaming its log; returns the stage's exit code
+# (or 93 when the run ended without one: evicted, deadline, deleted).
+follow() {
+  local id=$1 ns=pf-$PROJECT pod phase reason last='' code state why stuck=0
+  while :; do
+    pod=$(pod_of "$id")
+    phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
+    case $phase in
+      Running | Succeeded | Failed) break ;;
+    esac
+    if [ -n "$pod" ]; then
+      reason=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.conditions[?(@.type=="PodScheduled")].message}{.status.containerStatuses[*].state.waiting.reason}' 2>/dev/null || true)
+      [ "$reason" = "$last" ] || { say "[$id] waiting: ${reason:-starting}"; last=$reason; }
+      # An image that cannot be pulled never becomes a verdict: stop after two minutes of it.
+      case $reason in
+        *ErrImagePull* | *ImagePullBackOff* | *InvalidImageName*)
+          stuck=$((stuck + 1))
+          if [ "$stuck" -ge 40 ]; then
+            say "[$id] the job's image cannot be pulled (is the registry up? make cluster-status); cancelling"
+            kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
+            return 93
+          fi ;;
+        *) stuck=0 ;;
+      esac
+    fi
+    kc -n "$ns" get job "$id" >/dev/null 2>&1 || { say "[$id] the run no longer exists"; return 93; }
+    sleep 3
+  done
+  say "[$id] on $(kc -n "$ns" get pod "$pod" -o jsonpath='{.spec.nodeName}')"
+  mkdir -p "$STATE/runs/$PROJECT"
+  kc -n "$ns" logs -f "$pod" -c runner 2>/dev/null | tee "$STATE/runs/$PROJECT/$id.log" || true
+  while :; do
+    state=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || echo gone)
+    case $state in Succeeded | Failed | gone) break ;; esac
+    sleep 2
+  done
+  code=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.terminated.exitCode}' 2>/dev/null || true)
+  why=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.containerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].lastState.terminated.reason}' 2>/dev/null || true)
+  # Running out of memory or time is about the size or the limit, not about the code under test.
+  case $why in
+    *OOMKilled*) say "[$id] ran out of memory at this size; run it at a larger one (SIZE=…) or raise the stage's memory"; return 93 ;;
+    *DeadlineExceeded*) say "[$id] exceeded the stage's time limit (timeout_minutes)"; return 93 ;;
+  esac
+  if [ -z "$code" ]; then
+    say "[$id] ended without an exit code: $(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.message}' 2>/dev/null || echo 'pod gone')"
+    return 93
+  fi
+  return "$code"
+}
+
+# The stages to run, in an order that respects `needs`.
+ordered_stages() {
+  local want=${STAGE:-} all done_list='' s n ok progress
+  all=$(stages)
+  if [ -n "$want" ]; then
+    printf '%s\n' "$all" | grep -qx "$want" || die "no stage '$want' in $PROFILE"
+    printf '%s\n' "$want"
+    return
+  fi
+  while [ -n "$all" ]; do
+    progress=0
+    for s in $all; do
+      ok=1
+      for n in $(pget "stage.$s.needs"); do case " $done_list " in *" $n "*) ;; *) ok=0 ;; esac; done
+      if [ "$ok" = 1 ]; then
+        printf '%s\n' "$s"
+        done_list="$done_list $s"
+        all=$(printf '%s\n' "$all" | grep -vx "$s" || true)
+        progress=1
+      fi
+    done
+    [ "$progress" = 1 ] || die "the stages' needs form a cycle"
+  done
+}
+
+# result … — one line per run for a program to read, when PF_RESULT_FILE names a file:
+# run, stage, commit, size, cpus, memory, node, exit code (empty: not waited for), seconds.
+result() {
+  [ -n "${PF_RESULT_FILE:-}" ] || return 0
+  local node
+  node=$(kc -n "pf-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$node" "$7" "$8" >>"$PF_RESULT_FILE"
+}
+
+cmd_test_run() {
+  local ref dir sha stage label cpus mem id rc=0 started picked order
+  need_project
+  case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
+  dir=$(expand_home "$(pget checkout)")
+  ref=${REF:-HEAD}
+  sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
+  order=$(ordered_stages) || exit 1
+  for stage in $order; do
+    picked=$(pick_size "$stage") || exit 1
+    read -r label cpus mem <<<"$picked"
+    { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
+    id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
+    if dry; then
+      plan @local "kubectl apply   (run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12) at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
+      manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
+      continue
+    fi
+    manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
+    say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
+    if [ "${WAIT:-1}" != 1 ]; then result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
+    started=$(date +%s)
+    follow "$id" || rc=$?
+    result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
+    if [ "$rc" = 0 ]; then say "[$id] PASSED in $(($(date +%s) - started))s"
+    else
+      say "[$id] FAILED with exit code $rc after $(($(date +%s) - started))s (make test-logs RUN=$id)"
+      exit "$rc"
+    fi
+  done
+}
+
+cmd_test_status() {
+  local ns
+  need_project
+  ns=pf-$PROJECT
+  if dry; then plan @local "kubectl get jobs,pods -n $ns"; return; fi
+  printf '%-34s %-14s %-8s %-10s %-14s %8s  %s\n' RUN STAGE SIZE STATE NODE SECONDS DETAIL
+  kc -n "$ns" get pods -l "$LABEL/part=run" --sort-by=.metadata.creationTimestamp -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{.status.phase}}|{{or .spec.nodeName "-"}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.finishedAt}}|exit {{.state.terminated.exitCode}}{{end}}{{end}}{{end}}|{{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message ""}}{{end}}{{end}}
+{{end}}' | while IFS='|' read -r run stage phase node created finished detail waiting; do
+    [ -n "$run" ] || continue
+    size=$(kc -n "$ns" get job "$run" -o jsonpath="{.metadata.labels.primary-facilitator/size}" 2>/dev/null || true)
+    end=$( [ -n "$finished" ] && date -d "$finished" +%s 2>/dev/null || date +%s)
+    case $phase in Succeeded) state=passed ;; Failed) state=FAILED ;; Pending) state=pending ;; *) state=running ;; esac
+    printf '%-34s %-14s %-8s %-10s %-14s %8s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
+      "$((end - $(date -d "$created" +%s)))" "${detail:-$waiting}"
+  done
+}
+
+need_run() {
+  need_project
+  [ -n "$RUN" ] || die "add RUN=<id> (see make test-status)"
+}
+
+cmd_test_logs() {
+  need_run
+  if dry; then plan @local "kubectl logs -n pf-$PROJECT -l $LABEL/run=$RUN --all-containers"; return; fi
+  # The pod is removed a day after the run; its log is kept here from the moment it was followed.
+  if [ -n "$(pod_of "$RUN")" ]; then kc -n "pf-$PROJECT" logs -l "$LABEL/run=$RUN" -c runner --tail=-1
+  elif [ -f "$STATE/runs/$PROJECT/$RUN.log" ]; then cat "$STATE/runs/$PROJECT/$RUN.log"
+  else die "no pod and no saved log for run $RUN"; fi
+}
+
+cmd_test_cancel() {
+  need_run
+  if dry; then plan @local "kubectl delete job -n pf-$PROJECT $RUN"; return; fi
+  kc -n "pf-$PROJECT" delete job "$RUN" --wait=false
+}
+
+cmd_test_queue() {
+  if dry; then plan @local "kubectl: free capacity per node, runs per state in every project"; return; fi
+  printf '%-16s %10s %10s %10s %10s\n' NODE ALLOC_CPU ALLOC_MEM FREE_CPU FREE_MEM
+  node_capacity | awk '{ printf "%-16s %9.1f %8.1fGi %9.1f %8.1fGi\n", $1, $2/1000, $3/1024, $4/1000, $5/1024 }'
+  say
+  printf '%-20s %8s %8s %8s %8s\n' PROJECT RUNNING PENDING PASSED FAILED
+  kc get pods -A -l "$LABEL/part=run" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/project"}} {{.status.phase}}
+{{end}}' | awk 'NF == 2 { p[$1]; c[$1, $2]++ }
+    END { for (k in p) printf "%-20s %8d %8d %8d %8d\n", k, c[k, "Running"], c[k, "Pending"], c[k, "Succeeded"], c[k, "Failed"] }'
+  say
+  kc get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Pending -o go-template='{{range .items}}pending {{index .metadata.labels "primary-facilitator/run"}}: {{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message "starting"}}{{end}}{{end}}
+{{end}}'
+}
+
+case ${1:-} in
+  run) cmd_test_run ;;
+  status) cmd_test_status ;;
+  logs) cmd_test_logs ;;
+  cancel) cmd_test_cancel ;;
+  queue) cmd_test_queue ;;
+  *) die "usage: $0 run|status|logs|cancel|queue" ;;
+esac

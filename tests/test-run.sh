@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Test of what test-run would submit: stage order, size choice, the job manifest. No cluster.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=tests/lib.sh
+. tests/lib.sh
+CO=$PF_LOCAL_DIR/checkout
+NODES=$PF_LOCAL_DIR/nodes
+export PF_NODES_FILE=$NODES
+
+mkdir -p "$CO"
+git -C "$CO" init -q -b main
+git -C "$CO" remote add origin https://example.invalid/example-org/example-project.git
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+make -s project-add NAME=example-project CHECKOUT="$CO" >/dev/null
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 3500 6000\n' >"$NODES"
+
+expect fail 'no runner image' 'test-run refuses without a runner image' make -s test-run DRY_RUN=1
+mkdir -p "$PF_LOCAL_DIR/state/images"
+echo 'pf/example-project-runner:abc123' >"$PF_LOCAL_DIR/state/images/example-project"
+expect fail 'not a commit' 'test-run refuses a ref that is not a commit' make -s test-run DRY_RUN=1 REF=nonsense
+expect 0 'stage unit of' 'test-run DRY_RUN prints every stage' make -s test-run DRY_RUN=1
+[ "$(grep -n 'run unit-' "$OUT" | cut -d: -f1)" -lt "$(grep -n 'run integration-' "$OUT" | cut -d: -f1)" ] || fail "a stage ran before the stage it needs"
+ok 'stages are ordered by their needs'
+grep -q 'stage integration .* size large = 6 CPU / 10Gi' "$OUT" || fail "the largest size that fits was not chosen"
+ok 'the largest size that fits a free node is chosen'
+grep -q 'image: registry.pf.internal/pf/example-project-runner:abc123' "$OUT" || fail "wrong image"
+grep -q 'name: FACILITATOR_SIZE, value: "large"' "$OUT" || fail "the size is not handed to the job"
+grep -q 'priorityClassName: pf-new' "$OUT" || fail "wrong default priority"
+ok 'the job names the image, the size and the default priority'
+[ "$(grep -c 'privileged: true' "$OUT")" = 1 ] || fail "exactly the stage with inner_docker must get a Docker daemon"
+ok 'only the stage that asks for it gets a private Docker daemon'
+[ "$(grep -c 'appArmorProfile: {type: Unconfined}' "$OUT")" = 2 ] || fail "every stage container must be able to signal its children"
+ok 'every stage container can signal its own children'
+grep -q 'name: PF_FETCH_DEPTH, value: "1"' "$OUT" || fail "the fetch depth is not handed to the job"
+ok 'the job is told how much history to fetch'
+[ "$(grep -c '^    | kind: Job$' "$OUT")" = 2 ] || fail "expected two jobs"
+ok 'one job per stage'
+printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"
+expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
+expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
+expect fail "no size 'huge'" 'an unknown SIZE is refused' make -s test-run DRY_RUN=1 STAGE=integration SIZE=huge
+expect 0 'priorityClassName: pf-land' 'PRIORITY=land selects the landing class' make -s test-run DRY_RUN=1 STAGE=unit PRIORITY=land
+expect fail 'PRIORITY must be' 'an unknown PRIORITY is refused' make -s test-run DRY_RUN=1 PRIORITY=urgent
+expect fail "no stage 'nope'" 'an unknown STAGE is refused' make -s test-run DRY_RUN=1 STAGE=nope
+printf 'all %d checks passed\n' "$n"

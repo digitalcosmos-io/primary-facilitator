@@ -1,0 +1,167 @@
+{
+ "@context": "./context.jsonld",
+ "@graph": [
+  {
+   "@id": "run:Runners",
+   "@type": "schema:Dataset",
+   "label": "What runs on the cluster",
+   "path": "runners",
+   "description": "The image a test job runs in and the manifests applied to the cluster. Jobs themselves are generated per run by scripts/test.sh and are not kept here.",
+   "source": "runners/k8s/README.md",
+   "verify": "make dev-test",
+   "relatesTo": [
+    {
+     "predicate": "isDirectoryOf",
+     "target": "pf:DirRunners"
+    },
+    {
+     "predicate": "partOfRepository",
+     "target": "pf:PrimaryFacilitator"
+    }
+   ],
+   "schema:hasPart": [
+    {
+     "@id": "run:ImageDockerfile"
+    },
+    {
+     "@id": "run:StageRunner"
+    },
+    {
+     "@id": "run:BaseManifests"
+    },
+    {
+     "@id": "run:RegistryManifest"
+    },
+    {
+     "@id": "run:JobManifest"
+    },
+    {
+     "@id": "run:SourceService"
+    },
+    {
+     "@id": "run:DockerRunner"
+    }
+   ]
+  },
+  {
+   "@id": "run:ImageDockerfile",
+   "@type": "okf:Entity",
+   "label": "Runner image definition",
+   "kind": "manifest",
+   "path": "runners/image/Dockerfile",
+   "description": "Base system, git, make, curl, the Docker client with Compose, the profile's packages, the project's setup script, the stage runner; an unprivileged user. No source code, no credentials.",
+   "source": "runners/image/Dockerfile",
+   "relatesTo": [
+    {
+     "predicate": "builtBy",
+     "target": "pf:ScriptImage"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:NoCredentialsInTreeOrImage"
+    }
+   ]
+  },
+  {
+   "@id": "run:StageRunner",
+   "@type": "okf:Entity",
+   "label": "Stage runner",
+   "kind": "script",
+   "path": "runners/image/run-stage.sh",
+   "description": "The image's entrypoint and all a job does: fetch one commit (retried for a quarter of a minute, to the depth the profile asks for), place mounted secret files, wait for the job's Docker daemon, run one stage command, exit with its code; 90, 91, 92 for failures that are not the stage's.",
+   "source": "runners/image/run-stage.sh",
+   "relatesTo": [
+    {
+     "predicate": "testedBy",
+     "target": "pf:TestImage"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:InfrastructureIsNotAVerdict"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:SecretsNeverOnArgv"
+    }
+   ]
+  },
+  {
+   "@id": "run:BaseManifests",
+   "@type": "okf:Entity",
+   "label": "Base manifests",
+   "kind": "manifest",
+   "path": "runners/k8s/base",
+   "description": "The facilitator's namespace and the three priority classes (land above fix above new); a higher class jumps the queue and never evicts a running job.",
+   "source": "runners/k8s/base/priority-classes.yaml",
+   "relatesTo": [
+    {
+     "predicate": "appliedBy",
+     "target": "pf:CmdClusterServices"
+    }
+   ]
+  },
+  {
+   "@id": "run:RegistryManifest",
+   "@type": "okf:Entity",
+   "label": "Registry on the primary",
+   "kind": "manifest",
+   "path": "runners/k8s/registry/registry.yaml",
+   "description": "A plain-HTTP registry without authentication on the primary; images are pushed to localhost and pulled by nodes under one cluster-wide name. For a trusted lab network only.",
+   "source": "runners/k8s/registry/registry.yaml",
+   "relatesTo": [
+    {
+     "predicate": "appliedBy",
+     "target": "pf:CmdClusterRegistry"
+    }
+   ]
+  },
+  {
+   "@id": "run:JobManifest",
+   "@type": "okf:Entity",
+   "label": "Test job (generated)",
+   "kind": "manifest",
+   "path": "scripts/test.sh",
+   "description": "One Job per stage of one commit: requests are the chosen size, memory is also the limit, a private Docker daemon as a sidecar when the stage asks for one, the stage container unconfined by AppArmor, removed a day after it finishes. Printed by make test-run DRY_RUN=1.",
+   "source": "scripts/test.sh",
+   "relatesTo": [
+    {
+     "predicate": "generatedBy",
+     "target": "pf:ScriptTest"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:SizeChosenFromFreeCapacity"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:StageContainerCanSignal"
+    }
+   ]
+  },
+  {
+   "@id": "run:SourceService",
+   "@type": "okf:Entity",
+   "label": "Source service (generated)",
+   "kind": "manifest",
+   "path": "scripts/project.sh",
+   "description": "A read-only git service in a project's namespace over the .git directory of the primary's checkout (never the working tree), with a network policy admitting only that namespace's pods, so jobs can fetch unpushed commits without a token.",
+   "source": "scripts/project.sh",
+   "relatesTo": [
+    {
+     "predicate": "generatedBy",
+     "target": "pf:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "run:DockerRunner",
+   "@type": "okf:Entity",
+   "label": "Docker runner (planned)",
+   "kind": "directory",
+   "path": "runners/docker",
+   "status": "planned",
+   "description": "Placeholder for a runner that needs no cluster.",
+   "source": "runners/docker/README.md"
+  }
+ ]
+}

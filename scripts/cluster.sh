@@ -1,0 +1,316 @@
+#!/usr/bin/env bash
+# Install, join, inspect and remove the k3s test cluster on enrolled machines.
+# Normally run through `make` (see `make help`). Design: docs/cluster-bootstrap.md
+set -euo pipefail
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+
+# ---------------------------------------------------------------- k3s
+
+install_env() {
+  local K3S_VERSION K3S_CHANNEL
+  K3S_VERSION=$(setting K3S_VERSION k3s_version "")
+  # Running cluster-init again must not move a working cluster to whatever the channel now
+  # points at: the agents are pinned to the version recorded the first time.
+  [ -n "$K3S_VERSION" ] || K3S_VERSION=$(cat "$STATE/k3s-version" 2>/dev/null || true)
+  K3S_CHANNEL=$(setting K3S_CHANNEL k3s_channel stable)
+  if [ -n "$K3S_VERSION" ]; then
+    [[ $K3S_VERSION =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || die "K3S_VERSION must look like v1.33.1+k3s1: $K3S_VERSION"
+    printf "INSTALL_K3S_VERSION='%s'" "$K3S_VERSION"
+  else
+    [[ $K3S_CHANNEL =~ ^[A-Za-z0-9.-]+$ ]] || die "bad K3S_CHANNEL"
+    printf "INSTALL_K3S_CHANNEL='%s'" "$K3S_CHANNEL"
+  fi
+}
+
+INSTALLER_URL=${K3S_INSTALLER_URL:-https://get.k3s.io}
+
+fetch_installer() {
+  if [ -s "$INSTALLER" ]; then return; fi
+  if dry; then plan @local "curl -sfL $INSTALLER_URL -o $INSTALLER"; return; fi
+  ensure_local
+  curl -sfL "$INSTALLER_URL" -o "$INSTALLER.tmp" || die "could not download the k3s installer from $INSTALLER_URL"
+  head -n 1 "$INSTALLER.tmp" | grep -q '^#!/bin/sh' || die "downloaded installer does not look like a shell script"
+  mv "$INSTALLER.tmp" "$INSTALLER"
+  say "cached the k3s installer at $INSTALLER (delete it to fetch a newer one)"
+}
+
+refuse_foreign_k3s() { # NODE
+  if run_at "$1" "{ command -v k3s >/dev/null 2>&1 || [ -e /etc/rancher/k3s ]; } && ! grep -qs '$MARKER' $K3S_CONFIG" </dev/null 2>/dev/null; then
+    die "$1: a k3s that this tool did not install is present; not touching it"
+  fi
+}
+
+cmd_cluster_init() {
+  local primary first cluster_cidr service_cidr schedulable min_free
+  min_free=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi)
+  [[ $min_free =~ ^[0-9]+(Mi|Gi)$ ]] || die "primary_min_free_disk must look like 5Gi: $min_free"
+  primary=$(setting PRIMARY_ADDR primary_addr "")
+  cluster_cidr=$(setting CLUSTER_CIDR cluster_cidr "")
+  service_cidr=$(setting SERVICE_CIDR service_cidr "")
+  schedulable=$(setting PRIMARY_SCHEDULABLE primary_schedulable 0)
+  [ "$(uname -s)" = Linux ] || die "the k3s server runs on Linux; this machine is $(uname -s)"
+  if [ -z "$primary" ] && [ -f "$CONF" ]; then
+    first=$(awk '$1 == "node" { print $3; exit }' "$CONF")
+    [ -z "$first" ] || primary=$(ip -4 route get "$first" 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')
+  fi
+  [[ $primary =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+    die "could not work out this machine's LAN address; set primary_addr in $CONF or pass PRIMARY_ADDR="
+  local env was_installed=0
+  env=$(install_env)
+  ! grep -qs "$MARKER" "$K3S_CONFIG" || was_installed=1
+  if ! dry; then
+    refuse_foreign_k3s @local
+    say "sudo is needed on this machine to install the k3s server"
+    sudo -v
+    ensure_local
+  fi
+  fetch_installer
+  {
+    say "# $MARKER — rewritten by make cluster-init"
+    say "node-ip: $primary"
+    say "advertise-address: $primary"
+    say "tls-san: [\"$primary\"]"
+    say "disable: [traefik, servicelb]"
+    say "write-kubeconfig-mode: \"0600\""
+    say "node-label: [\"$LABEL/role=primary\"]"
+    [ "$schedulable" = 1 ] || say "node-taint: [\"CriticalAddonsOnly=true:NoExecute\"]"
+    # k3s tells the kubelet to evict pods below 5% free disk, and then not to stop until 10%
+    # more has been reclaimed: pressure that starts at 5% clears only at 15%. On a workstation
+    # with a large, well-used disk that is over a hundred GB still free, and it keeps the
+    # registry down. An absolute floor instead, with a small margin to clear it.
+    say "kubelet-arg:"
+    say "  - \"eviction-hard=nodefs.available<$min_free,imagefs.available<$min_free,nodefs.inodesFree<5%,memory.available<100Mi\""
+    say "  - \"eviction-minimum-reclaim=nodefs.available=1Gi,imagefs.available=1Gi\""
+    [ -z "$cluster_cidr" ] || say "cluster-cidr: $cluster_cidr"
+    [ -z "$service_cidr" ] || say "service-cidr: $service_cidr"
+  } | put @local "$K3S_CONFIG" 0644
+  on @local "sudo -n env $env sh $INSTALLER server"
+  # On a machine that already runs this version the installer changes nothing and so does not
+  # restart the service: a new setting in the configuration file would never take effect.
+  if [ "$was_installed" = 1 ]; then on @local "sudo -n systemctl restart k3s"; fi
+  if dry; then
+    plan @local "wait for the node to be Ready; copy /etc/rancher/k3s/k3s.yaml to $KUBECONFIG_FILE with the server set to https://$primary:6443"
+    return
+  fi
+  local i=0
+  until sudo -n k3s kubectl wait --for=condition=Ready node --all --timeout=10s >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 30 ] || die "the k3s server did not become Ready; see: sudo journalctl -u k3s"
+    sleep 5
+  done
+  (umask 077 && sudo -n cat /etc/rancher/k3s/k3s.yaml | sed "s#https://127.0.0.1:6443#https://$primary:6443#" >"$KUBECONFIG_FILE")
+  say "$primary" >"$STATE/primary"
+  k3s --version | awk 'NR==1 {print $3}' >"$STATE/k3s-version"
+  say "k3s server $(cat "$STATE/k3s-version") is up on $primary; kubeconfig: $KUBECONFIG_FILE"
+  say "Next: make cluster-join"
+}
+
+cmd_cluster_join() {
+  local sel name addr _user role rcpu rmem was_joined primary ver token='' failed=0
+  sel=$(nodes_selected)
+  if dry; then
+    primary=$(cat "$STATE/primary" 2>/dev/null || setting PRIMARY_ADDR primary_addr '<primary address>')
+    ver=$(cat "$STATE/k3s-version" 2>/dev/null || echo '<server version>')
+  else
+    [ -f "$STATE/primary" ] && [ -f "$STATE/k3s-version" ] || die "run make cluster-init first"
+    primary=$(cat "$STATE/primary") ver=$(cat "$STATE/k3s-version")
+    say "sudo is needed on this machine to read the join token"
+    token=$(sudo cat /var/lib/rancher/k3s/server/node-token)
+  fi
+  fetch_installer
+  while read -r name addr _user role rcpu rmem <&3; do
+    if [ "$role" != agent ]; then say "$name: role $role, not joined"; continue; fi
+    if ! dry; then
+      if ! pf_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then
+        warn "$name: no key login or sudo asks for a password; run make node-enroll / node-check"
+        failed=1
+        continue
+      fi
+      refuse_foreign_k3s "$name"
+    fi
+    printf '%s\n' "$token" | put "$name" "$K3S_TOKEN" 0600 secret
+    {
+      say "# $MARKER — rewritten by make cluster-join"
+      say "server: https://$primary:6443"
+      say "token-file: $K3S_TOKEN"
+      say "node-name: $name"
+      say "node-ip: $addr"
+      say "node-label: [\"$LABEL/role=test\"]"
+      say "kubelet-arg: [\"system-reserved=cpu=$rcpu,memory=$rmem\"]"
+    } | put "$name" "$K3S_CONFIG" 0644
+    registries_yaml "$primary" | put "$name" "$K3S_REGISTRIES" 0644
+    if dry; then
+      plan "$name" "sudo -n env INSTALL_K3S_VERSION='$ver' sh -s - agent   < $INSTALLER"
+      plan @local "kubectl wait --for=condition=Ready node/$name"
+      continue
+    fi
+    was_joined=$(pf_ssh "$name" "systemctl is-active -q k3s-agent && echo 1 || echo 0" </dev/null 2>/dev/null || echo 0)
+    if ! pf_ssh "$name" "sudo -n env INSTALL_K3S_VERSION='$ver' sh -s - agent" <"$INSTALLER"; then
+      warn "$name: the k3s installer failed"
+      failed=1
+      continue
+    fi
+    # As on the primary: an unchanged installation is not restarted by the installer, so a
+    # changed reserve or registry mapping would not take effect.
+    [ "$was_joined" != 1 ] || pf_ssh "$name" "sudo -n systemctl restart k3s-agent" </dev/null
+    local i=0
+    until kc wait --for=condition=Ready "node/$name" --timeout=10s >/dev/null 2>&1; do
+      i=$((i + 1))
+      if [ "$i" -ge 18 ]; then warn "$name: joined but not Ready yet; check: ssh node, sudo journalctl -u k3s-agent"; failed=1; break; fi
+      sleep 5
+    done
+    [ "$i" -ge 18 ] || say "$name: joined and Ready"
+  done 3<<<"$sel"
+  [ "$failed" = 0 ] || die "some nodes did not join"
+  say "Next: make cluster-status"
+}
+
+# ---------------------------------------------------------------- services and registry
+
+# registries_yaml PRIMARY — tells a node's k3s where the cluster's registry name really lives.
+registries_yaml() {
+  say "# $MARKER — rewritten by make cluster-join and make cluster-registry"
+  say "mirrors:"
+  say "  $REGISTRY_NAME:"
+  say "    endpoint:"
+  say "      - \"http://$1:$(registry_port)\""
+}
+
+cmd_cluster_services() {
+  if dry; then plan @local "kubectl apply -f $ROOT/runners/k8s/base   (namespace, priority classes)"; return; fi
+  kc apply -f "$ROOT/runners/k8s/base"
+}
+
+# node_registry NAME PRIMARY — write the registry mapping on a node; restart its agent only if
+# the file changed. Running pods are not affected by an agent restart.
+node_registry() {
+  local name=$1 want have
+  want=$(registries_yaml "$2")
+  if ! dry; then
+    have=$(pf_ssh "$name" "cat $K3S_REGISTRIES 2>/dev/null || true" </dev/null)
+    if [ "$have" = "$want" ]; then say "$name: registry mapping already in place"; return 0; fi
+    if [ -n "$have" ] && ! printf '%s' "$have" | grep -q "$MARKER"; then
+      warn "$name: $K3S_REGISTRIES exists and was not written by this tool; not touching it"
+      return 1
+    fi
+  fi
+  printf '%s\n' "$want" | put "$name" "$K3S_REGISTRIES" 0644
+  on "$name" "if systemctl is-active -q k3s-agent; then sudo -n systemctl restart k3s-agent; fi" </dev/null
+  dry || say "$name: registry mapping written, agent restarted"
+}
+
+cmd_cluster_registry() {
+  local sel name _a _u role _rest primary port failed=0
+  port=$(registry_port)
+  primary=$(cat "$STATE/primary" 2>/dev/null || setting PRIMARY_ADDR primary_addr '')
+  cmd_cluster_services
+  if dry; then
+    plan @local "kubectl apply   < $ROOT/runners/k8s/registry/registry.yaml (port $port, name $REGISTRY_NAME)"
+  else
+    [ -n "$primary" ] || die "run make cluster-init first"
+    if ! kc -n "$LABEL" get deployment registry >/dev/null 2>&1 &&
+      (ss -Hltn 2>/dev/null || true) | awk '{n=split($4,a,":"); print a[n]}' | grep -qx "$port"; then
+      die "port $port is already in use on this machine; set registry_port in $CONF"
+    fi
+    sed -e "s/__REGISTRY_PORT__/$port/g" -e "s/__REGISTRY_NAME__/$REGISTRY_NAME/g" \
+      "$ROOT/runners/k8s/registry/registry.yaml" | kc apply -f -
+    kc -n "$LABEL" rollout status deployment/registry --timeout=180s
+  fi
+  if [ -f "$CONF" ] && grep -q '^node ' "$CONF"; then
+    sel=$(nodes_selected)
+    while read -r name _a _u role _rest <&3; do
+      [ "$role" = agent ] || continue
+      node_registry "$name" "$primary" || failed=1
+      if ! dry && ! pf_ssh "$name" "curl -sf -m 5 -o /dev/null http://$primary:$port/v2/" </dev/null; then
+        warn "$name: cannot reach the registry at http://$primary:$port"
+        failed=1
+      fi
+    done 3<<<"$sel"
+  fi
+  dry && return
+  [ "$failed" = 0 ] || die "the registry is not usable from every node"
+  say "registry ready. Push from this machine to localhost:$port/<name>:<tag>; pods use $REGISTRY_NAME/<name>:<tag>"
+}
+
+cmd_cluster_status() {
+  if dry; then plan @local "kubectl get nodes; per node: allocatable and requested CPU and memory"; return; fi
+  kc get nodes -o wide -L "$LABEL/role"
+  say
+  kc describe nodes | awk '
+    /^Name:/ { name = $2 }
+    /^Allocatable:/ { sec = "a"; next }
+    /^Allocated resources:/ { sec = "r"; next }
+    /^[A-Z]/ { sec = "" }
+    sec == "a" && $1 == "cpu:" { acpu[name] = $2 }
+    sec == "a" && $1 == "memory:" { amem[name] = $2 }
+    sec == "r" && $1 == "cpu" { rcpu[name] = $2 " " $3 }
+    sec == "r" && $1 == "memory" { rmem[name] = $2 " " $3; order[++n] = name }
+    END {
+      printf "%-16s %-10s %-16s %-14s %s\n", "NODE", "ALLOC_CPU", "REQUESTED_CPU", "ALLOC_MEM", "REQUESTED_MEM"
+      for (i = 1; i <= n; i++) { k = order[i]; printf "%-16s %-10s %-16s %-14s %s\n", k, acpu[k], rcpu[k], amem[k], rmem[k] }
+    }'
+  kc get nodes -o jsonpath='{range .items[*]}{.metadata.name}{range .status.conditions[?(@.status=="True")]} {.type}{end}{"\n"}{end}' |
+    awk '{ bad = ""; for (i = 2; i <= NF; i++) if ($i != "Ready") bad = bad " " $i; if (bad != "") printf "warning: %s reports%s — pods are being evicted or refused there\n", $1, bad }'
+  say
+  if kc -n "$LABEL" get deployment registry >/dev/null 2>&1; then
+    if curl -sf -m 5 -o /dev/null "http://localhost:$(registry_port)/v2/"; then
+      say "registry: up on port $(registry_port); pods use $REGISTRY_NAME/<name>:<tag>; holds $(curl -sf -m 5 "http://localhost:$(registry_port)/v2/_catalog")"
+    else say "registry: deployed but not answering on port $(registry_port)"; fi
+  else say "registry: not deployed (make cluster-registry)"; fi
+}
+
+leave_one() { # NAME
+  local name=$1
+  if dry; then
+    plan @local "kubectl drain $name --ignore-daemonsets --delete-emptydir-data; kubectl delete node $name"
+  elif [ -f "$KUBECONFIG_FILE" ] && kc get "node/$name" >/dev/null 2>&1; then
+    kc drain "$name" --ignore-daemonsets --delete-emptydir-data --timeout=120s || warn "$name: drain did not finish cleanly"
+    kc delete "node/$name"
+  fi
+  on "$name" "if grep -qs '$MARKER' $K3S_CONFIG; then if [ -x /usr/local/bin/k3s-agent-uninstall.sh ]; then sudo -n /usr/local/bin/k3s-agent-uninstall.sh; fi; sudo -n rm -f $K3S_CONFIG $K3S_TOKEN; if grep -qs '$MARKER' $K3S_REGISTRIES; then sudo -n rm -f $K3S_REGISTRIES; fi; else echo 'no k3s installed by this tool here'; fi" </dev/null
+  dry || say "$name: left the cluster"
+}
+
+cmd_cluster_leave() {
+  need_node
+  local sel name _rest
+  sel=$(nodes_selected)
+  while read -r name _rest <&3; do leave_one "$name"; done 3<<<"$sel"
+}
+
+cmd_cluster_destroy() {
+  NODE=
+  confirm "Remove k3s from every node and from this machine?"
+  local sel name _a _u role _rest
+  if [ -f "$CONF" ] && grep -q '^node ' "$CONF"; then
+    sel=$(nodes_selected)
+    while read -r name _a _u role _rest <&3; do
+      [ "$role" = agent ] && leave_one "$name"
+    done 3<<<"$sel"
+  fi
+  if dry; then
+    plan @local "sudo /usr/local/bin/k3s-uninstall.sh   (only if this tool installed it); rm $KUBECONFIG_FILE"
+    return
+  fi
+  if grep -qs "$MARKER" "$K3S_CONFIG"; then
+    [ ! -x /usr/local/bin/k3s-uninstall.sh ] || sudo /usr/local/bin/k3s-uninstall.sh
+    sudo rm -f "$K3S_CONFIG"
+    sudo rm -rf "$REGISTRY_DATA"
+  else
+    say "no k3s server installed by this tool on this machine"
+  fi
+  rm -f "$KUBECONFIG_FILE" "$STATE/primary" "$STATE/k3s-version"
+  say "cluster removed; nodes stay enrolled (make node-forget NODE=… removes access)"
+}
+
+case ${1:-} in
+  init) cmd_cluster_init ;;
+  join) cmd_cluster_join ;;
+  status) cmd_cluster_status ;;
+  services) cmd_cluster_services ;;
+  registry) cmd_cluster_registry ;;
+  leave) cmd_cluster_leave ;;
+  destroy) cmd_cluster_destroy ;;
+  *) die "usage: $0 init|join|status|services|registry|leave|destroy" ;;
+esac

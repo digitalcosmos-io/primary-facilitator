@@ -1,0 +1,126 @@
+{
+ "@context": "./context.jsonld",
+ "@graph": [
+  {
+   "@id": "cfg:Configuration",
+   "@type": "schema:Dataset",
+   "label": "Configuration formats",
+   "path": "config",
+   "description": "The files an operator or a project writes for the facilitator. All are key = value text; real ones are gitignored under config/local/.",
+   "source": "config/cluster.example.conf",
+   "relatesTo": [
+    {
+     "predicate": "isDirectoryOf",
+     "target": "pf:DirConfig"
+    },
+    {
+     "predicate": "partOfRepository",
+     "target": "pf:PrimaryFacilitator"
+    }
+   ],
+   "schema:hasPart": [
+    {
+     "@id": "cfg:ClusterConf"
+    },
+    {
+     "@id": "cfg:ProjectProfile"
+    },
+    {
+     "@id": "cfg:ProjectManifest"
+    },
+    {
+     "@id": "cfg:InventoryExample"
+    },
+    {
+     "@id": "cfg:LocalDirectory"
+    }
+   ]
+  },
+  {
+   "@id": "cfg:ClusterConf",
+   "@type": "okf:Entity",
+   "label": "cluster.conf",
+   "kind": "template",
+   "path": "config/cluster.example.conf",
+   "description": "The one file the operator edits: settings of the primary, k3s, the registry and enrolment, and one 'node' line per machine with its reserve.",
+   "source": "config/cluster.example.conf",
+   "relatesTo": [
+    {
+     "predicate": "readBy",
+     "target": "pf:LibCommon"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:OneLocalConfigFile"
+    }
+   ]
+  },
+  {
+   "@id": "cfg:ProjectProfile",
+   "@type": "okf:Entity",
+   "label": "Project profile",
+   "kind": "template",
+   "path": "config/project.example.conf",
+   "description": "What the facilitator needs to know about one project: contract commands and prompts, stages with sizes, pipeline source, quota, names of secret files, the image's base, packages and setup script.",
+   "source": "config/project.example.conf",
+   "relatesTo": [
+    {
+     "predicate": "readBy",
+     "target": "pf:LibProject"
+    },
+    {
+     "predicate": "governedBy",
+     "target": "pf:ProjectBehaviourFromProfile"
+    }
+   ]
+  },
+  {
+   "@id": "cfg:ProjectManifest",
+   "@type": "okf:Entity",
+   "label": "Project manifest",
+   "kind": "template",
+   "path": "bin/pf",
+   "status": "written",
+   "description": "The profile in the project's own tree (.facilitator/project.conf), minus everything local to a machine; written by pf project init, found from the directory a command runs in, merged with the local overlay.",
+   "source": "docs/integration.md",
+   "relatesTo": [
+    {
+     "predicate": "supersedes",
+     "target": "cfg:ProjectProfile"
+    },
+    {
+     "predicate": "partOf",
+     "target": "pf:ConsumerInterface"
+    },
+    {
+     "predicate": "readBy",
+     "target": "pf:CliPf"
+    }
+   ]
+  },
+  {
+   "@id": "cfg:InventoryExample",
+   "@type": "okf:Entity",
+   "label": "Fleet inventory example",
+   "kind": "template",
+   "path": "docs/earlier-design/inventory.example.yaml",
+   "description": "The inventory of the earlier design (agent sessions on every node): capabilities, lanes, roles, accounts. Not read by any command today.",
+   "source": "docs/earlier-design/inventory.example.yaml"
+  },
+  {
+   "@id": "cfg:LocalDirectory",
+   "@type": "okf:Entity",
+   "label": "config/local/ (gitignored)",
+   "kind": "directory",
+   "path": ".gitignore",
+   "description": "cluster.conf, projects/, secrets/, ssh/ (fleet key, generated config, known hosts) and state/ (kubeconfig, server address and version, the installer, image tags). Never committed.",
+   "source": ".gitignore",
+   "relatesTo": [
+    {
+     "predicate": "governedBy",
+     "target": "pf:NoCredentialsInTreeOrImage"
+    }
+   ]
+  }
+ ]
+}

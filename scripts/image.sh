@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Build the image a project's test jobs run in, and push it to the cluster registry.
+# Normally run through `make` (see `make help`). Design: docs/implementation-plan.md, stage 6.
+set -euo pipefail
+# shellcheck source=scripts/lib/common.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/project.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/project.sh"
+
+IMAGES=$STATE/images
+SRC=$ROOT/runners/image
+CONTEXT=
+
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -c1-12; else shasum -a 256 | cut -c1-12; fi; }
+
+# The project's toolchain script (profile: image_setup): a path in the checkout, or next to the
+# profile. Prints the file to use; nothing when the profile names none.
+setup_script() {
+  local value dir
+  value=$(pget image_setup)
+  [ -n "$value" ] || return 0
+  case $value in /* | *..*) die "image_setup must be a relative path without '..': $value" ;; esac
+  dir=$(expand_home "$(pget checkout)")
+  if [ -f "$dir/$value" ]; then printf '%s' "$dir/$value"
+  elif [ -f "$PROJECTS/$value" ]; then printf '%s' "$PROJECTS/$value"
+  else die "image_setup = $value: no such file in the checkout or in $PROJECTS"; fi
+}
+
+# Sets CONTEXT (a temporary build context), BASE, APT, NAME, TAG. The tag is a hash of every
+# input, so an unchanged profile always names the same image.
+prepare() {
+  local setup
+  need_project
+  command -v docker >/dev/null 2>&1 || die "docker is needed to build images (make primary-check)"
+  BASE=$(pget image_base)
+  BASE=${BASE:-ubuntu:24.04}
+  APT=$(pget toolchain_apt)
+  [[ $APT =~ ^[a-z0-9.+\ -]*$ ]] || die "toolchain_apt may only hold package names: $APT"
+  setup=$(setup_script)
+  CONTEXT=$(mktemp -d)
+  # shellcheck disable=SC2064
+  trap "rm -rf '$CONTEXT'" EXIT
+  cp "$SRC/Dockerfile" "$SRC/run-stage.sh" "$CONTEXT/"
+  if [ -n "$setup" ]; then cp "$setup" "$CONTEXT/setup.sh"; else printf '#!/bin/sh\n# no project toolchain steps\n' >"$CONTEXT/setup.sh"; fi
+  NAME=pf/$PROJECT-runner
+  TAG=$({ cat "$CONTEXT/Dockerfile" "$CONTEXT/run-stage.sh" "$CONTEXT/setup.sh"; printf '%s\n%s\n' "$BASE" "$APT"; } | sha)
+  LOCAL_REF=localhost:$(registry_port)/$NAME:$TAG
+}
+
+cmd_image_build() {
+  prepare
+  if dry; then plan @local "docker build -t $LOCAL_REF   (base $BASE; apt: ${APT:-none}; setup: $(pget image_setup || true))"; return; fi
+  if [ "${FORCE:-0}" != 1 ] && docker image inspect "$LOCAL_REF" >/dev/null 2>&1; then
+    say "$LOCAL_REF is up to date (FORCE=1 rebuilds)"
+  else
+    docker build -q -t "$LOCAL_REF" --label "$LABEL.project=$PROJECT" \
+      --build-arg "BASE=$BASE" --build-arg "APT_PACKAGES=$APT" "$CONTEXT" >/dev/null ||
+      die "the image did not build; run again with: docker build $CONTEXT"
+    say "built $LOCAL_REF"
+  fi
+  mkdir -p "$IMAGES"
+  say "$NAME:$TAG" >"$IMAGES/$PROJECT"
+  say "Next: make image-push PROJECT=$PROJECT"
+}
+
+in_registry() { # NAME TAG
+  curl -sf -m 5 -o /dev/null -H 'Accept: application/vnd.docker.distribution.manifest.v2+json, application/vnd.oci.image.manifest.v1+json, application/vnd.oci.image.index.v1+json' \
+    "http://localhost:$(registry_port)/v2/$1/manifests/$2"
+}
+
+cmd_image_push() {
+  prepare
+  if dry; then plan @local "docker push $LOCAL_REF   (pods use $REGISTRY_NAME/$NAME:$TAG)"; return; fi
+  docker image inspect "$LOCAL_REF" >/dev/null 2>&1 || die "not built yet: make image-build PROJECT=$PROJECT"
+  curl -sf -m 5 -o /dev/null "http://localhost:$(registry_port)/v2/" || die "the cluster registry is not answering; run make cluster-registry"
+  if in_registry "$NAME" "$TAG"; then say "$NAME:$TAG is already in the registry"
+  else
+    docker push -q "$LOCAL_REF" >/dev/null
+    in_registry "$NAME" "$TAG" || die "pushed, but the registry does not list $NAME:$TAG"
+    say "pushed $NAME:$TAG"
+  fi
+  say "pods use: $REGISTRY_NAME/$NAME:$TAG"
+}
+
+cmd_image_list() {
+  local f project ref built pushed
+  printf '%-20s %-40s %-6s %s\n' PROJECT IMAGE BUILT IN_REGISTRY
+  for f in "$IMAGES"/*; do
+    [ -f "$f" ] || continue
+    project=$(basename "$f") ref=$(cat "$f")
+    built=no pushed=no
+    ! docker image inspect "localhost:$(registry_port)/$ref" >/dev/null 2>&1 || built=yes
+    ! in_registry "${ref%:*}" "${ref##*:}" || pushed=yes
+    printf '%-20s %-40s %-6s %s\n' "$project" "$ref" "$built" "$pushed"
+  done
+}
+
+# Removes this machine's copies of the project's older runner images; the current one stays.
+cmd_image_prune() {
+  local old
+  prepare
+  old=$(docker images --format '{{.Repository}}:{{.Tag}}' "localhost:$(registry_port)/$NAME" | grep -vxF "$LOCAL_REF" || true)
+  [ -n "$old" ] || { say "no older runner image of $PROJECT on this machine"; return 0; }
+  if dry; then plan @local "docker rmi $(printf '%s' "$old" | tr '\n' ' ')"; return; fi
+  printf '%s\n' "$old" | while read -r ref; do docker rmi "$ref" >/dev/null && say "removed $ref"; done
+}
+
+case ${1:-} in
+  build) cmd_image_build ;;
+  prune) cmd_image_prune ;;
+  push) cmd_image_push ;;
+  list) cmd_image_list ;;
+  *) die "usage: $0 build|push|list|prune" ;;
+esac

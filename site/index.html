@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Primary Facilitator — your lab as a test cluster for agentic development</title>
+<meta name="description" content="Turn the machines of a home or office lab into one k3s cluster and give its processors and memory to the agentic workflow of any software project.">
+<link rel="canonical" href="https://primaryfacilitator.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://primaryfacilitator.com/">
+<meta property="og:title" content="Primary Facilitator — your lab as a test cluster for agentic development">
+<meta property="og:description" content="Turn the machines you already own into a k3s cluster and hand their processors and memory to your project's own agentic workflow.">
+<style>
+:root{--bg:#f7f8fa;--card:#fff;--ink:#14181f;--soft:#56606e;--line:#dfe3e8;--accent:#1f6feb;--accent-ink:#fff;--code-bg:#10151c;--code-ink:#e6edf3;--warn:#9a6700;--warn-bg:#fff8c5;--ok:#1a7f37}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--soft:#9da7b3;--line:#30363d;--accent:#58a6ff;--accent-ink:#0d1117;--code-bg:#010409;--code-ink:#e6edf3;--warn:#d29922;--warn-bg:#2b230b;--ok:#3fb950}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+a{color:var(--accent)}
+.wrap{max-width:1040px;margin:0 auto;padding:0 20px}
+header{border-bottom:1px solid var(--line);background:var(--card)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:14px;padding-bottom:14px;flex-wrap:wrap}
+.brand{font-weight:700;letter-spacing:.2px}
+nav a{margin-left:18px;text-decoration:none;color:var(--soft);font-size:15px}
+nav a:hover{color:var(--ink)}
+.hero{padding:72px 0 56px}
+h1{font-size:clamp(32px,5vw,50px);line-height:1.12;margin:0 0 18px;letter-spacing:-.5px}
+h2{font-size:28px;margin:0 0 14px;letter-spacing:-.2px}
+h3{font-size:18px;margin:0 0 6px}
+.lead{font-size:20px;color:var(--soft);max-width:760px;margin:0 0 28px}
+.btn{display:inline-block;padding:11px 20px;border-radius:8px;text-decoration:none;font-weight:600;margin:0 10px 10px 0;border:1px solid var(--line);color:var(--ink);background:var(--card)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+section{padding:56px 0;border-top:1px solid var(--line)}
+.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:20px}
+.card p{margin:0;color:var(--soft);font-size:16px}
+pre{background:var(--code-bg);color:var(--code-ink);padding:18px 20px;border-radius:12px;overflow-x:auto;font:14px/1.55 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;margin:18px 0}
+code{font:.92em ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+p code,li code,td code{background:var(--card);border:1px solid var(--line);padding:1px 6px;border-radius:5px}
+.c{color:#8b949e}
+.two{display:grid;gap:28px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start}
+.note{background:var(--warn-bg);border:1px solid var(--warn);border-radius:12px;padding:18px 20px}
+.note ul{margin:8px 0 0;padding-left:20px}
+table{border-collapse:collapse;width:100%;font-size:16px}
+th,td{text-align:left;padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--soft);font-weight:600}
+.tablewrap{overflow-x:auto}
+.done{color:var(--ok);font-weight:600}
+.diagram{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+svg text{font:13px system-ui,sans-serif;fill:var(--ink)}
+svg .s{fill:var(--soft);font-size:12px}
+svg .box{fill:none;stroke:var(--line);stroke-width:1.5}
+svg .hi{stroke:var(--accent)}
+svg .ln{stroke:var(--soft);stroke-width:1.5;fill:none}
+footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--soft);font-size:15px}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+ <div class="brand">Primary Facilitator</div>
+ <nav><a href="#how">How it works</a><a href="#projects">For projects</a><a href="#numbers">Numbers</a><a href="#start">Quick start</a><a href="#safety">Safety</a><a href="#status">Status</a></nav>
+</div></header>
+
+<main>
+<div class="wrap hero">
+ <h1>Your lab's machines, as one test cluster for agentic development.</h1>
+ <p class="lead">AI agents write code faster than one machine can verify it. Primary Facilitator turns the computers you already own into a k3s cluster and hands their processors and memory to your project's own agentic workflow — so tests run there, in parallel, while the agents keep working here.</p>
+ <a class="btn primary" href="#start">Quick start</a><a class="btn" href="#how">How it works</a>
+</div>
+
+<section><div class="wrap">
+ <h2>The bottleneck is verification</h2>
+ <div class="grid">
+  <div class="card"><h3>One stack, one run at a time</h3><p>A project built for one development machine has one local stack. Every branch tests against it, so a lock lets one test run through while the cores sit idle.</p></div>
+  <div class="card"><h3>Limits sized for a laptop</h3><p>Container limits and test worker counts are fixed numbers. A bigger machine does not make the suite faster until those numbers can move.</p></div>
+  <div class="card"><h3>Idle hardware next to it</h3><p>The lab machines are there. Each used to be a separate, hand-built development host that knew nothing about the others.</p></div>
+ </div>
+</div></section>
+
+<section id="how"><div class="wrap">
+ <h2>How it works</h2>
+ <div class="two">
+  <div>
+   <p>One machine is the <strong>primary</strong>: you sit at it, the agents work on it, and it runs the cluster's control plane. The lab machines only verify.</p>
+   <p>A verification <strong>stage</strong> of one commit becomes one job in its own pod: a fresh clone, the project's own command, a private Docker daemon when the stage starts containers. The pod is gone afterwards.</p>
+   <p>Each job asks for a <strong>size</strong>. The cluster places it where it fits and queues the rest — that is the whole concurrency model. A run gets the largest size that fits what is free right now, and is told what it got.</p>
+  </div>
+  <div class="diagram">
+   <svg viewBox="0 0 520 300" role="img" aria-label="The primary runs agents and the control plane; lab machines run test jobs">
+    <rect class="box hi" x="10" y="20" width="210" height="260" rx="10"/>
+    <text x="24" y="44" font-weight="700">Primary</text>
+    <rect class="box" x="24" y="58" width="182" height="54" rx="8"/><text x="36" y="80">Agent sessions</text><text class="s" x="36" y="98">your project's own workflow</text>
+    <rect class="box" x="24" y="122" width="182" height="42" rx="8"/><text x="36" y="148"><tspan font-family="ui-monospace,monospace">pf</tspan> — discover, capacity, run</text>
+    <rect class="box" x="24" y="174" width="182" height="42" rx="8"/><text x="36" y="200">k3s server · registry</text>
+    <rect class="box" x="24" y="226" width="182" height="42" rx="8"/><text x="36" y="252">Source, read-only, pods only</text>
+    <path class="ln" d="M220 143 H300"/><path class="ln" d="M292 137 L300 143 L292 149"/>
+    <text class="s" x="228" y="134">run this</text>
+    <path class="ln" d="M300 200 H220"/><path class="ln" d="M228 194 L220 200 L228 206"/>
+    <text class="s" x="232" y="218">verdict</text>
+    <rect class="box" x="300" y="20" width="210" height="260" rx="10"/>
+    <text x="314" y="44" font-weight="700">Lab machines</text>
+    <rect class="box" x="314" y="58" width="182" height="62" rx="8"/><text x="326" y="80">lab-host-a</text><text class="s" x="326" y="98">job · job</text>
+    <rect class="box" x="314" y="130" width="182" height="62" rx="8"/><text x="326" y="152">lab-host-b</text><text class="s" x="326" y="170">job + private Docker</text>
+    <rect class="box" x="314" y="202" width="182" height="62" rx="8"/><text x="326" y="224">lab-host-c</text><text class="s" x="326" y="242">free</text>
+   </svg>
+  </div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>What you get</h2>
+ <div class="grid">
+  <div class="card"><h3>A cluster from a list of addresses</h3><p>Give each machine's static address and a sudo user. One password prompt turns into key-based access; k3s is installed and joined for you.</p></div>
+  <div class="card"><h3>Runs sized by what is free</h3><p>A stage declares the sizes it can run at. Memory is fixed for the run; CPU can burst when a node is idle.</p></div>
+  <div class="card"><h3>Unpushed commits, no token</h3><p>Jobs fetch the commit from the primary through a read-only service only pods can reach. Nothing has to be pushed to be tested.</p></div>
+  <div class="card"><h3>Honest verdicts</h3><p>A commit that could not be fetched, a run out of memory, a missing image: reported as infrastructure, never as a failing test.</p></div>
+  <div class="card"><h3>A plan before every change</h3><p>Every command prints what it would run, and where, with <code>DRY_RUN=1</code>. Secrets are never part of that output.</p></div>
+  <div class="card"><h3>Touches only its own</h3><p>Lab machines run other things. What the tool writes is marked; a cluster or a setting it did not write is refused, not overwritten.</p></div>
+ </div>
+</div></section>
+
+<section id="projects"><div class="wrap">
+ <h2>For projects: discover it, or carry on without it</h2>
+ <div class="two">
+  <div>
+   <p>Primary Facilitator provides resources. <strong>Your project's workflow stays the orchestrator</strong>: what a ticket is, how work is claimed and when to verify remain yours.</p>
+   <p>A project finds an installation through one command on <code>PATH</code>, and describes its stages in a small manifest in its own tree. Nothing is vendored, nothing is imported.</p>
+   <p>On a machine with no facilitator, or when the answer is "not usable", the project runs locally exactly as before. Being optional is part of the contract.</p>
+  </div>
+  <div>
+<pre><span class="c"># in any worktree of your project</span>
+pf discover          <span class="c"># usable here? exit 0 or 3</span>
+pf capacity          <span class="c"># what is free, what each stage gets</span>
+pf run integration   <span class="c"># this commit, on the cluster</span>
+
+<span class="c"># .facilitator/project.conf</span>
+stage.unit.command = make test-unit
+stage.unit.cpus = 2
+stage.unit.memory = 4Gi
+
+stage.integration.command = make test-integration
+stage.integration.needs = unit
+stage.integration.inner_docker = 1
+stage.integration.size.small.cpus = 2
+stage.integration.size.small.memory = 4Gi
+stage.integration.size.large.cpus = 6
+stage.integration.size.large.memory = 10Gi</pre>
+  </div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>What it looks like</h2>
+ <div class="two">
+  <div>
+   <p><strong>Ask what is free.</strong> Per machine, and per stage of your project: the size a run would get right now and how many fit at once. The primary's own free capacity is listed too, for work that stays local.</p>
+<pre>$ pf capacity
+NODE              FREE_CPU   FREE_MEM
+lab-host-a             7.0     13.0Gi
+lab-host-b             3.5      6.1Gi
+lab-host-c             7.0      6.2Gi
+lab-host-d             1.5      6.1Gi
+(this machine)         3.0     19.3Gi   for local work, not for runs
+
+unit             size default  1 CPU / 1Gi    17 run(s) fit now
+integration      size large    7 CPU / 12Gi   1 run(s) fit now</pre>
+  </div>
+  <div>
+   <p><strong>Run a stage of the commit you are on.</strong> It does not have to be pushed. The log streams back; the exit code is the stage's own.</p>
+<pre>$ pf run unit
+[unit-40cb3e7-e1483a] submitted: stage unit of 40cb3e7a7f1f,
+                      size default (1 CPU / 1Gi), priority new
+[unit-40cb3e7-e1483a] on lab-host-a
+[run-stage] checked out 40cb3e7
+[run-stage] running: make test-unit
+  …
+[run-stage] stage unit finished with exit code 0
+[unit-40cb3e7-e1483a] PASSED in 8s</pre>
+  </div>
+ </div>
+</div></section>
+
+<section id="numbers"><div class="wrap">
+ <h2>Measured on the first lab</h2>
+ <p>One primary and four small machines that were already there. Nothing here is a benchmark; it is what was observed.</p>
+ <div class="grid">
+  <div class="card"><h3>19 CPUs, 31 GB</h3><p>Offered to tests by four lab machines, after keeping a reserve on each for whatever else runs there.</p></div>
+  <div class="card"><h3>8 seconds</h3><p>From submitting a trivial stage to its verdict: scheduling, fetching one commit of a large repository from the primary, and the stage itself.</p></div>
+  <div class="card"><h3>3 runs at once</h3><p>The same stage on three machines in parallel, each sized by what was free when it was submitted: large, large, then small.</p></div>
+  <div class="card"><h3>130 MB</h3><p>What an idle node spends on being part of the cluster. Docker on the same machine kept working beside it.</p></div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>Why not a hosted pipeline?</h2>
+ <div class="grid">
+  <div class="card"><h3>Before the push</h3><p>An agent verifies many times between commits. A hosted pipeline sees only what was pushed; here a job fetches the commit straight from your machine.</p></div>
+  <div class="card"><h3>Your hardware, your network</h3><p>No per-minute bill and no queue you do not control. Code and test data stay on the LAN.</p></div>
+  <div class="card"><h3>The project's own commands</h3><p>No second pipeline language. A stage is the command you already run locally, in a fresh clone.</p></div>
+ </div>
+ <p style="margin-top:22px">It does not replace a hosted pipeline for what that is good at: checks on pull requests that everyone can see, and releases.</p>
+</div></section>
+
+<section><div class="wrap">
+ <h2>What your project has to bring</h2>
+ <div class="tablewrap"><table>
+  <tr><th>It needs</th><th>Because</th></tr>
+  <tr><td>Verification as commands that work in a fresh clone</td><td>A job starts from nothing but the commit</td></tr>
+  <tr><td>Stages, each with the CPU and memory it needs</td><td>That is how the cluster knows how many fit at once</td></tr>
+  <tr><td>Limits and worker counts that follow a size given from outside</td><td>Otherwise a bigger machine runs the suite no faster</td></tr>
+  <tr><td>For stages with a local stack: a way to start just what the stage needs, without a terminal</td><td>Each job brings its stack up inside its own private Docker daemon</td></tr>
+ </table></div>
+</div></section>
+
+<section id="start"><div class="wrap">
+ <h2>Quick start</h2>
+ <p>You need a Linux machine to be the primary (developed on Ubuntu 24.04, x86-64) with Docker, and lab machines running Linux with a static address, SSH and a sudo user.</p>
+<pre>make primary-init        <span class="c"># local configuration, the fleet key, this machine's address</span>
+make primary-check       <span class="c"># is this machine fit to be the primary</span>
+
+make node-add NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent   <span class="c"># once per machine</span>
+make node-enroll SUDO_RULE=1   <span class="c"># one password prompt, then keys</span>
+make node-check          <span class="c"># one table: is every machine ready</span>
+
+make cluster-init        <span class="c"># k3s server on the primary</span>
+make cluster-join        <span class="c"># k3s agent on every machine</span>
+make cluster-registry    <span class="c"># the image registry the nodes pull from</span>
+
+make primary-install-cli <span class="c"># puts pf on PATH</span>
+cd ~/src/example-project &amp;&amp; pf project init &amp;&amp; pf discover</pre>
+</div></section>
+
+<section id="safety"><div class="wrap">
+ <h2>Safety</h2>
+ <div class="note">
+  <strong>Built for a lab you own, on a network you trust, with machines dedicated to it.</strong>
+  <ul>
+   <li>One passphrase-less SSH key on the primary logs in to every enrolled machine.</li>
+   <li>With <code>SUDO_RULE=1</code>, the enrolment user gets full passwordless sudo on a node. It is off unless you ask.</li>
+   <li>The k3s installer runs as root on every machine.</li>
+   <li>The image registry on the primary has no password and is reachable from the LAN.</li>
+   <li>A stage that starts containers gets a privileged Docker daemon: only run code you would run on that machine anyway.</li>
+  </ul>
+ </div>
+ <p>It never stores a secret in the repository or in an image, never passes one as an argument, and never reads or writes your project's backlog.</p>
+</div></section>
+
+<section id="status"><div class="wrap">
+ <h2>Status</h2>
+ <p>Early, and used on one real lab: a primary and four machines.</p>
+ <div class="tablewrap"><table>
+  <tr><th>Part</th><th>State</th></tr>
+  <tr><td>Preparing the primary, enrolling lab machines over SSH</td><td class="done">done</td></tr>
+  <tr><td>Forming the cluster, the image registry, priorities</td><td><span class="done">done</span>; removing a node or the cluster is written, not yet run for real</td></tr>
+  <tr><td>Registering a project, checking it against the contract</td><td class="done">done</td></tr>
+  <tr><td>The runner image and verification stages as jobs, sized by free capacity</td><td><span class="done">done</span> for stages that need no project stack</td></tr>
+  <tr><td><code>pf</code>: discovery, capacity and runs for a project's own workflow</td><td><span class="done">done</span> from a real project's directory, for stages that need no project stack</td></tr>
+  <tr><td>The consumer kit: what a project copies to use <code>pf</code> and fall back to local runs</td><td>written and tested against a stub facilitator</td></tr>
+  <tr><td>A project's full local stack inside a job; a first real consumer</td><td>planned</td></tr>
+ </table></div>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+ Primary Facilitator is licensed under the Apache License 2.0. Built and maintained by <a href="https://digitalcosmos.io">Digital Cosmos</a>.
+</div></footer>
+</body>
+</html>
