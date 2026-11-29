@@ -5,5 +5,6 @@ dev-lint: ## Run shellcheck over scripts/ and tests/ (uses a container if shellc
 	@if command -v shellcheck >/dev/null; then shellcheck -x scripts/*.sh scripts/lib/*.sh tests/*.sh; \
 	else docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt koalaman/shellcheck:stable -x scripts/*.sh scripts/lib/*.sh tests/*.sh; fi
 
-dev-test: ## Run the node commands end to end against disposable SSH hosts (needs Docker)
+dev-test: ## Run the tests: primary-* in a temporary directory, node-* against disposable SSH hosts (needs Docker)
+	@tests/primary-init.sh
 	@tests/node-enrolment.sh

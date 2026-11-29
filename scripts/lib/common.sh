@@ -56,6 +56,14 @@ NODE=${NODE:-}
 RESERVE_CPU_DEFAULT=$(setting RESERVE_CPU reserve_cpu 1)
 RESERVE_MEM_DEFAULT=$(setting RESERVE_MEM reserve_mem 2Gi)
 
+# conf_set KEY VALUE — set "KEY = VALUE" in the configuration file, keeping everything else.
+conf_set() {
+  awk -v k="$1" -v v="$2" '
+    !done && match($0, "^[[:space:]]*" k "[[:space:]]*=") { print k " = " v; done = 1; next }
+    { print }
+    END { if (!done) print k " = " v }' "$CONF" >"$CONF.tmp" && cat "$CONF.tmp" >"$CONF" && rm -f "$CONF.tmp"
+}
+
 # Creates the local layout and, if absent, the configuration file from the tracked template.
 ensure_local() {
   mkdir -p "$SSH_DIR" "$STATE"
@@ -65,6 +73,25 @@ ensure_local() {
     chmod 600 "$CONF"
     say "created $CONF from the template"
   fi
+}
+
+# Creates the fleet key if there is none.
+ensure_key() {
+  [ ! -f "$KEY" ] || return 0
+  if dry; then plan @local "ssh-keygen -t ed25519 -N '' -C $LABEL-fleet -f $KEY"; return; fi
+  ensure_local
+  ssh-keygen -q -t ed25519 -N '' -C "$LABEL-fleet" -f "$KEY"
+  say "created fleet key $KEY"
+}
+
+# cidr_hits ADDRS — the node addresses (a.b.c.d/len,…) that fall inside the pod or service range.
+# Compares on the first two octets, which is exact for the /16 defaults.
+cidr_hits() {
+  local pod svc
+  pod=$(setting CLUSTER_CIDR cluster_cidr 10.42.0.0/16)
+  svc=$(setting SERVICE_CIDR service_cidr 10.43.0.0/16)
+  printf '%s' "$1" | tr ',' '\n' | awk -F. -v p="${pod%.*.*}" -v s="${svc%.*.*}" \
+    '$0 != "" && ($1 "." $2 == p || $1 "." $2 == s) { printf "%s ", $0 }'
 }
 
 # ---------------------------------------------------------------- transport

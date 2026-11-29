@@ -9,10 +9,10 @@ State: **done** = run for real · **written** = code exists, dry-run only · **p
 
 | # | Stage | Make group | State |
 |---|---|---|---|
-| 0 | Initialise the primary | `primary-*` | planned |
+| 0 | Initialise the primary | `primary-*` | done (`primary-install` planned) |
 | 1 | Add and enrol machines | `node-*` | done |
 | 2 | Prepare machines | `node-*` | planned |
-| 3 | Form the cluster | `cluster-*` | written |
+| 3 | Form the cluster | `cluster-*` | done (`leave`, `destroy` written) |
 | 4 | Cluster services | `cluster-*` | planned |
 | 5 | Register a project | `project-*` | planned |
 | 6 | Runner image | `image-*` | planned |
@@ -31,12 +31,12 @@ the agent sessions and the supervisor.
 
 | Command | Does |
 |---|---|
-| `primary-init` | Create `config/local/` with its layout and permissions; create `cluster.conf` from the template and copy the example profile there if absent; create the fleet key; record this machine's LAN address (`PRIMARY_ADDR=` or detected). Changes nothing outside the checkout. |
-| `primary-check` | Read-only table of what this machine needs: OpenSSH 8.4+, `curl`, `git`, `kubectl` (or the one k3s brings), a container build tool, the agent CLI and the code-host CLI signed in, free ports 6443/10250, CPUs, memory, disk, whether it sleeps on idle. Says what is missing and how to get it; installs nothing. |
-| `primary-install` | Install the missing system packages named by `primary-check` (asks for sudo once; prints the package list first). Sign-ins stay manual and are only verified. |
+| `primary-init` | **Done.** Create `config/local/` with its layout and permissions; create `cluster.conf` from the template if absent; create the fleet key; record this machine's LAN address (`PRIMARY_ADDR=` or detected from the routing table). Changes nothing outside the checkout; repeating it changes nothing. |
+| `primary-check` | **Done.** Read-only table, one row per check, `ok` / `warn` / `FAIL` / `info`, non-zero exit on any `FAIL`: configuration and key present and private, `config/local/` ignored by git, OS, memory, disk, clock, suspend-on-idle, OpenSSH 8.4+, `curl`, `git`, `sudo`, `kubectl`, Docker, the agent and code-host commands named in the configuration, the recorded address really being this machine's, no foreign k3s, ports free, no overlap with the pod and service ranges. Installs nothing. Not yet: verifying the sign-ins, which needs a network call per provider. |
+| `primary-install` | Planned. Install the missing system packages named by `primary-check` (asks for sudo once; prints the package list first). Sign-ins stay manual and are only verified. |
 
 Done when: `primary-check` is all green on a fresh Ubuntu LTS machine after `primary-install`.
-Today's `node-enroll` creates the key itself; that moves here and `node-enroll` requires it.
+`node-enroll` still creates the key if `primary-init` was skipped; both use the same code.
 
 ## 1. Add and enrol machines — done
 
@@ -58,11 +58,12 @@ given host, `node-check` says so and the operator decides.
 Done when: a node that failed `node-check` passes after `node-prepare`, and `node-forget` on a
 prepared node leaves no file or firewall rule behind.
 
-## 3. Form the cluster — written, first real run pending
+## 3. Form the cluster — done; removal not yet run for real
 
 `cluster-init`, `cluster-join`, `cluster-status`, `cluster-leave`, `cluster-destroy`.
 
-First real run, in this order, on the primary plus **one** node:
+Result of the first real run: `docs/findings/k3s-beside-docker.md`. Steps 3 and the
+Compose part of step 2 are still open. The order that was followed, on the primary plus **one** node:
 1. `cluster-init`, `cluster-join NODE=…`, `cluster-status`.
 2. On the node, with its usual Docker workload running: do existing containers still reach the
    network, are published ports still served, what does idle k3s cost in memory.

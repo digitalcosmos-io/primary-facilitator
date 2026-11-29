@@ -75,14 +75,7 @@ cmd_node_enroll() {
   local sudo_rule
   sudo_rule=$(setting SUDO_RULE sudo_rule 1)
 
-  if [ ! -f "$KEY" ]; then
-    if dry; then plan @local "ssh-keygen -t ed25519 -N '' -C $LABEL-fleet -f $KEY"
-    else
-      ensure_local
-      ssh-keygen -q -t ed25519 -N '' -C "$LABEL-fleet" -f "$KEY"
-      say "created fleet key $KEY"
-    fi
-  fi
+  ensure_key
   dry || write_ssh_config
 
   if dry; then
@@ -171,16 +164,6 @@ if command -v k3s >/dev/null 2>&1 || [ -e /etc/rancher/k3s ]; then
 else echo k3s=none; fi
 echo "now=$(date +%s)"
 EOS
-}
-
-# cidr_hits ADDRS — the node addresses (a.b.c.d/len,…) that fall inside the pod or service range.
-# Compares on the first two octets, which is exact for the /16 defaults.
-cidr_hits() {
-  local pod svc
-  pod=$(setting CLUSTER_CIDR cluster_cidr 10.42.0.0/16)
-  svc=$(setting SERVICE_CIDR service_cidr 10.43.0.0/16)
-  printf '%s' "$1" | tr ',' '\n' | awk -F. -v p="${pod%.*.*}" -v s="${svc%.*.*}" \
-    '$0 != "" && ($1 "." $2 == p || $1 "." $2 == s) { printf "%s ", $0 }'
 }
 
 cmd_node_check() {

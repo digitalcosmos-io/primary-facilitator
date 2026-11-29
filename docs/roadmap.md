@@ -52,13 +52,16 @@ need the containerised agent runner of phase 2. Background:
 `docs/findings/pipeline-runner-models.md`; cluster design: `docs/cluster-bootstrap.md`; build
 order for the whole track, including the supervisor: `docs/implementation-plan.md`.
 
+Step 0 — the primary
+- [x] `make primary-init | primary-check`: local configuration, fleet key, readiness table
+
 Step 1 — enrol machines
 - [x] `make node-add | node-enroll | node-check | node-forget`: addresses in, fleet key out, one table
 
 Step 2 — form the cluster
-- [ ] `make cluster-init | cluster-join | cluster-status | cluster-leave | cluster-destroy`
-      (written, dry-run only; first real install pending)
-- [ ] Finding: k3s beside an existing Docker daemon on a lab host
+- [x] `make cluster-init | cluster-join | cluster-status`
+- [ ] `make cluster-leave | cluster-destroy` (written, dry-run only)
+- [x] Finding: k3s beside an existing Docker daemon on a lab host (`docs/findings/k3s-beside-docker.md`)
 
 Step 3 — run tests as jobs
 - [ ] Finding: memory and time of one full verification run in a pod

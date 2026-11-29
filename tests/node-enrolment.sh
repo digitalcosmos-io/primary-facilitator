@@ -7,9 +7,8 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 IMAGE=primary-facilitator-test-sshd
 PASS='test pass-w0rd'
-PF_LOCAL_DIR=$(mktemp -d)
-export PF_LOCAL_DIR
-OUT=$PF_LOCAL_DIR/out
+# shellcheck source=tests/lib.sh
+. tests/lib.sh
 
 cleanup() {
   docker rm -f pf-test-a pf-test-b >/dev/null 2>&1 || true
@@ -17,18 +16,6 @@ cleanup() {
 }
 trap cleanup EXIT
 
-n=0
-ok() { n=$((n + 1)); printf 'ok %d - %s\n' "$n" "$1"; }
-fail() { printf 'not ok - %s\n' "$1"; [ ! -f "$OUT" ] || sed 's/^/    /' "$OUT"; exit 1; }
-# expect RC PATTERN DESCRIPTION COMMAND… — the command must exit RC and print PATTERN.
-expect() {
-  local rc=$1 pattern=$2 what=$3 got=0
-  shift 3
-  "$@" >"$OUT" 2>&1 </dev/null || got=$?
-  { [ "$rc" = any ] || [ "$got" = "$rc" ] || { [ "$rc" = fail ] && [ "$got" != 0 ]; }; } || fail "$what (exit $got)"
-  grep -q -- "$pattern" "$OUT" || fail "$what (no '$pattern' in output)"
-  ok "$what"
-}
 ip_of() { docker inspect -f '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$1"; }
 
 docker build -q -t "$IMAGE" --label primary-facilitator.test=1 tests/sshd >/dev/null

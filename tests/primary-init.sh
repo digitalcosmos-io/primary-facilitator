@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Test of primary-init and primary-check in a temporary directory. Changes nothing on the machine.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=tests/lib.sh
+. tests/lib.sh
+CONF=$PF_LOCAL_DIR/cluster.conf
+KEY=$PF_LOCAL_DIR/ssh/id_ed25519
+
+expect fail 'make primary-init' 'primary-check before init says what to run' make -s primary-check
+expect 0 'ssh-keygen' 'primary-init DRY_RUN prints the plan' make -s primary-init DRY_RUN=1
+[ ! -e "$CONF" ] && [ ! -e "$KEY" ] || fail "DRY_RUN created files"
+ok 'primary-init DRY_RUN changes nothing'
+expect 0 'recorded primary_addr = 192.0.2.7' 'primary-init creates configuration and key, records the address' \
+  make -s primary-init PRIMARY_ADDR=192.0.2.7
+[ "$(stat -c %a "$KEY" 2>/dev/null || stat -f %Lp "$KEY")" = 600 ] || fail "the fleet key is not mode 600"
+grep -q '^primary_addr = 192.0.2.7$' "$CONF" || fail "primary_addr not written"
+[ "$(grep -c '^primary_addr' "$CONF")" = 1 ] || fail "primary_addr written twice"
+ok 'key is private and the address is set exactly once'
+before=$(cksum "$CONF" "$KEY")
+expect 0 'primary initialised' 'primary-init repeated succeeds' make -s primary-init
+[ "$before" = "$(cksum "$CONF" "$KEY")" ] || fail "a repeated primary-init changed the configuration or the key"
+ok 'primary-init repeated changes nothing'
+expect 0 'recorded primary_addr = 192.0.2.8' 'primary-init PRIMARY_ADDR= updates the address' \
+  make -s primary-init PRIMARY_ADDR=192.0.2.8
+grep -q '^k3s_channel = stable$' "$CONF" || fail "other settings were lost"
+ok 'other settings survive'
+expect fail 'not an address of this machine' 'primary-check fails on an address this machine does not have' make -s primary-check
+expect any 'fleet-key' 'primary-check prints the table' make -s primary-check
+expect 0 'read-only checks' 'primary-check DRY_RUN prints the plan' make -s primary-check DRY_RUN=1
+printf 'all %d checks passed\n' "$n"

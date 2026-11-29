@@ -10,7 +10,7 @@
 .DEFAULT_GOAL := help
 
 export NAME ADDR SSH_USER ROLE RESERVE_CPU RESERVE_MEM NODE DRY_RUN SUDO_RULE
-export PRIMARY_ADDR PRIMARY_SCHEDULABLE K3S_VERSION K3S_CHANNEL CLUSTER_CIDR SERVICE_CIDR CONFIRM
+export PRIMARY_ADDR PRIMARY_SCHEDULABLE K3S_VERSION K3S_CHANNEL CLUSTER_CIDR SERVICE_CIDR CONFIRM AGENT_CLI CODE_HOST_CLI
 
 include make/*.mk
 
@@ -22,4 +22,4 @@ help:
 	  { g = $$1; sub(/-.*/, "", g); if (g != last) { printf "\n%s — %s\n", g, title[g]; last = g } \
 	    printf "  %-17s %s\n", $$1, $$2 }' $(MAKEFILE_LIST) -
 	@echo
-	@echo "First cluster: node-add (per machine) -> node-enroll -> node-check -> cluster-init -> cluster-join -> cluster-status"
+	@echo "First cluster: primary-init -> primary-check -> node-add (per machine) -> node-enroll -> node-check -> cluster-init -> cluster-join -> cluster-status"

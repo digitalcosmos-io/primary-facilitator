@@ -3,12 +3,12 @@
 How the operator turns lab machines with known static addresses into one test cluster, from the
 primary facilitator, with `make` (`make/node.mk`, `make/cluster.mk`, `scripts/node.sh`, `scripts/cluster.sh`).
 
-**Status.** `node-add`, `node-enroll`, `node-check` and `node-forget` are implemented and were
+**Status.** `primary-init`, `primary-check`, `node-add`, `node-enroll`, `node-check` and `node-forget` are implemented and were
 run end to end against disposable SSH hosts (`make dev-test`: wrong password, repeat runs,
 removal). The
-`cluster-*` commands are implemented and exercised with `DRY_RUN=1` only: **no k3s has been
-installed by them yet.** First real run: one lab machine, then record what happened in
-`docs/findings/`.
+`cluster-init`, `cluster-join` and `cluster-status` formed a real five-machine cluster
+(`docs/findings/k3s-beside-docker.md`). `cluster-leave` and `cluster-destroy` have only been
+exercised with `DRY_RUN=1`.
 Why a cluster at all: `docs/findings/pipeline-runner-models.md`.
 
 ## Shape
@@ -65,6 +65,8 @@ one machine instead of all.
 
 | Command | Does |
 |---|---|
+| `make primary-init` | Create `config/local/`, `cluster.conf` and the fleet key; record this machine's address. |
+| `make primary-check` | Read-only table: is this machine fit to be the primary. |
 | `make node-add NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent` | Append the machine to `cluster.conf` (created from the template if absent), regenerate `ssh/config`. Local only. `ROLE=ssh-only` for a machine that must not join; `RESERVE_CPU=`, `RESERVE_MEM=` to change its reserve. |
 | `make node-list` | The recorded machines. |
 | `make node-enroll` | Create the fleet key if missing. Ask for the password once (no echo). For each node not yet enrolled: record its host key, `ssh-copy-id`, prove key login works with passwords disabled for that connection. Install the sudo rule (below) unless `SUDO_RULE=0`. |
@@ -76,7 +78,7 @@ one machine instead of all.
 | `make cluster-destroy` | `cluster-leave` for all, then uninstall the server. Asks to confirm. |
 | `make node-forget NODE=…` | Remove the fleet key from the node's `authorized_keys`, the sudo rule, and the local entry. |
 
-Runbook order: `node-add` (× N) → `node-enroll` → `node-check` → `cluster-init` →
+Runbook order: `primary-init` → `primary-check` → `node-add` (× N) → `node-enroll` → `node-check` → `cluster-init` →
 `cluster-join` → `cluster-status`. Each step is safe to repeat.
 
 ## How the automated parts work
@@ -138,8 +140,7 @@ the cluster; it stays reachable over SSH as today.
 ## Build order
 
 1. Done: `node-add`, `node-enroll`, `node-check`, `node-forget`.
-2. Written, not yet run for real: `cluster-init`, `cluster-join`, `cluster-status`. Run them on
-   the primary plus one lab machine. Record
+2. Done: `cluster-init`, `cluster-join`, `cluster-status`. Still to record
    in `docs/findings/` what k3s does next to an existing Docker daemon (firewall rules,
    forwarding, memory at idle) before joining the rest.
 3. Written, not yet run for real: `cluster-leave`, `cluster-destroy`. Prove a node is left as
