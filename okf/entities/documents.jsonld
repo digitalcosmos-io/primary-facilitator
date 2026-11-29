@@ -202,16 +202,6 @@
    "source": "NOTICE"
   },
   {
-   "@id": "pf:FileCi",
-   "@type": "okf:Entity",
-   "label": "ci.yml",
-   "kind": "document",
-   "path": ".github/workflows/ci.yml",
-   "description": "Runs lint, the graph gate and the tests on a push to main and on pull requests.",
-   "subsystem": "pf:DevGates",
-   "source": ".github/workflows/ci.yml"
-  },
-  {
    "@id": "pf:DocChangelog",
    "@type": "okf:Entity",
    "label": "CHANGELOG.md",

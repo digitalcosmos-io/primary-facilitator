@@ -1,5 +1,5 @@
 #@ dev Working on this repository
-.PHONY: dev-lint dev-okf dev-test
+.PHONY: dev-lint dev-okf dev-test dev-verify
 
 dev-lint: ## Run shellcheck (warnings and errors) over every script and parse the Python files
 	@if command -v shellcheck >/dev/null; then shellcheck --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh runners/image/*.sh consumer/*.sh && python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' bin/pf scripts/check-okf.py; \
@@ -18,3 +18,9 @@ dev-test: ## Run the tests: primary-* in a temporary directory, node-* against d
 	@tests/consumer.sh
 	@tests/image.sh
 	@tests/node-enrolment.sh
+
+dev-verify: ## The whole local pipeline, in order: lint, the knowledge graph, every test. Nothing runs on the code host
+	@$(MAKE) --no-print-directory dev-lint
+	@$(MAKE) --no-print-directory dev-okf
+	@$(MAKE) --no-print-directory dev-test
+	@echo "verified: lint, knowledge graph and tests all pass"

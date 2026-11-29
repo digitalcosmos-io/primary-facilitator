@@ -172,6 +172,19 @@
    "relatesTo": []
   },
   {
+   "@id": "pf:CmdDevVerify",
+   "@type": "okf:Entity",
+   "label": "make dev-verify",
+   "kind": "command",
+   "group": "dev",
+   "status": "done",
+   "description": "The whole local pipeline, in order: lint, the knowledge graph, every test. Nothing runs on the code host",
+   "path": "make/dev.mk",
+   "subsystem": "pf:DevGates",
+   "source": "make/dev.mk",
+   "relatesTo": []
+  },
+  {
    "@id": "pf:CmdImageBuild",
    "@type": "okf:Entity",
    "label": "make image-build",

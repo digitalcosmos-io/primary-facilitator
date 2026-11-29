@@ -31,5 +31,8 @@ mv "$COPY/okf/entities/directories.jsonld.bak" "$COPY/okf/entities/directories.j
 sed -i.bak 's/"@id": "run:StageRunner"/"@id": "pf:StageRunner"/' "$COPY/runners/okf/domain.jsonld"
 expect fail "must use this graph's own prefix run:" 'a sub-graph may not define a node under the root prefix' gate
 mv "$COPY/runners/okf/domain.jsonld.bak" "$COPY/runners/okf/domain.jsonld"
+mkdir -p "$COPY/.github/workflows" && echo 'name: x' >"$COPY/.github/workflows/ci.yml"
+expect fail 'nothing runs on the code host' 'a pipeline for the code host is refused' gate
+rm -rf "$COPY/.github"
 expect 0 'all references and paths resolve' 'the gate passes again once everything is restored' gate
 printf 'all %d checks passed\n' "$n"

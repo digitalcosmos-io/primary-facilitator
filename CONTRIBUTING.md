@@ -1,7 +1,8 @@
 # Contributing
 
-- **Before a change to `scripts/`, `bin/` or `runners/`**: `make dev-lint` and `make dev-test`
-  (the tests need Docker; they use throwaway containers and a temporary directory, never your
+- **Before any commit**: `make dev-verify` — lint, the knowledge graph and every test, on your
+  own machine. **Nothing runs on the code host**: there is no hosted pipeline, on purpose, and
+  the graph gate refuses one (the tests need Docker; they use throwaway containers and a temporary directory, never your
   `config/local/`).
 - **A new make target** is named `<group>-<action>`, lives in `make/<group>.mk`, supports
   `DRY_RUN=1` if it changes anything, and gets a node in `okf/entities/commands.jsonld` whose

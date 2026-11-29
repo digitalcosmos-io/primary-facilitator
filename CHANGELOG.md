@@ -19,7 +19,8 @@ First usable shape, exercised on one lab of a primary and four machines.
   project init), a manifest in the project, and a consumer kit a project copies, which falls back
   to a local run when no facilitator is usable.
 - **Repository**: a knowledge graph in `okf/` with a gate, end-to-end tests against throwaway
-  hosts and repositories, a website under `site/`.
+  hosts and repositories, a website under `site/`. Verified locally with `make dev-verify`;
+  no pipeline runs on the code host.
 
 Learned from real runs and fixed: the stage container could not signal its children under the
 runtime's AppArmor profile; a nearly full disk on the primary took the registry down and k3s kept

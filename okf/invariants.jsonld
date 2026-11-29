@@ -195,6 +195,18 @@
    "source": "docs/integration.md"
   },
   {
+   "@id": "pf:VerifiedLocally",
+   "@type": "okf:Invariant",
+   "label": "This repository is verified on the operator's machine, never on the code host",
+   "rule": "make dev-verify runs lint, the graph gate and every test locally. No workflow exists under .github/workflows.",
+   "rationale": "The operator's decision: pipelines run on machines the operator owns, which is also what this project is for.",
+   "mechanism": "gate",
+   "enforcedBy": [
+    "pf:ScriptCheckOkf"
+   ],
+   "source": "make/dev.mk"
+  },
+  {
    "@id": "pf:EveryThingHasANode",
    "@type": "okf:Invariant",
    "label": "Every command, script, test and top-level directory has a node",

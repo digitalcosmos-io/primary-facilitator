@@ -42,6 +42,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `docs/implementation-plan.md` | build order, stage by stage, with the make commands each stage adds and its state |
 | `docs/cluster-bootstrap.md` | plan for the `make` commands that enrol lab machines and form the k3s test cluster |
 | `site/` | the project's website: static files, no build step |
+| `make dev-verify` | the whole pipeline of this repository, run locally; there is no hosted one |
 | `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE` | what the tool does to a machine, how to change it, the licence and the maintainer credit |
 | `docs/earlier-design/` | where the project came from; kept for the reasoning, read by nothing |
 | `docs/findings/` | dated results of experiments; say what was measured and what is still open |
@@ -75,7 +76,9 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
   No ungrouped targets other than `help`.
 - A new operator setting is a `key = value` in `config/cluster.example.conf`, read with
   `setting ENV_NAME key default`; never a new local file to edit.
-- Run `make dev-lint` and `make dev-test` before committing a change to `scripts/`.
+- Run `make dev-verify` before committing: lint, the knowledge graph and every test, locally.
+  **No pipeline runs on the code host**, by the operator's decision: never add a workflow under
+  `.github/workflows` (the graph gate fails on one).
 - **Add the graph node in the change that adds the thing**: a make target, a script, a test, a
   top-level directory, a document, a rule. `make dev-okf` names what is missing. A directory
   gets its own `okf/` only when someone can work inside it without the rest.

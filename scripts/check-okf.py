@@ -10,6 +10,7 @@ It holds, and exits 1 naming every violation:
               every make target, every script under scripts/ and bin/, every test under tests/ and every
               tracked top-level directory has a node in the root graph; every command node is
               a real target
+  no hosted   there is no pipeline for the code host to run (.github/workflows)
   sub-graphs  a <dir>/okf/ graph defines ids only under its own prefix, and what it references
               under pf: resolves in the root graph
 
@@ -118,6 +119,10 @@ expected += sorted(d for d in os.listdir(".") if os.path.isdir(d) and not d.star
 for path in expected:
     if path not in paths:
         errors.append(f"{path} has no node in the root graph")
+
+# Verification runs on the operator's machine (make dev-verify), never on the code host.
+if os.path.isdir(".github/workflows") and os.listdir(".github/workflows"):
+    errors.append(".github/workflows holds a pipeline: this repository is verified locally with make dev-verify, nothing runs on the code host")
 
 if errors:
     print(f"knowledge graph: {len(errors)} problem(s)", file=sys.stderr)
