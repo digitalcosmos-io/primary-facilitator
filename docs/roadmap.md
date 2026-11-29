@@ -30,8 +30,12 @@ Step 3 — delegate work
 - [ ] Capabilities per node (declared in the inventory, checked by the project's doctor)
 - [ ] Lanes: which kinds of work a node may take, derived from capabilities
 - [ ] Roles: exactly one node (or session) holds a serial role such as "merger"
-- [ ] Dispatcher: read the backlog, pick the next item per idle node within its lane, send the
-      project's directed-work prompt for that item; respect a per-node concurrency of one unit
+- [ ] Dispatcher (`docs/dispatch-model.md`): one survey per round for the whole fleet; a
+      deterministic pick by what is free, which node can verify it and which has a free slot;
+      one assignment per node naming its items, never merging; collect a structured result
+- [ ] Land: hand ready items to the one node holding the `merger` role
+- [ ] Cap on open pull requests: above it, assign fix and land work, not new claims
+- [ ] Degraded mode: a node works its lane on its own when the control node is away
 - [ ] Stale-claim report: claims whose node has no live session
 - [ ] Shared API quota awareness: no polling tighter than the profile allows
 
@@ -62,14 +66,8 @@ the transport target changes from "tmux on the host" to "supervisor in a contain
 ## Open decisions
 
 Phase 1
-1. **Control CLI language.** Bash over `ssh` + `tmux` (fastest to a POC, matches the manual
-   flow) vs. Python (easier dispatcher logic, structured state). Leaning: Bash for steps 1–2,
-   decide before step 3.
-2. **How work is directed.** (a) Push: the dispatcher types an item-specific prompt into a
-   node's session. (b) Pull with a lane: each node runs the project's own loop restricted to
-   its lane, and the dispatcher only sets lanes and roles. (b) keeps claiming entirely in the
-   project and survives the control node being offline; (a) gives exact ordering. Leaning (b)
-   first, (a) for operator-prioritised items.
+2. **How a result gets back from a node**, and whether assignments run headless or are typed
+   into an interactive session. See `docs/dispatch-model.md` → "Open questions".
 3. **Where lane and role assignments live** so every node reads the same truth: pushed to each
    node as a file by the control node, or published on the code host. A file is simpler; the
    code host survives a node that was offline during the push.

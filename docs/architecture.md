@@ -17,6 +17,7 @@
 | **Role** | A duty only one node or session holds at a time, e.g. the one that merges. |
 | **Dispatcher** | The control-node logic that assigns lanes, roles and (optionally) individual items. |
 | **Provider** | An external service a node signs in to: the AI agent, the code host, a cloud. |
+| **Account** | One sign-in at a provider. Nodes may share an account or each have their own; usage limits and API quotas belong to the account. |
 
 ## Phase 1 shape
 
@@ -39,6 +40,7 @@ control node                                   node (× N)
   lane; they just stop receiving new direction.
 - **Nothing is installed on a node** beyond what it already has plus `tmux` and an SSH key.
   The control node drives everything over SSH.
+- **The control CLI is Python, standard library only**, shelling out to `ssh` and `tmux`.
 - **One session per node** by default; the project's local stack and test lock are per host.
 
 ## Later shape (phases 2–3)

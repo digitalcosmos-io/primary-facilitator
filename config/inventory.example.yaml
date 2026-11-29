@@ -7,12 +7,24 @@ defaults:
   ssh_user: agent
   checkout: ~/src/example-project  # where the project is cloned on a node
   session: pf-example-project      # tmux session name
-  max_units: 1                     # units of work in flight per node
+  slots: 1                         # items in flight per node; bounded by memory for parallel verification
+
+# Provider accounts are labels for grouping nodes that share a limit. No credentials here:
+# each node is already signed in; the node check verifies it matches the label.
+accounts:
+  agent:
+    team-a: {}                     # one subscription shared by several nodes
+    solo-b: {}                     # a subscription of its own
+  code_host:
+    org-bot:
+      api_calls_per_hour: 5000
 
 nodes:
   lab-host-a:
     ssh: lab-host-a                # an alias from the control node's ~/.ssh/config, key auth
     os: linux
+    slots: 3
+    accounts: {agent: team-a, code_host: org-bot}
     capabilities: [backend, docs, tooling]
     lane: [backend]
     roles: []
@@ -20,17 +32,20 @@ nodes:
   lab-host-b:
     ssh: lab-host-b
     os: linux
+    accounts: {agent: team-a, code_host: org-bot}
     capabilities: [frontend, docs, tooling]
     lane: [frontend, docs]
 
   lab-mac-a:
     ssh: lab-mac-a
     os: macos
+    accounts: {agent: solo-b, code_host: org-bot}
     capabilities: [ios, frontend]
     lane: [ios]
 
   control:
     local: true                    # the control node may also work
+    accounts: {agent: solo-b, code_host: org-bot}
     capabilities: [infrastructure, tooling]
     lane: [infrastructure]
     roles: [merger]                # exactly one node may hold a serial role
@@ -39,3 +54,5 @@ limits:
   code_host_min_poll_seconds: 600  # shared API quota: no tighter polling than this
   max_open_pull_requests: 8        # stop dispatching new work above this
   stale_claim_hours: 8
+  assignment_deadline_minutes: 240 # after this a node is reported as possibly still working, not as done
+  rounds: 4                        # survey → pick → assign → collect, stop early when nothing moved

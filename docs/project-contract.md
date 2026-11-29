@@ -20,7 +20,13 @@ marked with the phase that first needs them.
 
 - **A way to restrict what a session takes** — a lane: by area, label, zone or an explicit list
   of items. Ideally an argument to the loop prompt or a file the loop reads.
-- **A directed-work prompt** — "work on exactly this item".
+- **A directed-work prompt** — "work on exactly these items", with a cap on how many are in
+  flight at once, and a switch that stops it short of merging.
+- **A structured result** from that prompt (`docs/dispatch-model.md` → "What a node is asked to
+  do"): what advanced, what is ready, what stopped or is blocked and why, what timed out.
+- **Per-item declarations** the pick can read without a model: which parts of the tree an item
+  writes (so two can run side by side), and optionally the model and effort to work it at.
+- **A machine-readable map of what is held** right now, by claims and open pull requests.
 - **Stages that can be run separately**, so a serial stage (merging) can be held by one node
   while others stop short of it.
 - **Machine-readable backlog listing** — item, stage, claim holder, holder's host, claim age.
