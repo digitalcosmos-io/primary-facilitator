@@ -101,7 +101,8 @@ It expects back, per assignment, a result it can read without parsing prose:
 | `timed_out[]` | agents that did not answer and may still be running |
 
 `nothing-could-move` and `nothing-ran` are never treated as success: the first is information
-about the queue, the second is a broken node.
+about the queue, the second is a broken node. Neither is believed unchecked: if an assigned item
+is still unclaimed and still free afterwards, the assignment did not run and is retried once.
 
 ## Fleet-level resources
 
@@ -135,11 +136,11 @@ nodes and tracking a budget. Which account a node is really signed in to is chec
 
 ## Open questions
 
-1. **How a result gets back.** The orchestrator's structured result exists inside the agent
-   session. Options: run the assignment headless and capture the JSON output; have the session
-   write the result to a known file on the node; or reconstruct it from the code host afterwards.
-   Needs an experiment per agent CLI.
+1. **How a result gets back.** Headless invocation with a JSON event stream works as a
+   transport and exposes progress and account limits; whether the final structured result is in
+   the stream is still open. See `docs/findings/headless-assignment.md`.
 2. **Who surveys.** A session on the control node (reuses the project's survey as is) or a
-   plain script calling the project's listing commands (cheaper, no model call).
+   plain script calling the project's listing commands (cheaper, no model call). Either way
+   the survey needs a cheap bulk read or a cache: per-item reads cost an API call each.
 3. **Orchestrators that cannot be told "do not merge" or "only these items".** Fall back to the
    project's narrower stage commands, or ask the project to add the two switches.

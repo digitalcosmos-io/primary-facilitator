@@ -74,8 +74,9 @@ Phase 1
 4. **Reading session state.** Scrape the tmux pane, read the agent's own session records on the
    node, or rely on the project's claims on the code host. Likely all three, in that order of trust reversed.
 5. **Interactive session vs. headless invocation** inside tmux. Interactive matches today and
-   lets the operator attach and steer; headless is easier to supervise. Leaning interactive in
-   phase 1, headless from phase 2.
+   lets the operator attach and steer; headless gives a machine-readable event stream. A first
+   experiment (`docs/findings/headless-assignment.md`) shows headless works on a hand-built
+   node. Leaning: headless inside tmux for assignments, interactive kept for the operator.
 6. **Non-Linux nodes** (a macOS node is needed for some build targets): supported in phase 1
    over SSH + tmux; out of scope for the container runner.
 

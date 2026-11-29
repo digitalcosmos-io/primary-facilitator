@@ -32,6 +32,7 @@ Read `README.md` first, then `docs/architecture.md`.
 |---|---|
 | `docs/architecture.md` | vocabulary and the shape of a runner |
 | `docs/dispatch-model.md` | how the control node surveys, picks, assigns and lands work |
+| `docs/findings/` | dated results of experiments; say what was measured and what is still open |
 | `docs/project-contract.md` | what a project must provide to be run |
 | `docs/manual-baseline.md` | the hand-run workflow this automates, and what makes it hard to containerise |
 | `config/inventory.example.yaml` | the fleet inventory schema, by example |
