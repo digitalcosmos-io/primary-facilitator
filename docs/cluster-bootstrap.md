@@ -1,10 +1,11 @@
 # Cluster bootstrap
 
 How the operator turns lab machines with known static addresses into one test cluster, from the
-primary facilitator, with `make` (`Makefile`, `scripts/cluster.sh`).
+primary facilitator, with `make` (`make/node.mk`, `make/cluster.mk`, `scripts/node.sh`, `scripts/cluster.sh`).
 
 **Status.** `node-add`, `node-enroll`, `node-check` and `node-forget` are implemented and were
-run end to end against disposable SSH hosts (wrong password, repeat runs, removal). The
+run end to end against disposable SSH hosts (`make dev-test`: wrong password, repeat runs,
+removal). The
 `cluster-*` commands are implemented and exercised with `DRY_RUN=1` only: **no k3s has been
 installed by them yet.** First real run: one lab machine, then record what happened in
 `docs/findings/`.
@@ -33,22 +34,29 @@ primary facilitator (the operator's machine)          lab machine (× N)
 Per machine: a name, a static address, a user that can `sudo`. Assumed already true: OS
 installed, SSH server running, password login allowed for that user.
 
-Everything real lives under `config/local/` (gitignored):
+Everything real lives under `config/local/` (gitignored). The operator edits **one file**;
+the rest is generated:
 
 ```
-config/local/cluster/
-  nodes               one line per machine: name address user role reserve_cpu reserve_mem
+config/local/
+  cluster.conf        the one file to edit: settings and one line per machine
+                      (template with every setting explained: config/cluster.example.conf)
   ssh/id_ed25519      fleet key, generated here, never leaves the primary
   ssh/id_ed25519.pub
   ssh/config          generated: one Host block per node, IdentityFile + IdentitiesOnly
   ssh/known_hosts     host keys recorded at enrolment
-  kubeconfig          written by cluster-init, mode 600
-  primary, k3s-version  the server's address and exact version, so agents match it
-  cache/k3s-install.sh  the installer, fetched once so every node runs the same one
+  state/kubeconfig    written by cluster-init, mode 600
+  state/primary, state/k3s-version   the server's address and exact version, so agents match it
+  state/k3s-install.sh               the installer, fetched once so every node runs the same one
 ```
 
-Every command uses `ssh -F config/local/cluster/ssh/config`; the operator's own `~/.ssh` is
-neither read nor changed. The names in `nodes` are the `ssh:` aliases the inventory refers to.
+A machine is one line, `node <name> <address> <user> [role] [reserve_cpu] [reserve_mem]`, added
+by `make node-add` or by hand. A setting is `key = value`; the same name in capitals on the
+`make` command line overrides the file for that run.
+
+Every command uses `ssh -F config/local/ssh/config`; the operator's own `~/.ssh` is neither
+read nor changed, so options set there for a host (ciphers, key types) do not apply. The node
+names are the `ssh:` aliases the inventory refers to.
 
 ## Commands
 
@@ -57,7 +65,8 @@ one machine instead of all.
 
 | Command | Does |
 |---|---|
-| `make node-add NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent` | Append to `nodes`, regenerate `ssh/config`. Local only. `ROLE=ssh-only` for a machine that must not join; `RESERVE_CPU=`, `RESERVE_MEM=` to change its reserve. |
+| `make node-add NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent` | Append the machine to `cluster.conf` (created from the template if absent), regenerate `ssh/config`. Local only. `ROLE=ssh-only` for a machine that must not join; `RESERVE_CPU=`, `RESERVE_MEM=` to change its reserve. |
+| `make node-list` | The recorded machines. |
 | `make node-enroll` | Create the fleet key if missing. Ask for the password once (no echo). For each node not yet enrolled: record its host key, `ssh-copy-id`, prove key login works with passwords disabled for that connection. Install the sudo rule (below) unless `SUDO_RULE=0`. |
 | `make node-check` | Read-only table per node: key login, sudo without password, OS and architecture, CPUs, memory, free disk, cgroup v2, clock offset, ports 6443/8472/10250 free, Docker present, a k3s this tool did not install, address-range clashes. Non-zero exit if a node is not ready. |
 | `make cluster-init` | Install the k3s server on the primary, pinned version; write `kubeconfig`. |
@@ -115,7 +124,7 @@ Settings chosen so hard rule 5 holds:
 - The server is tainted so test pods do not land on the primary (`PRIMARY_SCHEDULABLE=1` lifts it).
 - Each node is told its own address explicitly (multi-homed hosts otherwise guess).
 - **Reserved resources per node.** The kubelet assumes it owns the whole machine; containers it
-  did not start are invisible to it. `nodes` therefore carries an optional reserve (CPU, memory)
+  did not start are invisible to it. Each node line therefore carries an optional reserve (CPU, memory)
   that is subtracted from what the scheduler may hand out. Default: 1 CPU, 2Gi — a placeholder
   until measured.
 - Pod and service address ranges are configurable (`CLUSTER_CIDR=`, `SERVICE_CIDR=`) and
@@ -147,6 +156,7 @@ the cluster; it stays reachable over SSH as today.
    the server and the primary only holds the kubeconfig.
 3. **Test pods on the primary**: never (leaning), or allowed up to a cap.
 4. **Default reserve** for hosts that also run unrelated services.
-5. **Flat `nodes` file vs. the YAML inventory.** The flat file keeps the shell commands free of a
-   YAML parser; the inventory keeps capabilities and lanes. Leaning: both, joined by node name.
+5. **`cluster.conf` vs. the YAML inventory.** The line-based file keeps the shell commands free
+   of a YAML parser; the inventory keeps capabilities and lanes. Leaning: both, joined by node
+   name, until the Python CLI exists and one file can hold everything.
 6. **Does this replace "an agent session on every node"** (roadmap phase 1), or run beside it?

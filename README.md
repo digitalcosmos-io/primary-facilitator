@@ -30,13 +30,16 @@ Details: [docs/roadmap.md](docs/roadmap.md).
 ## Layout
 
 ```
-docs/               architecture, the project contract, the manual baseline, roadmap
-config/             example project profile and fleet inventory; real ones are gitignored
-control/            control-node CLI and dispatcher (phase 1)
-runners/docker/     Docker runner (phase 2)
-runners/k8s/        k3s / k8s runner (phase 3)
-Makefile            operator commands, grouped by prefix (`make help`)
-scripts/            cluster bootstrap and node-side helpers
+Makefile            entry point; `make help` lists every command by group
+make/               one file per command group: node.mk, cluster.mk, dev.mk
+scripts/            what the make targets run: node.sh, cluster.sh, lib/ (shared)
+config/             templates: cluster.example.conf, project and inventory examples
+config/local/       your real configuration, keys and state — gitignored, never committed
+tests/              end-to-end tests against disposable SSH hosts (`make dev-test`)
+docs/               architecture, plans, the project contract, findings from experiments
+control/            supervisor / dispatcher (planned)
+runners/docker/     Docker runner (planned)
+runners/k8s/        manifests for cluster services and test jobs (planned)
 ```
 
 ## Principles

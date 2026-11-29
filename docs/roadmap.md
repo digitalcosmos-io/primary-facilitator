@@ -49,7 +49,8 @@ off the machine that does the work: the **primary facilitator** runs the agent s
 lab machines form a k3s cluster that runs each test run as a job, as many at once as their
 processors and memory allow. It pulls the k3s install helper forward from phase 3 and does not
 need the containerised agent runner of phase 2. Background:
-`docs/findings/pipeline-runner-models.md`; plan: `docs/cluster-bootstrap.md`.
+`docs/findings/pipeline-runner-models.md`; cluster design: `docs/cluster-bootstrap.md`; build
+order for the whole track, including the supervisor: `docs/implementation-plan.md`.
 
 Step 1 — enrol machines
 - [x] `make node-add | node-enroll | node-check | node-forget`: addresses in, fleet key out, one table
