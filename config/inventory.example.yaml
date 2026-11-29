@@ -1,0 +1,41 @@
+# Example fleet inventory. Copy to config/local/inventory.yaml (gitignored) and edit.
+# Schema is provisional; see docs/architecture.md.
+
+project: example-project          # profile name in config/local/<name>.yaml
+
+defaults:
+  ssh_user: agent
+  checkout: ~/src/example-project  # where the project is cloned on a node
+  session: pf-example-project      # tmux session name
+  max_units: 1                     # units of work in flight per node
+
+nodes:
+  lab-host-a:
+    ssh: lab-host-a                # an alias from the control node's ~/.ssh/config, key auth
+    os: linux
+    capabilities: [backend, docs, tooling]
+    lane: [backend]
+    roles: []
+
+  lab-host-b:
+    ssh: lab-host-b
+    os: linux
+    capabilities: [frontend, docs, tooling]
+    lane: [frontend, docs]
+
+  lab-mac-a:
+    ssh: lab-mac-a
+    os: macos
+    capabilities: [ios, frontend]
+    lane: [ios]
+
+  control:
+    local: true                    # the control node may also work
+    capabilities: [infrastructure, tooling]
+    lane: [infrastructure]
+    roles: [merger]                # exactly one node may hold a serial role
+
+limits:
+  code_host_min_poll_seconds: 600  # shared API quota: no tighter polling than this
+  max_open_pull_requests: 8        # stop dispatching new work above this
+  stale_claim_hours: 8

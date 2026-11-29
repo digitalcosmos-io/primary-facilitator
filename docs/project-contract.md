@@ -1,0 +1,52 @@
+# The project contract
+
+What a project must provide so that the facilitator can run it across a fleet. Draft. Items are
+marked with the phase that first needs them.
+
+## Required
+
+1. **Cross-machine claiming** (phase 1). The backlog lives where every node can reach it
+   (typically the code host), and a claim is visible to other nodes before work starts.
+   Coordination through a shared filesystem or a host-local lock only protects one host.
+2. **A loop prompt** (phase 1). One instruction that makes the agent do a bounded unit of
+   backlog work, safe to repeat, and that returns cleanly when there is nothing to do.
+3. **A health check** (phase 1). A command that exits non-zero when a tool, sign-in or setting is
+   missing on this machine, and says which.
+4. **Agent permissions suitable for unattended use** (phase 1). The project decides the
+   permission mode and guardrails.
+5. **Non-interactive setup** (phase 2). Preparing a fresh checkout must not need a terminal.
+
+## Needed for organised delegation (phase 1, step 3)
+
+- **A way to restrict what a session takes** — a lane: by area, label, zone or an explicit list
+  of items. Ideally an argument to the loop prompt or a file the loop reads.
+- **A directed-work prompt** — "work on exactly this item".
+- **Stages that can be run separately**, so a serial stage (merging) can be held by one node
+  while others stop short of it.
+- **Machine-readable backlog listing** — item, stage, claim holder, holder's host, claim age.
+- **A drain signal** — a way to tell a session to finish the unit in hand and take nothing new.
+
+Where a project lacks one of these, the facilitator falls back to typing instructions into the
+session, which works but is not enforced.
+
+## Recommended
+
+- Use the node / runner identity in claims so a dead holder can be identified.
+- Report capabilities from the health check per project area ("this machine can verify X"),
+  so lanes can be derived instead of discovered by failure.
+- Declare the toolchain and the gitignored inputs the gates need.
+- Make the local service stack relocatable (no fixed container names or host ports).
+- Declare resource needs of a full verification run.
+- Tolerate a fresh clone: no dependence on sibling directories outside the checkout.
+
+## Environment the facilitator provides to a session
+
+| Variable | Meaning |
+|---|---|
+| `FACILITATOR_NODE` | name of the node in the inventory |
+| `FACILITATOR_RUNNER_ID` | stable unique session / runner name |
+| `FACILITATOR_PROJECT` | profile name |
+| `FACILITATOR_LANE` | the lane assigned to this session, if any |
+| `FACILITATOR_ROLES` | serial roles this session holds, if any |
+
+(Names are provisional.)
