@@ -19,6 +19,9 @@ sed -i.bak '$d' "$COPY/make/dev.mk" && sed -i.bak '$d' "$COPY/make/dev.mk"
 : >"$COPY/scripts/new-thing.sh"
 expect fail 'scripts/new-thing.sh has no node' 'a new script without a node is refused' gate
 rm "$COPY/scripts/new-thing.sh"
+sed -i.bak 's/^dev-lint: ## .*/dev-lint: ## A reworded description/' "$COPY/make/dev.mk"
+expect fail "does not carry the text its make target has" 'a command description that drifted from the Makefile is refused' gate
+mv "$COPY/make/dev.mk.bak" "$COPY/make/dev.mk"
 rm "$COPY/docs/roadmap.md"
 expect fail 'docs/roadmap.md, which does not exist' 'a node naming a path that is gone is refused' gate
 git show HEAD:docs/roadmap.md >"$COPY/docs/roadmap.md"

@@ -95,9 +95,20 @@ cmd_image_list() {
   done
 }
 
+# Removes this machine's copies of the project's older runner images; the current one stays.
+cmd_image_prune() {
+  local old
+  prepare
+  old=$(docker images --format '{{.Repository}}:{{.Tag}}' "localhost:$(registry_port)/$NAME" | grep -vxF "$LOCAL_REF" || true)
+  [ -n "$old" ] || { say "no older runner image of $PROJECT on this machine"; return 0; }
+  if dry; then plan @local "docker rmi $(printf '%s' "$old" | tr '\n' ' ')"; return; fi
+  printf '%s\n' "$old" | while read -r ref; do docker rmi "$ref" >/dev/null && say "removed $ref"; done
+}
+
 case ${1:-} in
   build) cmd_image_build ;;
+  prune) cmd_image_prune ;;
   push) cmd_image_push ;;
   list) cmd_image_list ;;
-  *) die "usage: $0 build|push|list" ;;
+  *) die "usage: $0 build|push|list|prune" ;;
 esac

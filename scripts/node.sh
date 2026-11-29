@@ -73,7 +73,7 @@ cmd_node_enroll() {
   local sel name addr user role _c _m tmp helper log failed=0
   sel=$(nodes_selected)
   local sudo_rule
-  sudo_rule=$(setting SUDO_RULE sudo_rule 1)
+  sudo_rule=$(setting SUDO_RULE sudo_rule 0)
 
   ensure_key
   dry || write_ssh_config
@@ -134,7 +134,9 @@ cmd_node_enroll() {
         failed=1
       fi
     else
-      say "$name: sudo still asks for a password (SUDO_RULE=0); cluster-join will refuse this node"
+      say "$name: sudo still asks for a password, so cluster-join will refuse this node."
+      say "    To let this tool install k3s there: make node-enroll NODE=$name SUDO_RULE=1"
+      say "    (installs $SUDOERS: passwordless sudo for $user; removed by node-forget)"
     fi
   done 3<<<"$sel"
   [ "$failed" = 0 ] || die "some nodes were not enrolled; fix and re-run (it is safe to repeat)"

@@ -1,0 +1,36 @@
+# Security
+
+primary-facilitator is built for **a lab you own, on a network you trust, with machines
+dedicated to it**. It is not hardened for shared or hostile networks. Read this before running
+it on machines that hold anything else you care about.
+
+## What it does to your machines, and what that means
+
+| It does | So |
+|---|---|
+| Keeps one SSH key, with no passphrase, that logs in to every enrolled machine (`config/local/ssh/`) | Whoever reads that directory controls the lab. The primary is the most sensitive machine you have |
+| Optionally installs **full passwordless sudo** for the enrolment user on a node (`SUDO_RULE=1`, off by default) | Anyone who becomes that user on the node is root there. Use dedicated machines |
+| Downloads the k3s installer and runs it **as root** on the primary and on every node | You are trusting the k3s project's installer and the network path to it |
+| Runs an image registry on the primary: **plain HTTP, no password**, reachable from the LAN | Anyone on the LAN can push an image that jobs will then run |
+| Gives a stage that starts containers a **privileged** Docker daemon in its pod | A stage's code can take over the node it runs on. Only run code you would run on that machine anyway |
+| Runs the stage container without the runtime's AppArmor profile (unprivileged, no privilege escalation) | Needed so a process can signal its own children on some nodes; one layer of confinement less |
+| Keeps a cluster-admin kubeconfig on the primary (`config/local/state/kubeconfig`) | Any process on the primary running as you, including an AI agent, can do anything in the cluster |
+| Serves a project's repository (its `.git` directory only) to pods of that project's namespace | Code and history are readable by every job of that project |
+
+## What it never does
+
+- Store a password, a token or a key in the repository or in an image.
+- Pass a secret as a command-line argument, print one, or include one in `DRY_RUN` output.
+- Touch a k3s, a registry mapping or a sudo rule it did not write itself.
+- Read or write a project's backlog, or push to its repository.
+
+## Secrets of a project
+
+Files a project's stages need are loaded into the cluster only when its profile names them, from
+`config/local/secrets/<project>/`. Loading them copies them to every node that runs a job of that
+project. Decide per file; do not load production credentials into a lab.
+
+## Reporting a problem
+
+Open a private security advisory on the repository, or write to the maintainer named in
+`NOTICE`. Please do not open a public issue for something exploitable.

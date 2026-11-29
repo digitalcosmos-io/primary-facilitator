@@ -6,7 +6,8 @@ It holds, and exits 1 naming every violation:
               partOf, enforcedBy, schema:hasPart, relatesTo[].target) names a defined node;
               every relatesTo edge is an object with predicate and target
   paths       every path and source a node names exists in the tree
-  coverage    every make target, every script under scripts/ and bin/, every test under tests/ and every
+  coverage    a command node's description is the text after '##' of its make target;
+              every make target, every script under scripts/ and bin/, every test under tests/ and every
               tracked top-level directory has a node in the root graph; every command node is
               a real target
   sub-graphs  a <dir>/okf/ graph defines ids only under its own prefix, and what it references
@@ -90,21 +91,25 @@ for ident, node in nodes.items():
                 errors.append(f"{where[ident]}: {ident} names {key} {item}, which does not exist")
 
 paths = {node.get("path") for node in nodes.values() if node.get("@id", "").startswith("pf:")}
-targets = set()
+targets, described = set(), {}
 for mk in sorted(glob.glob("make/*.mk")):
     with open(mk) as handle:
         text = handle.read()
     group = os.path.basename(mk)[:-3]
     if not re.search(rf"(?m)^#@ {group} \S", text):
         errors.append(f"{mk}: no '#@ {group} <title>' line")
-    for match in re.finditer(r"(?m)^([a-z0-9-]+):.*## ", text):
+    for match in re.finditer(r"(?m)^([a-z0-9-]+):.*## (.*)$", text):
         target = match.group(1)
         targets.add(target)
+        described[target] = match.group(2)
         if not target.startswith(group + "-"):
             errors.append(f"{mk}: target {target} is not named {group}-<action>")
 commands = {node["label"][5:] for node in nodes.values() if node.get("kind") == "command"}
 for target in sorted(targets - commands):
     errors.append(f"make target {target} has no command node (okf/entities/commands.jsonld)")
+for node in nodes.values():
+    if node.get("kind") == "command" and node["label"][5:] in described and node.get("description") != described[node["label"][5:]]:
+        errors.append(f"command node '{node['label']}' does not carry the text its make target has after '##'")
 for target in sorted(commands - targets):
     errors.append(f"command node 'make {target}' names a target that does not exist")
 

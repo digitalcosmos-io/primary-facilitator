@@ -3,7 +3,7 @@
 The order in which the pieces get built, what each stage changes and where, and how to tell it
 is done. Stages are small enough to run, test on one machine and commit separately.
 Shape and reasons: `docs/cluster-bootstrap.md`, `docs/findings/pipeline-runner-models.md`,
-`docs/dispatch-model.md`.
+`docs/earlier-design/dispatch-model.md`.
 
 State: **done** = run for real · **written** = code exists, dry-run only · **planned** = no code.
 
@@ -205,7 +205,7 @@ first waits for the project's test composition.
 ## 8. Supervisor
 
 The long-running process on the primary that replaces the operator's typing. It is the
-dispatcher of `docs/dispatch-model.md` with one change: a slot is an **agent session on the
+dispatcher of `docs/earlier-design/dispatch-model.md` with one change: a slot is an **agent session on the
 primary** (its own worktree), not a node — nodes now only verify.
 
 Each round:

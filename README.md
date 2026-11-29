@@ -28,22 +28,69 @@ Early, and used on one real lab. From `make help` and `pf --help`:
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).
 The repository as a graph: [okf/](okf/README.md).
 
+## Requirements
+
+| Where | Needs |
+|---|---|
+| The primary (the machine you sit at) | Linux on x86-64 (developed on Ubuntu 24.04), `sudo`, OpenSSH 8.4+, `curl`, `git`, `make`, Python 3, Docker for building images. `make primary-check` tells you what is missing |
+| Each lab machine | Linux on x86-64 (run on Ubuntu LTS), a static address on the LAN, an SSH server, a user with `sudo`, internet access for the k3s installer. Nothing else is installed on it |
+| A project | A git repository whose verification can be run as commands in a fresh clone (`docs/project-contract.md`) |
+
+## Quick start
+
+Every command prints what it would do with `DRY_RUN=1`. Read **Safety** below first.
+
+```sh
+make primary-init                 # local configuration, the fleet key, this machine's address
+make primary-check                # is this machine fit to be the primary
+
+make node-add NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent    # once per machine
+make node-enroll SUDO_RULE=1      # asks the password once, copies the key, lets it install k3s
+make node-check                   # one table: is every machine ready
+
+make cluster-init                 # k3s server on this machine (asks for sudo)
+make cluster-join                 # k3s agent on every machine
+make cluster-registry             # the image registry the nodes pull from
+make cluster-status
+
+make primary-install-cli          # puts `pf` on PATH
+cd ~/src/example-project
+pf project init                   # writes .facilitator/project.conf: describe your stages there
+pf discover                       # is the facilitator usable for this project
+pf capacity                       # what is free, and what each stage would get
+pf run unit                       # run one stage of the current commit on the cluster
+```
+
+`make help` lists every command by group. To undo: `make cluster-destroy`, then
+`make node-forget NODE=…` per machine.
+
+## Safety
+
+This is a tool for **a lab you own, on a network you trust, with machines dedicated to it.**
+Before you run it, know that it:
+
+- keeps one passphrase-less SSH key that logs in to every enrolled machine;
+- with `SUDO_RULE=1`, gives the enrolment user **full passwordless sudo** on a node;
+- runs the k3s installer **as root** on every machine;
+- runs an image registry on your LAN with **no password**;
+- gives stages that start containers a **privileged** Docker daemon.
+
+What each of these means and what the tool never does: [SECURITY.md](SECURITY.md).
+
 ## Layout
 
 ```
 bin/pf              the command a project's own workflow uses to find and use this installation
-Makefile            entry point; `make help` lists every command by group
-make/               one file per command group: primary.mk, node.mk, cluster.mk, project.mk, image.mk, test.mk, dev.mk
-scripts/            what the targets run: primary.sh, node.sh, cluster.sh, project.sh, image.sh, test.sh, lib/ (shared)
-config/             templates: cluster.example.conf, project.example.conf, inventory example
+Makefile, make/     operator commands, one file per group; `make help` lists them
+scripts/            what the targets run, one script per group, shared code in lib/
+config/             templates: cluster.example.conf, project.example.conf
 config/local/       your real configuration, keys and state — gitignored, never committed
-tests/              end-to-end tests against disposable SSH hosts (`make dev-test`)
-docs/               the integration design, plans, the project contract, findings from real runs
-okf/                this repository as a knowledge graph (JSON-LD); also runners/okf, config/okf
-control/            supervisor / dispatcher (planned)
-runners/docker/     Docker runner (planned)
 runners/image/      the image a test job runs in, and the stage runner inside it
 runners/k8s/        cluster manifests: base services, image registry (jobs are generated per run)
+tests/              end-to-end tests against throwaway hosts and repositories (`make dev-test`)
+docs/               the integration design, the plan, the project contract, findings from real runs
+okf/                this repository as a knowledge graph (JSON-LD); also runners/okf, config/okf
+site/               the project's website
 ```
 
 ## Principles
@@ -59,3 +106,8 @@ runners/k8s/        cluster manifests: base services, image registry (jobs are g
   marked, and a cluster or a setting it did not write is refused, not overwritten.
 - **The operator stays in control.** Every command that changes something prints its plan first
   with `DRY_RUN=1`.
+
+## Licence
+
+Apache License 2.0 — see [LICENSE](LICENSE) and [NOTICE](NOTICE). Built and maintained by
+[Digital Cosmos](https://digitalcosmos.io). How to contribute: [CONTRIBUTING.md](CONTRIBUTING.md).

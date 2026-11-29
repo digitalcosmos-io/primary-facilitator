@@ -36,13 +36,18 @@ expect fail 'already recorded' 'node-add refuses a duplicate' \
 expect fail 'NAME must be' 'node-add refuses a bad name' \
   make -s node-add NAME=Bad_Name ADDR=192.0.2.9 SSH_USER=agent
 expect 0 'lab-host-b .* 500m .* 1Gi' 'node-list shows the record' make -s node-list
-expect 0 'ssh-copy-id' 'node-enroll DRY_RUN prints the plan' make -s node-enroll DRY_RUN=1
+expect 0 'ssh-copy-id' 'node-enroll DRY_RUN prints the plan' make -s node-enroll DRY_RUN=1 SUDO_RULE=1
 [ ! -e "$PF_LOCAL_DIR/ssh/id_ed25519" ] || fail "DRY_RUN created a key"
 ok 'node-enroll DRY_RUN changes nothing'
 expect fail 'could not install the key' 'node-enroll fails cleanly on a wrong password' \
   env PF_NODE_PASSWORD=wrong make -s node-enroll NODE=lab-host-a
-expect 0 'lab-host-b: installed' 'node-enroll copies the key and installs the sudo rule' \
-  env PF_NODE_PASSWORD="$PASS" make -s node-enroll
+expect 0 'cluster-join will refuse' 'node-enroll copies the key and, by default, leaves sudo alone' \
+  env PF_NODE_PASSWORD="$PASS" make -s node-enroll NODE=lab-host-a
+[ -z "$(docker exec pf-test-a sh -c 'ls /etc/sudoers.d | grep primary || true')" ] || fail "the sudo rule was installed without being asked for"
+ok 'no sudo rule is installed unless asked for'
+expect fail 'sudo asks for a password' 'node-check says a node without the rule cannot join' make -s node-check NODE=lab-host-a
+expect 0 'lab-host-b: installed' 'node-enroll SUDO_RULE=1 installs the sudo rule' \
+  env PF_NODE_PASSWORD="$PASS" make -s node-enroll SUDO_RULE=1
 expect 0 'lab-host-a: key login already works' 'node-enroll repeated needs no password' make -s node-enroll
 ! grep -rqF "$PASS" "$PF_LOCAL_DIR" || fail "the password was written to disk"
 ok 'the password is not on disk'

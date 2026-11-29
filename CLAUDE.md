@@ -15,6 +15,9 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
    message, branch name or pull request — including the projects used to develop and test this
    one. Use neutral placeholders: `example-org/example-project`, `runner-01`, `lab-host-a`.
    Findings about a real project belong in the conversation with the operator, not in the tree.
+   **One exception, and only this one:** the maintainer's name and site, as they appear in
+   `NOTICE`, in the README's licence section and in the website under `site/`. It credits who
+   builds this; it never appears in code, configuration, examples, findings or the graph.
 2. **No credentials in the tree or in an image.** No tokens, keys, OAuth files or `.env` values.
    Profiles with real values live under `config/local/` (gitignored). Images are built without
    secrets; credentials arrive at start as mounts or injected environment.
@@ -34,16 +37,19 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 |---|---|
 | `docs/integration.md` | provider and consumer: discovery, the interface, the manifest in the project |
 | `okf/`, `runners/okf/`, `config/okf/` | the repository as a knowledge graph (JSON-LD); `okf/README.md` is the map |
-| `docs/architecture.md` | vocabulary, and the earlier shape (a session on every node) |
-| `docs/dispatch-model.md` | how the control node surveys, picks, assigns and lands work |
+| `docs/earlier-design/architecture.md` | vocabulary, and the earlier shape (a session on every node) |
+| `docs/earlier-design/dispatch-model.md` | how the control node surveys, picks, assigns and lands work |
 | `docs/implementation-plan.md` | build order, stage by stage, with the make commands each stage adds and its state |
 | `docs/cluster-bootstrap.md` | plan for the `make` commands that enrol lab machines and form the k3s test cluster |
+| `site/` | the project's website: static files, no build step |
+| `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE` | what the tool does to a machine, how to change it, the licence and the maintainer credit |
+| `docs/earlier-design/` | where the project came from; kept for the reasoning, read by nothing |
 | `docs/findings/` | dated results of experiments; say what was measured and what is still open |
 | `docs/project-contract.md` | what a project must provide to be run |
-| `docs/manual-baseline.md` | the hand-run workflow this automates, and what makes it hard to containerise |
-| `config/inventory.example.yaml` | the fleet inventory schema, by example |
+| `docs/earlier-design/manual-baseline.md` | the hand-run workflow this automates, and what makes it hard to containerise |
+| `docs/earlier-design/inventory.example.yaml` | the fleet inventory schema, by example |
 | `control/` | placeholder for an optional supervisor |
-| `docs/roadmap.md` | phases and open decisions |
+| `docs/roadmap.md` | the short version of the plan |
 | `runners/k8s/` | cluster manifests: `base/` (namespace, priority classes), `registry/` |
 | `docs/findings/` → `first-test-jobs.md`, `stack-sizing.md` | what real runs showed; read before changing how jobs are built or sized |
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
@@ -58,9 +64,10 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 
 ## Conventions
 
-- Nodes: mostly Ubuntu LTS servers reached over SSH with keys; a macOS node must keep working in
-  phase 1. Anything run on a node must not assume GNU-only tools without checking.
-- Every command that acts on a node supports `--dry-run` and prints what it would run there.
+- Nodes: Ubuntu LTS servers reached over SSH with keys. A machine that cannot join the cluster
+  (macOS) can still be enrolled with `ROLE=ssh-only`, so anything run on a node over SSH must
+  not assume GNU-only tools without checking.
+- Every command that changes something supports `DRY_RUN=1` and prints what it would run and where.
 - Make targets are named `<group>-<action>` (`node-add`, `cluster-join`, `dev-lint`). `make help`
   prints them per group, groups and targets in alphabetical order. A group is one file,
   `make/<group>.mk`, starting with a `#@ <group> <title>` line, backed by `scripts/<group>.sh`.
@@ -76,4 +83,4 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 - Claude commands kept in this repository (`.claude/commands/`) are named with the prefix `dd-`.
 - Shell scripts: `set -euo pipefail`, pass `shellcheck`, support `--dry-run` where they change a host.
 - Keep docs short and current; when a decision in `docs/roadmap.md` → "Open decisions" is made,
-  move it into `docs/architecture.md` and delete it from the list.
+  move it into `docs/earlier-design/architecture.md` and delete it from the list.

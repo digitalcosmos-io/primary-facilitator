@@ -7,7 +7,7 @@ node-add: ## Record a machine: NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent [R
 node-check: ## Read-only table: is every node reachable and fit to join
 	@scripts/node.sh check
 
-node-enroll: ## Create the fleet key, copy it to the nodes (asks the password once), install the sudo rule [SUDO_RULE=0 to skip]
+node-enroll: ## Create the fleet key, copy it to the nodes (asks the password once), optionally install the sudo rule joining needs [SUDO_RULE=1]
 	@scripts/node.sh enroll
 
 node-forget: ## Remove this machine's key and sudo rule from NODE=<name> and drop it from the configuration

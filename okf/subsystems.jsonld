@@ -87,7 +87,7 @@
    "label": "Supervisor",
    "status": "planned",
    "description": "An optional orchestrator on the primary for projects that have none: survey, measure, pick, assign, collect.",
-   "source": "docs/dispatch-model.md"
+   "source": "docs/earlier-design/dispatch-model.md"
   },
   {
    "@id": "pf:DevGates",

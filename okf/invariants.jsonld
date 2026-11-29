@@ -5,7 +5,7 @@
    "@id": "pf:ProjectAgnosticTree",
    "@type": "okf:Invariant",
    "label": "No real project, person, host or address in the tree",
-   "rule": "No tracked file, commit message, branch name or pull request names a real project, organisation, person, hostname, IP address, account, repository URL or board id, including the projects used to develop and test this one. Placeholders only.",
+   "rule": "No tracked file, commit message, branch name or pull request names a real project, organisation, person, hostname, IP address, account, repository URL or board id, including the projects used to develop and test this one. Placeholders only. One exception: the maintainer credit in NOTICE, in the README's licence section and on the website under site/.",
    "rationale": "The repository is meant to be public and used by other people on other projects.",
    "mechanism": "none",
    "enforcedBy": [],

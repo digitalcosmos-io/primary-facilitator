@@ -94,6 +94,16 @@
    "source": "bin"
   },
   {
+   "@id": "pf:DirSite",
+   "@type": "okf:Entity",
+   "label": "site/",
+   "kind": "directory",
+   "path": "site",
+   "description": "The project's website: static files with no build step, whose status section mirrors the README.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "site"
+  },
+  {
    "@id": "pf:DirControl",
    "@type": "okf:Entity",
    "label": "control/",

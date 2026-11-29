@@ -167,7 +167,8 @@ follow() {
     sleep 3
   done
   say "[$id] on $(kc -n "$ns" get pod "$pod" -o jsonpath='{.spec.nodeName}')"
-  kc -n "$ns" logs -f "$pod" -c runner 2>/dev/null || true
+  mkdir -p "$STATE/runs/$PROJECT"
+  kc -n "$ns" logs -f "$pod" -c runner 2>/dev/null | tee "$STATE/runs/$PROJECT/$id.log" || true
   while :; do
     state=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || echo gone)
     case $state in Succeeded | Failed | gone) break ;; esac
@@ -278,7 +279,10 @@ need_run() {
 cmd_test_logs() {
   need_run
   if dry; then plan @local "kubectl logs -n pf-$PROJECT -l $LABEL/run=$RUN --all-containers"; return; fi
-  kc -n "pf-$PROJECT" logs -l "$LABEL/run=$RUN" -c runner --tail=-1
+  # The pod is removed a day after the run; its log is kept here from the moment it was followed.
+  if [ -n "$(pod_of "$RUN")" ]; then kc -n "pf-$PROJECT" logs -l "$LABEL/run=$RUN" -c runner --tail=-1
+  elif [ -f "$STATE/runs/$PROJECT/$RUN.log" ]; then cat "$STATE/runs/$PROJECT/$RUN.log"
+  else die "no pod and no saved log for run $RUN"; fi
 }
 
 cmd_test_cancel() {

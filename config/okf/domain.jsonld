@@ -103,9 +103,9 @@
    "@type": "okf:Entity",
    "label": "Fleet inventory example",
    "kind": "template",
-   "path": "config/inventory.example.yaml",
+   "path": "docs/earlier-design/inventory.example.yaml",
    "description": "The inventory of the earlier design (agent sessions on every node): capabilities, lanes, roles, accounts. Not read by any command today.",
-   "source": "config/inventory.example.yaml"
+   "source": "docs/earlier-design/inventory.example.yaml"
   },
   {
    "@id": "cfg:LocalDirectory",

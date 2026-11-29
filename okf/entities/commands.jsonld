@@ -208,6 +208,24 @@
    ]
   },
   {
+   "@id": "pf:CmdImagePrune",
+   "@type": "okf:Entity",
+   "label": "make image-prune",
+   "kind": "command",
+   "group": "image",
+   "status": "done",
+   "description": "Remove this machine's copies of a project's older runner images; the current one stays [PROJECT=…]",
+   "path": "make/image.mk",
+   "subsystem": "pf:RunnerImage",
+   "source": "make/image.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "pf:ScriptImage"
+    }
+   ]
+  },
+  {
    "@id": "pf:CmdImagePush",
    "@type": "okf:Entity",
    "label": "make image-push",
@@ -268,7 +286,7 @@
    "kind": "command",
    "group": "node",
    "status": "done",
-   "description": "Create the fleet key, copy it to the nodes (asks the password once), install the sudo rule [SUDO_RULE=0 to skip]",
+   "description": "Create the fleet key, copy it to the nodes (asks the password once), optionally install the sudo rule joining needs [SUDO_RULE=1]",
    "path": "make/node.mk",
    "subsystem": "pf:NodeLifecycle",
    "source": "make/node.mk",

@@ -54,7 +54,7 @@ answers "run as many test stacks as processors and memory allow".
 1. **A test run is a job: commit + stage + environment.** Not "the checkout on machine X".
 2. **One pod per job, deleted afterwards**, with its services (and, where the project's gates
    start containers, a private inner Docker daemon) inside the pod. This is also what removes
-   the fixed container names, fixed ports and host-wide lock listed in `docs/manual-baseline.md`.
+   the fixed container names, fixed ports and host-wide lock listed in `docs/earlier-design/manual-baseline.md`.
 3. **Resource requests per job, taken from the project profile** (`resources:`). The scheduler
    then gives the concurrency for free and queues what does not fit. No slot counting by hand.
 4. **Labels for capability matching.** Node labels play the role of `runs-on` / `tags`; they are

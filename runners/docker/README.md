@@ -9,4 +9,4 @@ entrypoint.sh         supervisor: bootstrap → preflight → heartbeat loop
 compose.yaml          runner + inner Docker daemon, volumes, limits
 ```
 
-See `docs/architecture.md` → "Later shape" and `docs/roadmap.md` → Phase 2.
+See `docs/earlier-design/architecture.md` → "Later shape" and `docs/roadmap.md` → Phase 2.

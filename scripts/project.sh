@@ -113,6 +113,11 @@ cmd_project_check() {
     row MISS checkout "not a git checkout: ${CHECKOUT_DIR:-<empty>}"
   fi
 
+  value=$(awk -F'[ =]' '/^[a-z_]+ *=/ { print $1 }' "$PROFILE_EXAMPLE" | while read -r s; do
+    grep -qE "^$s *=" "$PROFILE" || printf '%s ' "$s"
+  done)
+  [ -z "$value" ] || row warn profile-keys "not in this profile (written from an older template?), defaults apply: $value"
+
   say "# required by the contract"
   case $(pget claims) in
     code-host) row decl claiming "on the code host, visible to every session" ;;
@@ -312,6 +317,23 @@ spec:
   selector: {$LABEL/part: source}
   ports:
     - {port: 9418, targetPort: 9418}
+---
+# Only pods of this project's namespace may read its source.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: source
+  namespace: $ns
+  labels: {$LABEL/part: source, $LABEL/project: "$PROJECT"}
+spec:
+  podSelector:
+    matchLabels: {$LABEL/part: source}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+      ports:
+        - {port: 9418}
 YAML
   }
   for id in $(secret_ids); do

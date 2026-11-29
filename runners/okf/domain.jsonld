@@ -144,7 +144,7 @@
    "label": "Source service (generated)",
    "kind": "manifest",
    "path": "scripts/project.sh",
-   "description": "A read-only git service in a project's namespace over the primary's checkout, reachable from pods only, so jobs can fetch unpushed commits without a token.",
+   "description": "A read-only git service in a project's namespace over the .git directory of the primary's checkout (never the working tree), with a network policy admitting only that namespace's pods, so jobs can fetch unpushed commits without a token.",
    "source": "scripts/project.sh",
    "relatesTo": [
     {

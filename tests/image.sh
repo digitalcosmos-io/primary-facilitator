@@ -44,6 +44,12 @@ sed -i.bak 's|^toolchain_apt =.*|toolchain_apt = jq file|' "$P"
 expect 0 'docker build' 'a changed profile names a different image' make -s image-build DRY_RUN=1
 ! grep -qF "$IMG" "$OUT" || fail "the tag did not change with the profile"
 ok 'the tag is a hash of the inputs'
+expect 0 'built localhost' 'the changed profile builds a second image' make -s image-build
+IMG2=$(sed -n 's/^built \(localhost[^ ]*\).*/\1/p' "$OUT")
+expect 0 "removed $IMG" 'image-prune removes the older image' make -s image-prune
+docker image inspect "$IMG2" >/dev/null 2>&1 || fail "image-prune removed the current image"
+ok 'image-prune keeps the current image'
+IMG=$IMG2
 
 mkdir -p "$PF_LOCAL_DIR/sf"
 printf 'SECRET=from-the-secret-file\n' >"$PF_LOCAL_DIR/sf/app-env"

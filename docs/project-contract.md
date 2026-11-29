@@ -1,28 +1,28 @@
 # The project contract
 
 What a project must provide so that the facilitator can run it across a fleet. Draft. Items are
-marked with the phase that first needs them.
+grouped by what each one makes possible.
 
 ## Required
 
-1. **Cross-machine claiming** (phase 1). The backlog lives where every node can reach it
+1. **Cross-machine claiming**. The backlog lives where every node can reach it
    (typically the code host), and a claim is visible to other nodes before work starts.
    Coordination through a shared filesystem or a host-local lock only protects one host.
-2. **A loop prompt** (phase 1). One instruction that makes the agent do a bounded unit of
+2. **A loop prompt**. One instruction that makes the agent do a bounded unit of
    backlog work, safe to repeat, and that returns cleanly when there is nothing to do.
-3. **A health check** (phase 1). A command that exits non-zero when a tool, sign-in or setting is
+3. **A health check**. A command that exits non-zero when a tool, sign-in or setting is
    missing on this machine, and says which.
-4. **Agent permissions suitable for unattended use** (phase 1). The project decides the
+4. **Agent permissions suitable for unattended use**. The project decides the
    permission mode and guardrails.
-5. **Non-interactive setup** (phase 2). Preparing a fresh checkout must not need a terminal.
+5. **Non-interactive setup**. Preparing a fresh checkout must not need a terminal.
 
-## Needed for organised delegation (phase 1, step 3)
+## Needed for organised delegation
 
 - **A way to restrict what a session takes** — a lane: by area, label, zone or an explicit list
   of items. Ideally an argument to the loop prompt or a file the loop reads.
 - **A directed-work prompt** — "work on exactly these items", with a cap on how many are in
   flight at once, and a switch that stops it short of merging.
-- **A structured result** from that prompt (`docs/dispatch-model.md` → "What a node is asked to
+- **A structured result** from that prompt (`docs/earlier-design/dispatch-model.md` → "What a node is asked to
   do"): what advanced, what is ready, what stopped or is blocked and why, what timed out.
 - **Per-item declarations** the pick can read without a model: which parts of the tree an item
   writes (so two can run side by side), and optionally the model and effort to work it at.
@@ -35,7 +35,7 @@ marked with the phase that first needs them.
 Where a project lacks one of these, the facilitator falls back to typing instructions into the
 session, which works but is not enforced.
 
-## Needed for verification on a cluster (track T)
+## Needed for verification on a cluster
 
 A project built to be tested on one machine usually carries that machine's size in its files.
 See `docs/findings/stack-sizing.md`.

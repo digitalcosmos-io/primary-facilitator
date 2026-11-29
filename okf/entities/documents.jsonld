@@ -2,14 +2,24 @@
  "@context": "../context.jsonld",
  "@graph": [
   {
+   "@id": "pf:DocEarlierDesign",
+   "@type": "okf:Entity",
+   "label": "README.md",
+   "kind": "document",
+   "path": "docs/earlier-design/README.md",
+   "description": "Where the project came from and why it changed shape; index of the kept documents.",
+   "subsystem": "pf:Supervisor",
+   "source": "docs/earlier-design/README.md"
+  },
+  {
    "@id": "pf:DocArchitecture",
    "@type": "okf:Entity",
    "label": "architecture.md",
    "kind": "document",
-   "path": "docs/architecture.md",
+   "path": "docs/earlier-design/architecture.md",
    "description": "Vocabulary and the shape of the earlier design: sessions on every node.",
    "subsystem": "pf:Supervisor",
-   "source": "docs/architecture.md"
+   "source": "docs/earlier-design/architecture.md"
   },
   {
    "@id": "pf:DocRoadmap",
@@ -17,7 +27,7 @@
    "label": "roadmap.md",
    "kind": "document",
    "path": "docs/roadmap.md",
-   "description": "Phases, the test-cluster track, open decisions.",
+   "description": "The short version of the plan: tracks and their state.",
    "subsystem": "pf:KnowledgeGraph",
    "source": "docs/roadmap.md"
   },
@@ -66,20 +76,20 @@
    "@type": "okf:Entity",
    "label": "dispatch-model.md",
    "kind": "document",
-   "path": "docs/dispatch-model.md",
+   "path": "docs/earlier-design/dispatch-model.md",
    "description": "The survey / pick / assign / collect pattern for an orchestrator on the primary.",
    "subsystem": "pf:Supervisor",
-   "source": "docs/dispatch-model.md"
+   "source": "docs/earlier-design/dispatch-model.md"
   },
   {
    "@id": "pf:DocManualBaseline",
    "@type": "okf:Entity",
    "label": "manual-baseline.md",
    "kind": "document",
-   "path": "docs/manual-baseline.md",
+   "path": "docs/earlier-design/manual-baseline.md",
    "description": "The hand-run workflow this started from, and what resists containerisation.",
    "subsystem": "pf:Supervisor",
-   "source": "docs/manual-baseline.md"
+   "source": "docs/earlier-design/manual-baseline.md"
   },
   {
    "@id": "pf:FindingPipelineRunnerModels",
@@ -124,12 +134,12 @@
   {
    "@id": "pf:FindingHeadlessAssignment",
    "@type": "okf:Entity",
-   "label": "headless-assignment.md",
+   "label": "finding-headless-assignment.md",
    "kind": "document",
-   "path": "docs/findings/headless-assignment.md",
+   "path": "docs/earlier-design/finding-headless-assignment.md",
    "description": "Running an agent assignment non-interactively and reading its event stream.",
    "subsystem": "pf:Supervisor",
-   "source": "docs/findings/headless-assignment.md"
+   "source": "docs/earlier-design/finding-headless-assignment.md"
   },
   {
    "@id": "pf:DocAgentGuidance",
@@ -150,6 +160,56 @@
    "description": "What this is, its status, the layout.",
    "subsystem": "pf:KnowledgeGraph",
    "source": "README.md"
+  },
+  {
+   "@id": "pf:DocSecurity",
+   "@type": "okf:Entity",
+   "label": "SECURITY.md",
+   "kind": "document",
+   "path": "SECURITY.md",
+   "description": "What the tool does to a machine and what that means, what it never does, how to report a problem.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "SECURITY.md"
+  },
+  {
+   "@id": "pf:DocContributing",
+   "@type": "okf:Entity",
+   "label": "CONTRIBUTING.md",
+   "kind": "document",
+   "path": "CONTRIBUTING.md",
+   "description": "How to change the repository: checks to run, naming, the no-real-names rule.",
+   "subsystem": "pf:DevGates",
+   "source": "CONTRIBUTING.md"
+  },
+  {
+   "@id": "pf:FileLicense",
+   "@type": "okf:Entity",
+   "label": "LICENSE",
+   "kind": "document",
+   "path": "LICENSE",
+   "description": "Apache License 2.0.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "LICENSE"
+  },
+  {
+   "@id": "pf:FileNotice",
+   "@type": "okf:Entity",
+   "label": "NOTICE",
+   "kind": "document",
+   "path": "NOTICE",
+   "description": "Copyright and the maintainer credit; one of the three places an organisation is named.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "NOTICE"
+  },
+  {
+   "@id": "pf:FileCi",
+   "@type": "okf:Entity",
+   "label": "ci.yml",
+   "kind": "document",
+   "path": ".github/workflows/ci.yml",
+   "description": "Runs lint, the graph gate and the tests on a push to main and on pull requests.",
+   "subsystem": "pf:DevGates",
+   "source": ".github/workflows/ci.yml"
   },
   {
    "@id": "pf:FileVersion",
