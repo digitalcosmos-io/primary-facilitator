@@ -300,6 +300,37 @@
    ]
   },
   {
+   "@id": "pf:TestConsumer",
+   "@type": "okf:Entity",
+   "label": "consumer.sh",
+   "kind": "test",
+   "path": "tests/consumer.sh",
+   "description": "Proves the consumer kit against a stub facilitator: absent, not usable, another contract, a pass, a failing stage, a cluster failure, the three executor settings, the make fragment.",
+   "subsystem": "pf:DevGates",
+   "partOf": "pf:DirTests",
+   "source": "tests/consumer.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "pf:ConsumerHelper"
+    }
+   ]
+  },
+  {
+   "@id": "pf:ConsumerHelper",
+   "@type": "okf:Entity",
+   "label": "facilitator.sh",
+   "kind": "script",
+   "path": "consumer/facilitator.sh",
+   "description": "The helper a project copies: run a stage on the cluster when a facilitator is usable, else the local command, with one line saying which. A cluster failure falls back; a failing stage never does. Speaks contract 1.",
+   "subsystem": "pf:ConsumerInterface",
+   "partOf": "pf:DirConsumer",
+   "source": "consumer/facilitator.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
    "@id": "pf:CliPf",
    "@type": "okf:Entity",
    "label": "pf",

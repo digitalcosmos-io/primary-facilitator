@@ -41,11 +41,20 @@ case $wanted in
   *[!0-9]*) log "PF_FETCH_DEPTH must be a number"; exit 91 ;;
   *) depth="--depth=$wanted" ;;
 esac
+# A pod that has just started may not be admitted by the source's network policy for a couple of
+# seconds, so the first attempt can be refused. Try for a quarter of a minute before giving up.
+attempt=1
 # shellcheck disable=SC2086
-if ! git -C "$CHECKOUT" fetch -q $depth origin "$PF_REF"; then
-  log "could not fetch $PF_REF from the repository"
-  exit 90
-fi
+until git -C "$CHECKOUT" fetch -q $depth origin "$PF_REF" 2>/tmp/fetch.err; do
+  if [ "$attempt" -ge 6 ]; then
+    cat /tmp/fetch.err >&2
+    log "could not fetch $PF_REF from the repository"
+    exit 90
+  fi
+  attempt=$((attempt + 1))
+  sleep 3
+done
+[ "$attempt" = 1 ] || log "fetched on attempt $attempt"
 git -C "$CHECKOUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 log "checked out $(git -C "$CHECKOUT" rev-parse --short HEAD)"
 

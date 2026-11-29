@@ -68,7 +68,7 @@
    "label": "Stage runner",
    "kind": "script",
    "path": "runners/image/run-stage.sh",
-   "description": "The image's entrypoint and all a job does: fetch one commit, place mounted secret files, wait for the job's Docker daemon, run one stage command, exit with its code; 90, 91, 92 for failures that are not the stage's.",
+   "description": "The image's entrypoint and all a job does: fetch one commit (retried for a quarter of a minute, to the depth the profile asks for), place mounted secret files, wait for the job's Docker daemon, run one stage command, exit with its code; 90, 91, 92 for failures that are not the stage's.",
    "source": "runners/image/run-stage.sh",
    "relatesTo": [
     {

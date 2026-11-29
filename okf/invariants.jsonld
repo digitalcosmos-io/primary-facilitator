@@ -45,6 +45,31 @@
    "source": "CLAUDE.md"
   },
   {
+   "@id": "pf:ChangedSettingsTakeEffect",
+   "@type": "okf:Invariant",
+   "label": "A changed setting is applied, not only written",
+   "rule": "A repeated cluster-init or cluster-join restarts k3s on a machine that already runs it, at the version the cluster already has; primary-check judges the disk floor by what the running kubelet reports, not by the configuration file.",
+   "rationale": "The k3s installer does not restart an unchanged installation: a disk floor sat in the file while the registry stayed down, and the check read the file and said ok.",
+   "mechanism": "code",
+   "enforcedBy": [
+    "pf:ScriptCluster",
+    "pf:ScriptPrimary"
+   ],
+   "source": "docs/findings/k3s-beside-docker.md"
+  },
+  {
+   "@id": "pf:SourceIsRepositoryOnly",
+   "@type": "okf:Invariant",
+   "label": "A job reads a project's repository, and only that",
+   "rule": "The source service mounts the checkout's .git directory, never the working tree, and a network policy admits only pods of the project's own namespace.",
+   "rationale": "A working tree holds gitignored credentials, and one project's jobs have no business reading another's source.",
+   "mechanism": "code",
+   "enforcedBy": [
+    "pf:ScriptProject"
+   ],
+   "source": "docs/findings/first-test-jobs.md"
+  },
+  {
    "@id": "pf:TouchOnlyOwnResources",
    "@type": "okf:Invariant",
    "label": "Touch only what this tool created",
@@ -160,11 +185,12 @@
    "@id": "pf:ConsumerWorksWithoutFacilitator",
    "@type": "okf:Invariant",
    "label": "A project works without a facilitator",
-   "rule": "Integration is discovery plus a small interface. With no command on PATH, a failing discover (exit 3, with the reason) or an unknown contract number, the project runs locally exactly as before. The facilitator's half is held by a test; the project's half is the project's.",
+   "rule": "Integration is discovery plus a small interface. With no command on PATH, a failing discover (exit 3, with the reason) or an unknown contract number, the project runs locally exactly as before. Both halves are held by tests: the facilitator's answers, and the helper a project copies.",
    "rationale": "An optional accelerator must not become a dependency.",
-   "mechanism": "test + none",
+   "mechanism": "test",
    "enforcedBy": [
-    "pf:TestPf"
+    "pf:TestPf",
+    "pf:TestConsumer"
    ],
    "source": "docs/integration.md"
   },

@@ -22,8 +22,9 @@ Early, and used on one real lab. From `make help` and `pf --help`:
 | Forming the cluster, the image registry, priorities | done; removing a node or the cluster is written, not yet run for real |
 | Registering a project, checking it against the contract | done |
 | The runner image and verification stages as jobs, sized by free capacity | done for stages that need no project stack |
-| `pf`: discovery, capacity and runs for a project's own workflow | written and tested against a throwaway project |
-| A project's full local stack inside a job; the consumer kit; a first real consumer | planned |
+| `pf`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
+| The consumer kit: what a project copies to use `pf` and fall back to local runs | written and tested against a stub facilitator |
+| A project's full local stack inside a job; a first real consumer | planned |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).
 The repository as a graph: [okf/](okf/README.md).
@@ -81,6 +82,7 @@ What each of these means and what the tool never does: [SECURITY.md](SECURITY.md
 
 ```
 bin/pf              the command a project's own workflow uses to find and use this installation
+consumer/           what a project copies into its own tree to use it, and to work without it
 Makefile, make/     operator commands, one file per group; `make help` lists them
 scripts/            what the targets run, one script per group, shared code in lib/
 config/             templates: cluster.example.conf, project.example.conf

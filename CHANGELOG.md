@@ -1,0 +1,32 @@
+# Changelog
+
+Notable changes per version. The contract number of the `pf` interface changes only when a
+project written against the old one would break; it is stated with each version.
+
+## 0.1.0 — unreleased (contract 1)
+
+First usable shape, exercised on one lab of a primary and four machines.
+
+- **Cluster**: `primary-*`, `node-*` and `cluster-*` commands take a list of machines from
+  password SSH to a k3s cluster with an image registry and priority classes. Power off, reboot
+  and resume of the nodes. Removing a node or the cluster is written and not yet run for real.
+- **Projects**: a `key = value` profile, a check against the project contract, a namespace with a
+  quota on requests, secret files loaded by name, a read-only source service for unpushed commits.
+- **Runs**: a runner image built from the profile; one stage of one commit as one job, with a
+  private Docker daemon when the stage needs one; sizes chosen from free capacity; infrastructure
+  failures reported apart from test verdicts; logs kept on the primary.
+- **Integration**: the `pf` command (discover, capacity, run, status, logs, cancel, doctor,
+  project init), a manifest in the project, and a consumer kit a project copies, which falls back
+  to a local run when no facilitator is usable.
+- **Repository**: a knowledge graph in `okf/` with a gate, end-to-end tests against throwaway
+  hosts and repositories, a website under `site/`.
+
+Learned from real runs and fixed: the stage container could not signal its children under the
+runtime's AppArmor profile; a nearly full disk on the primary took the registry down and k3s kept
+it down until far more space was free; a repeated `cluster-init` did not restart k3s, so a new
+setting was never applied; a network policy refuses a pod in its first seconds, so a job's fetch
+is retried; `pf` did not notice a changed runner image.
+
+Known gaps: a project's full local stack inside a job; retry of a lost run; storage limits on
+jobs; a password on the registry; an automated test that forms a real cluster; removing a node
+or the cluster has never been run for real.

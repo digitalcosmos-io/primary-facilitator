@@ -102,7 +102,8 @@ cmd_node_enroll() {
       say "$name: key login already works"
     else
       need_password
-      # ssh-copy-id treats any DRY_RUN in its environment as its own dry-run switch.
+      # ssh-copy-id treats any DRY_RUN in its environment as its own dry-run switch; the library
+      # already stops exporting it, and this keeps the call safe on its own.
       if ! env -u DRY_RUN PF_ASKPASS_VALUE="$PASSWORD" SSH_ASKPASS="$helper" SSH_ASKPASS_REQUIRE=force \
         ssh-copy-id -i "$KEY.pub" -o UserKnownHostsFile="$KNOWN" -o StrictHostKeyChecking=accept-new \
         -o IdentitiesOnly=yes -o NumberOfPasswordPrompts=1 -o ConnectTimeout=10 \

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Test of the project-* commands against a throwaway checkout. No cluster is contacted.
+# shellcheck disable=SC2016  # make syntax written into a throwaway Makefile
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=tests/lib.sh
@@ -56,4 +57,10 @@ expect fail 'fits on no node' 'project-check fails a stage no node can ever hold
 sed -i.bak 's|^pipeline_source =.*|pipeline_source = primary|' "$P"
 mkdir -p "$PF_LOCAL_DIR/state/images" && echo 'pf/example-project-runner:abc123' >"$PF_LOCAL_DIR/state/images/example-project"
 expect 0 'read-only git service' 'project-sync DRY_RUN plans the source service for pipeline_source = primary' make -s project-sync DRY_RUN=1
+printf 'show-env:\n\t@echo "seen: [$(NAME)] [$(STAGE)] [$(DRY_RUN)]"\n' >>"$CO/Makefile"
+sed -i.bak 's|^doctor =.*|doctor = make show-env|' "$P"
+NAME=leaked STAGE=leaked expect any 'ok .*doctor' "project-check still resolves the project's command" make -s project-check
+(cd "$CO" && NAME=leaked STAGE=leaked DRY_RUN=1 bash -c '. "$0/scripts/lib/common.sh"; make -s show-env' "$OLDPWD") >"$OUT" 2>&1 || true
+grep -q 'seen: \[\] \[\] \[\]' "$OUT" || fail "the operator's make variables leaked into a program the scripts started: $(cat "$OUT")"
+ok "the operator's variables are not handed on to other programs"
 printf 'all %d checks passed\n' "$n"

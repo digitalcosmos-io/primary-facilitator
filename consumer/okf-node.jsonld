@@ -1,0 +1,29 @@
+{
+ "@context": {
+  "schema": "https://schema.org/",
+  "pf": "urn:primary-facilitator:kg:",
+  "okf": "urn:okf:",
+  "label": "schema:name",
+  "description": "schema:description",
+  "path": "urn:primary-facilitator:kg:path",
+  "source": "schema:citation",
+  "relatesTo": {"@id": "okf:relatesTo", "@container": "@set"},
+  "predicate": "okf:predicate",
+  "target": {"@id": "okf:target", "@type": "@id"}
+ },
+ "@graph": [
+  {
+   "@id": "REPLACE-WITH-YOUR-PREFIX:VerificationExecutor",
+   "@type": "okf:Entity",
+   "label": "Where a verification stage runs",
+   "description": "The project's verify commands run a stage on a primary-facilitator cluster when one is usable on this machine, and locally otherwise. The stages and their sizes are declared in the manifest; the choice is made by the helper, never by an agent.",
+   "path": ".facilitator/project.conf",
+   "source": [".facilitator/project.conf", "tools/facilitator/facilitator.sh"],
+   "relatesTo": [
+    {"predicate": "uses", "target": "pf:ConsumerInterface"},
+    {"predicate": "governedBy", "target": "pf:ConsumerWorksWithoutFacilitator"},
+    {"predicate": "governedBy", "target": "pf:InfrastructureIsNotAVerdict"}
+   ]
+  }
+ ]
+}

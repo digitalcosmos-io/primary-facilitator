@@ -40,6 +40,11 @@ user-defined networks. Sections under "Open" were not exercised.
   the disk is near the floor in force, `cluster-status` prints any pressure a node reports, and
   `pf discover` answers "not usable" while the registry is down. Applying the floor to an
   existing cluster means running `make cluster-init` again.
+- **Freeing space did not bring it back, and that is by design.** k3s sets the kubelet to start
+  evicting below 5% free and to keep reclaiming until 10% more is free, so pressure that began
+  at 5% is only lifted at 15%. With 12% free the node still reported disk pressure twenty
+  minutes later and the registry stayed unschedulable. The floor that `cluster-init` writes
+  therefore sets both values: where pressure starts, and a 1Gi margin to clear it.
 
 ## Consequences
 

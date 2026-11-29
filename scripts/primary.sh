@@ -50,8 +50,14 @@ tool() {
   if have "$2"; then row ok "$2" "$(command -v "$2")"; else row "$1" "$2" "not found — $3"; fi
 }
 
+# Does the cluster report disk pressure on a node right now (no cluster: no).
+have_pressure() {
+  [ -f "$KUBECONFIG_FILE" ] || return 1
+  kc get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="DiskPressure")]}{.status}{"\n"}{end}{end}' 2>/dev/null | grep -qx True
+}
+
 cmd_primary_check() {
-  local os addr v k3s busy hits mem disk pct floor sync sleep_mode agent_cli code_cli
+  local os addr v k3s busy hits mem disk pct floor live me sync sleep_mode agent_cli code_cli
   if dry; then plan @local "read-only checks of this machine: tools, resources, ports, k3s, configuration"; return; fi
   printf '%-5s %-18s %s\n' STATE CHECK DETAIL
 
@@ -79,10 +85,26 @@ cmd_primary_check() {
   fi
   disk=$(df -Pk / | awk 'NR==2 {printf "%.0f", $4/1048576}')
   pct=$(df -Pk / | awk 'NR==2 {printf "%.0f", $4 * 100 / $2}')
-  if grep -qs 'eviction-hard' "$K3S_CONFIG"; then floor=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi); floor=${floor%Gi}
-  else floor=''; fi
+  # The floor counts only once the running kubelet has it: written to the file but not yet
+  # applied (k3s not restarted) it protects nothing.
+  floor=''
+  if grep -qs 'eviction-hard' "$K3S_CONFIG"; then
+    live=''
+    if [ -f "$KUBECONFIG_FILE" ]; then
+      me=$(kc get nodes -l "$LABEL/role=primary" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+      [ -z "$me" ] || live=$(kc get --raw "/api/v1/nodes/$me/proxy/configz" 2>/dev/null || true)
+    fi
+    if [ -z "$live" ] || printf '%s' "$live" | grep -q '"nodefs.available":"[0-9]*[GM]i"'; then
+      floor=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi)
+      floor=${floor%Gi}
+    else
+      row FAIL disk-floor "primary_min_free_disk is in the k3s configuration but k3s has not been restarted since: sudo systemctl restart k3s"
+    fi
+  fi
   if [ -z "$floor" ] && [ "$pct" -lt 7 ]; then
-    row FAIL disk "${disk} GB free on / is only ${pct}% — below 5% k3s evicts its pods (the registry first). Free space, or re-run make cluster-init to apply primary_min_free_disk"
+    row FAIL disk "${disk} GB free on / is only ${pct}% — below 5% k3s evicts its pods (the registry first) and keeps them out until 15% is free. Re-run make cluster-init to apply primary_min_free_disk, or free space"
+  elif [ -z "$floor" ] && [ "$pct" -lt 16 ] && have_pressure; then
+    row FAIL disk "${disk} GB free on / (${pct}%) — k3s still reports disk pressure: once below 5% it clears only at 15%. Re-run make cluster-init to apply primary_min_free_disk, or free more space"
   elif [ -n "$floor" ] && [ "$disk" -le "$((floor + 2))" ]; then
     row FAIL disk "${disk} GB free on / — at ${floor} GB k3s evicts its pods (the registry first)"
   elif [ "$disk" -ge 20 ]; then row ok disk "${disk} GB free on / (${pct}%)"

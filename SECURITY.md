@@ -15,7 +15,7 @@ it on machines that hold anything else you care about.
 | Gives a stage that starts containers a **privileged** Docker daemon in its pod | A stage's code can take over the node it runs on. Only run code you would run on that machine anyway |
 | Runs the stage container without the runtime's AppArmor profile (unprivileged, no privilege escalation) | Needed so a process can signal its own children on some nodes; one layer of confinement less |
 | Keeps a cluster-admin kubeconfig on the primary (`config/local/state/kubeconfig`) | Any process on the primary running as you, including an AI agent, can do anything in the cluster |
-| Serves a project's repository (its `.git` directory only) to pods of that project's namespace | Code and history are readable by every job of that project |
+| Serves a project's repository to its jobs: the `.git` directory only, never the working tree, behind a network policy that admits only that project's namespace | Code and history are readable by every job of that project, and by nothing else in the cluster. Gitignored files in your checkout are not exposed |
 
 ## What it never does
 

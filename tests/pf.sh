@@ -38,6 +38,7 @@ mv "$M.bak" "$M"
 expect 0 '"stages"' 'capacity --json answers' in_project capacity --json
 [ "$(json '[(s["name"], s["chosen"], s["queued"]) for s in d["stages"]]')" = "[('unit', 'default', False), ('integration', 'large', False)]" ] ||
   fail "capacity --json: wrong sizes chosen: $(json 'd["stages"]')"
+[ "$(json '[s["runs_now"] for s in d["stages"]]')" = "[3, 1]" ] || fail "capacity --json: wrong runs_now: $(json '[s["runs_now"] for s in d["stages"]]')"
 [ "$(json 'sorted(d["primary"])')" = "['cpus', 'cpus_idle', 'memory_mb', 'memory_mb_available']" ] || fail "capacity --json lacks the primary's own resources"
 ok 'capacity --json names the size each stage would get, and what this machine has free'
 expect 0 'integration .* size large' 'capacity prints a table for a person' in_project capacity

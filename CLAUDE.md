@@ -54,6 +54,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `docs/findings/` → `first-test-jobs.md`, `stack-sizing.md` | what real runs showed; read before changing how jobs are built or sized |
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
 | `runners/docker/` | Docker runner (planned) |
+| `consumer/` | the kit a project copies: helper, make fragment, agent instructions, graph node |
 | `bin/pf` | the command a project's workflow uses (contract 1); Python, standard library only |
 | `Makefile`, `make/<group>.mk` | operator commands, one file per group; `make help` lists them |
 | `config/project.example.conf` | template of a project profile (`config/local/projects/<name>.conf`) |

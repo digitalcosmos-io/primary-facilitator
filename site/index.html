@@ -5,6 +5,11 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Primary Facilitator — your lab as a test cluster for agentic development</title>
 <meta name="description" content="Turn the machines of a home or office lab into one k3s cluster and give its processors and memory to the agentic workflow of any software project.">
+<link rel="canonical" href="https://primaryfacilitator.com/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://primaryfacilitator.com/">
+<meta property="og:title" content="Primary Facilitator — your lab as a test cluster for agentic development">
+<meta property="og:description" content="Turn the machines you already own into a k3s cluster and hand their processors and memory to your project's own agentic workflow.">
 <style>
 :root{--bg:#f7f8fa;--card:#fff;--ink:#14181f;--soft:#56606e;--line:#dfe3e8;--accent:#1f6feb;--accent-ink:#fff;--code-bg:#10151c;--code-ink:#e6edf3;--warn:#9a6700;--warn-bg:#fff8c5;--ok:#1a7f37}
 @media (prefers-color-scheme:dark){:root{--bg:#0d1117;--card:#161b22;--ink:#e6edf3;--soft:#9da7b3;--line:#30363d;--accent:#58a6ff;--accent-ink:#0d1117;--code-bg:#010409;--code-ink:#e6edf3;--warn:#d29922;--warn-bg:#2b230b;--ok:#3fb950}}
@@ -52,7 +57,7 @@ footer{border-top:1px solid var(--line);padding:32px 0 48px;color:var(--soft);fo
 <body>
 <header><div class="wrap">
  <div class="brand">Primary Facilitator</div>
- <nav><a href="#how">How it works</a><a href="#projects">For projects</a><a href="#start">Quick start</a><a href="#safety">Safety</a><a href="#status">Status</a></nav>
+ <nav><a href="#how">How it works</a><a href="#projects">For projects</a><a href="#numbers">Numbers</a><a href="#start">Quick start</a><a href="#safety">Safety</a><a href="#status">Status</a></nav>
 </div></header>
 
 <main>
@@ -143,6 +148,69 @@ stage.integration.size.large.memory = 10Gi</pre>
  </div>
 </div></section>
 
+<section><div class="wrap">
+ <h2>What it looks like</h2>
+ <div class="two">
+  <div>
+   <p><strong>Ask what is free.</strong> Per machine, and per stage of your project: the size a run would get right now and how many fit at once. The primary's own free capacity is listed too, for work that stays local.</p>
+<pre>$ pf capacity
+NODE              FREE_CPU   FREE_MEM
+lab-host-a             7.0     13.0Gi
+lab-host-b             3.5      6.1Gi
+lab-host-c             7.0      6.2Gi
+lab-host-d             1.5      6.1Gi
+(this machine)         3.0     19.3Gi   for local work, not for runs
+
+unit             size default  1 CPU / 1Gi    17 run(s) fit now
+integration      size large    7 CPU / 12Gi   1 run(s) fit now</pre>
+  </div>
+  <div>
+   <p><strong>Run a stage of the commit you are on.</strong> It does not have to be pushed. The log streams back; the exit code is the stage's own.</p>
+<pre>$ pf run unit
+[unit-40cb3e7-e1483a] submitted: stage unit of 40cb3e7a7f1f,
+                      size default (1 CPU / 1Gi), priority new
+[unit-40cb3e7-e1483a] on lab-host-a
+[run-stage] checked out 40cb3e7
+[run-stage] running: make test-unit
+  …
+[run-stage] stage unit finished with exit code 0
+[unit-40cb3e7-e1483a] PASSED in 8s</pre>
+  </div>
+ </div>
+</div></section>
+
+<section id="numbers"><div class="wrap">
+ <h2>Measured on the first lab</h2>
+ <p>One primary and four small machines that were already there. Nothing here is a benchmark; it is what was observed.</p>
+ <div class="grid">
+  <div class="card"><h3>19 CPUs, 31 GB</h3><p>Offered to tests by four lab machines, after keeping a reserve on each for whatever else runs there.</p></div>
+  <div class="card"><h3>8 seconds</h3><p>From submitting a trivial stage to its verdict: scheduling, fetching one commit of a large repository from the primary, and the stage itself.</p></div>
+  <div class="card"><h3>3 runs at once</h3><p>The same stage on three machines in parallel, each sized by what was free when it was submitted: large, large, then small.</p></div>
+  <div class="card"><h3>130 MB</h3><p>What an idle node spends on being part of the cluster. Docker on the same machine kept working beside it.</p></div>
+ </div>
+</div></section>
+
+<section><div class="wrap">
+ <h2>Why not a hosted pipeline?</h2>
+ <div class="grid">
+  <div class="card"><h3>Before the push</h3><p>An agent verifies many times between commits. A hosted pipeline sees only what was pushed; here a job fetches the commit straight from your machine.</p></div>
+  <div class="card"><h3>Your hardware, your network</h3><p>No per-minute bill and no queue you do not control. Code and test data stay on the LAN.</p></div>
+  <div class="card"><h3>The project's own commands</h3><p>No second pipeline language. A stage is the command you already run locally, in a fresh clone.</p></div>
+ </div>
+ <p style="margin-top:22px">It does not replace a hosted pipeline for what that is good at: checks on pull requests that everyone can see, and releases.</p>
+</div></section>
+
+<section><div class="wrap">
+ <h2>What your project has to bring</h2>
+ <div class="tablewrap"><table>
+  <tr><th>It needs</th><th>Because</th></tr>
+  <tr><td>Verification as commands that work in a fresh clone</td><td>A job starts from nothing but the commit</td></tr>
+  <tr><td>Stages, each with the CPU and memory it needs</td><td>That is how the cluster knows how many fit at once</td></tr>
+  <tr><td>Limits and worker counts that follow a size given from outside</td><td>Otherwise a bigger machine runs the suite no faster</td></tr>
+  <tr><td>For stages with a local stack: a way to start just what the stage needs, without a terminal</td><td>Each job brings its stack up inside its own private Docker daemon</td></tr>
+ </table></div>
+</div></section>
+
 <section id="start"><div class="wrap">
  <h2>Quick start</h2>
  <p>You need a Linux machine to be the primary (developed on Ubuntu 24.04, x86-64) with Docker, and lab machines running Linux with a static address, SSH and a sudo user.</p>
@@ -185,8 +253,9 @@ cd ~/src/example-project &amp;&amp; pf project init &amp;&amp; pf discover</pre>
   <tr><td>Forming the cluster, the image registry, priorities</td><td><span class="done">done</span>; removing a node or the cluster is written, not yet run for real</td></tr>
   <tr><td>Registering a project, checking it against the contract</td><td class="done">done</td></tr>
   <tr><td>The runner image and verification stages as jobs, sized by free capacity</td><td><span class="done">done</span> for stages that need no project stack</td></tr>
-  <tr><td><code>pf</code>: discovery, capacity and runs for a project's own workflow</td><td>written and tested against a throwaway project</td></tr>
-  <tr><td>A project's full local stack inside a job; the consumer kit; a first real consumer</td><td>planned</td></tr>
+  <tr><td><code>pf</code>: discovery, capacity and runs for a project's own workflow</td><td><span class="done">done</span> from a real project's directory, for stages that need no project stack</td></tr>
+  <tr><td>The consumer kit: what a project copies to use <code>pf</code> and fall back to local runs</td><td>written and tested against a stub facilitator</td></tr>
+  <tr><td>A project's full local stack inside a job; a first real consumer</td><td>planned</td></tr>
  </table></div>
 </div></section>
 </main>

@@ -10,6 +10,9 @@ set -euo pipefail
 install_env() {
   local K3S_VERSION K3S_CHANNEL
   K3S_VERSION=$(setting K3S_VERSION k3s_version "")
+  # Running cluster-init again must not move a working cluster to whatever the channel now
+  # points at: the agents are pinned to the version recorded the first time.
+  [ -n "$K3S_VERSION" ] || K3S_VERSION=$(cat "$STATE/k3s-version" 2>/dev/null || true)
   K3S_CHANNEL=$(setting K3S_CHANNEL k3s_channel stable)
   if [ -n "$K3S_VERSION" ]; then
     [[ $K3S_VERSION =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || die "K3S_VERSION must look like v1.33.1+k3s1: $K3S_VERSION"
@@ -53,8 +56,9 @@ cmd_cluster_init() {
   fi
   [[ $primary =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
     die "could not work out this machine's LAN address; set primary_addr in $CONF or pass PRIMARY_ADDR="
-  local env
+  local env was_installed=0
   env=$(install_env)
+  ! grep -qs "$MARKER" "$K3S_CONFIG" || was_installed=1
   if ! dry; then
     refuse_foreign_k3s @local
     say "sudo is needed on this machine to install the k3s server"
@@ -71,14 +75,20 @@ cmd_cluster_init() {
     say "write-kubeconfig-mode: \"0600\""
     say "node-label: [\"$LABEL/role=primary\"]"
     [ "$schedulable" = 1 ] || say "node-taint: [\"CriticalAddonsOnly=true:NoExecute\"]"
-    # The kubelet's default is to evict pods when less than 5% of the disk is free. On a
-    # workstation with a large, well-used disk that is tens of GB still free, and it takes the
-    # registry down. An absolute floor instead.
-    say "kubelet-arg: [\"eviction-hard=nodefs.available<$min_free,imagefs.available<$min_free,nodefs.inodesFree<5%,memory.available<100Mi\"]"
+    # k3s tells the kubelet to evict pods below 5% free disk, and then not to stop until 10%
+    # more has been reclaimed: pressure that starts at 5% clears only at 15%. On a workstation
+    # with a large, well-used disk that is over a hundred GB still free, and it keeps the
+    # registry down. An absolute floor instead, with a small margin to clear it.
+    say "kubelet-arg:"
+    say "  - \"eviction-hard=nodefs.available<$min_free,imagefs.available<$min_free,nodefs.inodesFree<5%,memory.available<100Mi\""
+    say "  - \"eviction-minimum-reclaim=nodefs.available=1Gi,imagefs.available=1Gi\""
     [ -z "$cluster_cidr" ] || say "cluster-cidr: $cluster_cidr"
     [ -z "$service_cidr" ] || say "service-cidr: $service_cidr"
   } | put @local "$K3S_CONFIG" 0644
   on @local "sudo -n env $env sh $INSTALLER server"
+  # On a machine that already runs this version the installer changes nothing and so does not
+  # restart the service: a new setting in the configuration file would never take effect.
+  if [ "$was_installed" = 1 ]; then on @local "sudo -n systemctl restart k3s"; fi
   if dry; then
     plan @local "wait for the node to be Ready; copy /etc/rancher/k3s/k3s.yaml to $KUBECONFIG_FILE with the server set to https://$primary:6443"
     return
@@ -97,7 +107,7 @@ cmd_cluster_init() {
 }
 
 cmd_cluster_join() {
-  local sel name addr _user role rcpu rmem primary ver token='' failed=0
+  local sel name addr _user role rcpu rmem was_joined primary ver token='' failed=0
   sel=$(nodes_selected)
   if dry; then
     primary=$(cat "$STATE/primary" 2>/dev/null || setting PRIMARY_ADDR primary_addr '<primary address>')
@@ -135,11 +145,15 @@ cmd_cluster_join() {
       plan @local "kubectl wait --for=condition=Ready node/$name"
       continue
     fi
+    was_joined=$(pf_ssh "$name" "systemctl is-active -q k3s-agent && echo 1 || echo 0" </dev/null 2>/dev/null || echo 0)
     if ! pf_ssh "$name" "sudo -n env INSTALL_K3S_VERSION='$ver' sh -s - agent" <"$INSTALLER"; then
       warn "$name: the k3s installer failed"
       failed=1
       continue
     fi
+    # As on the primary: an unchanged installation is not restarted by the installer, so a
+    # changed reserve or registry mapping would not take effect.
+    [ "$was_joined" != 1 ] || pf_ssh "$name" "sudo -n systemctl restart k3s-agent" </dev/null
     local i=0
     until kc wait --for=condition=Ready "node/$name" --timeout=10s >/dev/null 2>&1; do
       i=$((i + 1))

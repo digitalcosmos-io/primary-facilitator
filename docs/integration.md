@@ -2,8 +2,11 @@
 
 **Status.** Written and tested against a throwaway project (`tests/pf.sh`): the `pf` command,
 discovery, the manifest and opting out, `capacity`, `run` and the JSON shapes of contract 1,
-install and uninstall. `discover` and `capacity` were also run from a real project's directory.
-**Not yet built**: the consumer kit, and any change in a real project. Decided: a project opts
+install and uninstall. `discover`, `capacity` and `run` were also run from a real project's directory: a passing stage,
+a failing stage (the stage's own exit code) and a cluster failure (exit 90, verdict
+`infrastructure`) all came back as designed.
+The consumer kit (`consumer/`) is written and tested against a stub facilitator
+(`tests/consumer.sh`). **Not yet done**: any change in a real project. Decided: a project opts
 in by carrying a manifest (`enabled = 0` opts out again); `pf` is Python, standard library only,
 over the existing shell scripts. Build order: `docs/implementation-plan.md` → "Integration track".
 
@@ -89,8 +92,9 @@ Rules of the interface:
   `FACILITATOR_MEMORY_MB`) — today.
 - **Nothing in the interface takes a secret.** Secrets are local to the facilitator and reach a
   job as mounted files; a consumer never passes one.
-- **Idempotent preparation is hidden behind `run`.** Namespace, source service, runner image:
-  ensured on first use and whenever the manifest's hash changes. `discover` says what is missing
+- **Idempotent preparation is hidden behind `run`.** Before every run the runner image is
+  checked (a no-op when nothing changed, and what notices a change in the runner itself);
+  the namespace and the source service are applied again when the profile or the image changed. `discover` says what is missing
   when the operator must act (a secret file the manifest names, a decision not yet taken).
 
 ## The manifest (in the project)
@@ -124,7 +128,7 @@ what makes a project runnable; this is the wiring.
 | Capacity awareness | The workflow that fans agents out | Ask `pf capacity` how many verifications can run now instead of using a fixed number; the local test lock stops being the limit |
 | A graph node | The project's own knowledge graph | One node for "verification executor", with an edge to this repository's graph (`okf/`), so both graphs merge |
 
-A **consumer kit** in this repository (`consumer/`, planned) holds each of these as a
+A **consumer kit** in this repository (`consumer/`) holds each of these as a
 copyable template — a shell helper that does discover-or-fall-back, a make fragment, a
 health-check row, an agent instruction file, a graph-node snippet — so a project integrates by
 copying text it can read in one sitting, and can delete it just as easily.
@@ -159,7 +163,6 @@ and the cluster is where its commands happen to execute.
 
 1. **A run's JSON is one final object today**, with the log on standard error; an event per
    line while it runs is still to do.
-2. **`capacity` gives numbers, not yet the one line of advice** ("start N runs now").
 3. **Credentials for stages that need them**: per project, the operator's decision, recorded
    locally; `discover` reports "not ready: secret X not provided" until then.
 5. **Several facilitators** (two labs) or a remote primary: out of scope for contract 1.

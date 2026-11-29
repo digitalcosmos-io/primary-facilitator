@@ -77,8 +77,8 @@
    "@id": "pf:ConsumerInterface",
    "@type": "okf:Subsystem",
    "label": "The interface a project's workflow uses",
-   "status": "written",
-   "description": "Discovery (the pf command on PATH, pf discover, a well-known file), a versioned machine-readable interface, the manifest in the project. Written and tested against a throwaway project; the consumer kit and a first real consumer are planned.",
+   "status": "done",
+   "description": "Discovery (the pf command on PATH, pf discover, a well-known file), a versioned machine-readable interface, the manifest in the project. Run from a real project's directory for discovery, capacity and runs; the manifest and the consumer kit are tested against throwaway projects. A first project carrying a manifest is planned.",
    "source": "docs/integration.md"
   },
   {

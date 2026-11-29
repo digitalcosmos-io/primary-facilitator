@@ -69,7 +69,7 @@ one machine instead of all.
 | `make primary-check` | Read-only table: is this machine fit to be the primary. |
 | `make node-add NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent` | Append the machine to `cluster.conf` (created from the template if absent), regenerate `ssh/config`. Local only. `ROLE=ssh-only` for a machine that must not join; `RESERVE_CPU=`, `RESERVE_MEM=` to change its reserve. |
 | `make node-list` | The recorded machines. |
-| `make node-enroll` | Create the fleet key if missing. Ask for the password once (no echo). For each node not yet enrolled: record its host key, `ssh-copy-id`, prove key login works with passwords disabled for that connection. Install the sudo rule (below) unless `SUDO_RULE=0`. |
+| `make node-enroll` | Create the fleet key if missing. Ask for the password once (no echo). For each node not yet enrolled: record its host key, `ssh-copy-id`, prove key login works with passwords disabled for that connection. Install the sudo rule (below) only with `SUDO_RULE=1`. |
 | `make node-check` | Read-only table per node: key login, sudo without password, OS and architecture, CPUs, memory, free disk, cgroup v2, clock offset, ports 6443/8472/10250 free, Docker present, a k3s this tool did not install, address-range clashes. Non-zero exit if a node is not ready. |
 | `make cluster-init` | Install the k3s server on the primary, pinned version; write `kubeconfig`. |
 | `make cluster-join` | Install the k3s agent on each checked node and join it; label it. |
@@ -101,11 +101,12 @@ same machine, so separate keys add files, not protection. Removal is per node (`
 **Host keys** are accepted on first contact at enrolment (the operator vouches for the address
 on their own LAN) into the local `known_hosts`, and checked strictly from then on.
 
-**Root on the node.** Installing k3s needs root, and later commands must not prompt. Enrolment
-installs one file, `/etc/sudoers.d/primary-facilitator`, granting that user
-passwordless sudo, validated with `visudo -c` before it is moved into place; the password is
-fed to `sudo -S` on stdin once. With `SUDO_RULE=0` nothing is installed and `cluster-join` refuses
-the node until sudo works without a password some other way.
+**Root on the node.** Installing k3s needs root, and later commands must not prompt. With
+`SUDO_RULE=1`, enrolment installs one file, `/etc/sudoers.d/primary-facilitator`, granting that
+user **full passwordless sudo**, validated with `visudo -c` before it is moved into place; the
+password is fed to `sudo -S` on stdin once. It is off unless asked for: without it nothing is
+installed, enrolment says so, and `cluster-join` refuses the node until sudo works without a
+password some other way. `node-forget` removes the file.
 
 **k3s install.** Follows what the k3s documentation and the common SSH bootstrappers do, with
 the choices that matter here:
@@ -117,7 +118,11 @@ the choices that matter here:
   installer itself verifies the checksum of the binary it downloads; nodes need internet access
   for that).
 - **Agents are pinned to the server's exact version**, recorded at `cluster-init`. The server
-  takes `K3S_VERSION=` or, by default, the stable channel.
+  takes `K3S_VERSION=` or, the first time, the stable channel; a repeated `cluster-init` reuses
+  the recorded version, so it never moves a working cluster to a newer release by accident.
+- **A repeated `cluster-init` or `cluster-join` restarts k3s there.** On a machine that already
+  runs the version, the installer changes nothing and does not restart the service, so a new
+  setting in the configuration file would sit unused. Seen for real with the disk floor below.
 - **The join token is a root-only file on the node**, sent over stdin: never an argument, an
   environment variable or `DRY_RUN` output.
 - **The kubeconfig is copied to `config/local/`** with the server address rewritten from
@@ -134,6 +139,10 @@ Settings chosen so hard rule 5 holds:
   did not start are invisible to it. Each node line therefore carries an optional reserve (CPU, memory)
   that is subtracted from what the scheduler may hand out. Default: 1 CPU, 2Gi — a placeholder
   until measured.
+- **A disk floor on the primary** (`primary_min_free_disk`, default 5Gi). k3s's own rule is to
+  evict pods below 5% free disk and to keep them out until 15% is free; on a large workstation
+  disk that is over a hundred GB, and it took the registry down on the first lab. The floor
+  replaces both numbers with absolute ones.
 - Pod and service address ranges are configurable (`CLUSTER_CIDR=`, `SERVICE_CIDR=`) and
   `node-check` fails a node that already has an address inside them.
 - Nodes are labelled `primary-facilitator/role=primary|test`; uninstall uses k3s's own scripts and
@@ -142,27 +151,27 @@ Settings chosen so hard rule 5 holds:
 **Not on Linux?** A macOS machine can be enrolled and checked (`role: ssh-only`) but cannot join
 the cluster; it stays reachable over SSH as today.
 
-## Build order
+## State
 
-1. Done: `node-add`, `node-enroll`, `node-check`, `node-forget`.
-2. Done: `cluster-init`, `cluster-join`, `cluster-status`. Still to record
-   in `docs/findings/` what k3s does next to an existing Docker daemon (firewall rules,
-   forwarding, memory at idle) before joining the rest.
-3. Written, not yet run for real: `cluster-leave`, `cluster-destroy`. Prove a node is left as
-   it was found.
-4. A first test job by hand (one pod, the project's gate command, a resource request) to measure
-   the memory of a full run — the number the rest of the design depends on.
+| Part | State |
+|---|---|
+| `primary-init`, `primary-check`, `primary-install-cli` | run for real |
+| `node-add`, `node-enroll`, `node-check`, `node-list`, `node-forget` | run for real (`node-forget` against disposable hosts) |
+| `cluster-init`, `cluster-join`, `cluster-services`, `cluster-registry`, `cluster-status` | run for real on a primary and four machines |
+| A repeated `cluster-init` / `cluster-join` restarting k3s | written after the fact; the restart was done by hand the one time it was needed |
+| `cluster-leave`, `cluster-destroy`, `node-poweroff`, `node-reboot`, `node-resume` | written; exercised with `DRY_RUN=1` and against disposable hosts only |
+
+What real runs showed: `docs/findings/k3s-beside-docker.md`.
 
 ## Open decisions
 
-1. **Passwordless sudo rule** for the enrolment user: installed by default today. A narrower
-   rule (only the k3s installer and uninstaller) is possible once the command set is stable.
-2. **Is the primary always the k3s server?** A workstation that sleeps takes the control plane
-   with it; running jobs continue, new ones cannot be scheduled. Alternative: a lab machine is
-   the server and the primary only holds the kubeconfig.
-3. **Test pods on the primary**: never (leaning), or allowed up to a cap.
-4. **Default reserve** for hosts that also run unrelated services.
-5. **`cluster.conf` vs. the YAML inventory.** The line-based file keeps the shell commands free
-   of a YAML parser; the inventory keeps capabilities and lanes. Leaning: both, joined by node
-   name, until the Python CLI exists and one file can hold everything.
-6. **Does this replace "an agent session on every node"** (roadmap phase 1), or run beside it?
+1. **A narrower sudo rule** than full passwordless sudo: only the k3s installer and
+   uninstaller, once the command set is stable. Today the rule is all-or-nothing and opt-in.
+2. **Is the primary always the k3s server?** A workstation that sleeps or fills its disk takes
+   the control plane or the registry with it; running jobs continue, new ones cannot start.
+   Alternative: a lab machine is the server and the primary only holds the kubeconfig.
+3. **Test pods on the primary**: never by default (`PRIMARY_SCHEDULABLE=1` allows them). k3s
+   applies a node's labels and taints only when it first registers, so changing this on an
+   existing cluster also needs the taint removed with `kubectl`; the command does not do that yet.
+4. **Default reserve** for hosts that also run unrelated services: 1 CPU / 2Gi is a guess.
+5. **A password on the registry**, or binding it to the primary only.

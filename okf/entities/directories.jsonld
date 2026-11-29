@@ -84,6 +84,16 @@
    "source": "okf"
   },
   {
+   "@id": "pf:DirConsumer",
+   "@type": "okf:Entity",
+   "label": "consumer/",
+   "kind": "directory",
+   "path": "consumer",
+   "description": "The consumer kit: what a project copies to use a facilitator when one is installed and keep working when none is.",
+   "subsystem": "pf:ConsumerInterface",
+   "source": "consumer"
+  },
+  {
    "@id": "pf:DirBin",
    "@type": "okf:Entity",
    "label": "bin/",

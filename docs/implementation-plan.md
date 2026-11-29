@@ -5,7 +5,8 @@ is done. Stages are small enough to run, test on one machine and commit separate
 Shape and reasons: `docs/cluster-bootstrap.md`, `docs/findings/pipeline-runner-models.md`,
 `docs/earlier-design/dispatch-model.md`.
 
-State: **done** = run for real · **written** = code exists, dry-run only · **planned** = no code.
+State: **done** = run for real · **written** = code exists and is tested, not yet run for real
+· **planned** = no code.
 
 | # | Stage | Make group | State |
 |---|---|---|---|
@@ -19,7 +20,8 @@ State: **done** = run for real · **written** = code exists, dry-run only · **p
 | 7 | Tests as jobs | `test-*` | core done |
 | 8 | Supervisor (optional, see the integration track) | `supervisor-*` | planned |
 | 9 | Day-two operations | `cluster-*`, `node-*` | partly written |
-| I1–I8 | Integration track: a package projects discover and use | `pf` | planned |
+| I1–I5 | Integration track: `pf`, the manifest, the consumer kit | `pf` | written; `pf run` done from a real project's directory |
+| I6–I8 | A first real consumer, autonomy and safety, release | `pf` | planned |
 
 Rules for every stage: targets are `<group>-<action>`; each supports `DRY_RUN=1` and is safe to
 repeat; everything real stays under `config/local/`; on a node, only things this tool created are
@@ -59,7 +61,7 @@ given host, `node-check` says so and the operator decides.
 Done when: a node that failed `node-check` passes after `node-prepare`, and `node-forget` on a
 prepared node leaves no file or firewall rule behind.
 
-## 3. Form the cluster — done; removal not yet run for real
+## 3. Form the cluster — done; removal written, not yet run for real
 
 `cluster-init`, `cluster-join`, `cluster-status`, `cluster-leave`, `cluster-destroy`.
 
@@ -194,9 +196,24 @@ How a job is built:
 
 First real runs: `docs/findings/first-test-jobs.md`.
 
-Still to build: (a) fetch depth as a profile setting; (b) independent stages side by side, and
-`exclusive`; (c) retry of a run lost with its node; (d) a pull-through image cache;
-(e) one job per changed segment, from the project's own listing of what a commit touches.
+Added since the first runs, each from something that went wrong for real:
+
+- **Fetch depth is a profile setting** (`fetch_depth`: 1 the commit alone, N commits back, 0
+  everything). A project's gates that read history or other refs failed on a single commit.
+- **The fetch is retried for a quarter of a minute.** A network policy admits a new pod a couple
+  of seconds after it starts, and a job fetches at once.
+- **A run that cannot pull its image is cancelled after two minutes**; **out of memory and the
+  time limit are reported as infrastructure** (exit 93, with a hint to use a larger size), not
+  as a failing test.
+- **A run's log is kept on the primary** (`config/local/state/runs/`), so `test-logs` answers
+  after the pod is gone.
+- **The source service mounts only the repository's `.git` directory**, and a network policy
+  admits only its own namespace. Both verified on the cluster.
+
+Still to build: (a) independent stages side by side, and `exclusive`; (b) retry of a run lost
+with its node, and at the next size after running out of memory; (c) a pull-through image
+cache; (d) storage limits on a job's inner Docker data; (e) one job per changed segment, from
+the project's own listing of what a commit touches.
 
 Done when: an agent session on the primary runs its full gate through `test-run`, the primary's
 load stays flat, and two runs execute at once on different nodes. The second half is met; the
@@ -283,11 +300,11 @@ project still works without. **The facilitator provides resources; the project o
 
 | # | Stage | Delivers | State |
 |---|---|---|---|
-| I1 | Package and entry point | `bin/pf` runnable from any directory; `VERSION`; `make primary-install-cli` links it onto `PATH` and writes the well-known endpoint file; `pf version`, `pf doctor` | written, tested |
-| I2 | Machine-readable interface (contract 1) | `--json` for `discover`, `capacity`, `run`, `status`; the exit codes; the JSON shapes written down and held by a test; contract number in every answer | written, tested (`run` gives one final object, not yet an event stream) |
-| I3 | The manifest moves into the project | `.facilitator/project.conf` in the project, found from the current directory (worktrees included); local overlay for secrets, quota and decisions; `pf project init` writes the template there; first use ensures namespace, source service and image | written, tested against a throwaway project; no real project carries a manifest yet |
-| I4 | Resource overview for workflows | `pf capacity`: nodes, per-stage sizes and fit, runs that fit now, the primary's own free CPU and memory, one line of advice a workflow can act on | written, tested (the advice line is not yet there) |
-| I5 | Consumer kit | `consumer/`: a discover-or-fall-back shell helper, a make fragment for the executor switch, a health-check row, an agent instruction file, a graph-node snippet — each copyable on its own and tested against a throwaway project | planned |
+| I1 | Package and entry point | `bin/pf` runnable from any directory; `VERSION`; `make primary-install-cli` links it onto `PATH` and writes the well-known endpoint file; `pf version`, `pf doctor` | done |
+| I2 | Machine-readable interface (contract 1) | `--json` for `discover`, `capacity`, `run`, `status`; the exit codes; the JSON shapes written down and held by a test; contract number in every answer | done for `discover`, `capacity` and `run` from a real project's directory (`run` gives one final object, not yet an event stream) |
+| I3 | The manifest moves into the project | `.facilitator/project.conf` in the project, found from the current directory (worktrees included); local overlay for secrets, quota and decisions; `pf project init` writes the template there; before every run the image is checked, and the namespace and source service are re-applied when the profile or the image changed | written, tested against a throwaway project; the preparation step is done for real. No real project carries a manifest yet: the one used so far is found through its local profile |
+| I4 | Resource overview for workflows | `pf capacity`: nodes, per-stage sizes and fit, runs that fit now, the primary's own free CPU and memory, one line of advice a workflow can act on | written, tested (`runs_now` per stage) |
+| I5 | Consumer kit | `consumer/`: a discover-or-fall-back shell helper, a make fragment for the executor switch, a health-check row, an agent instruction file, a graph-node snippet — each copyable on its own and tested against a throwaway project | written, tested against a stub facilitator |
 | I6 | First consumer | In a real project, through that project's own change process: the manifest, the presence row, the executor switch on its verify entry point, size awareness, capacity-aware fan-out. Measured before and after | planned |
 | I7 | Autonomy and safety | Fair shares between projects; retry of a run lost with its node; cleanup; `discover` answers "not usable" when nodes are off, and optionally wakes them; nothing a consumer can ask for touches another project | planned |
 | I8 | Release | Versioning and a changelog, compatibility rule for the contract number, install and uninstall, the repository made public | planned |
@@ -318,11 +335,26 @@ What this changes in the stages above:
 - **The knowledge graph** (`okf/`) is how a consumer's graph refers to this package; the gate
   `make dev-okf` keeps it in step with the tree.
 
-## Decisions needed before the stage that depends on them
+## Decisions
 
-| Before | Decision | Leaning |
-|---|---|---|
-| 3 | Is the primary the k3s server, given it may sleep or reboot? | Yes for now; `primary-check` warns when sleep is enabled |
-| I1 | Is the facilitator a provider that projects call, or an orchestrator that drives them? | Provider (`docs/integration.md`); an orchestrator stays possible as an optional layer |
-| 8 | Does "all agent sessions on the primary" replace roadmap phase 1 (a session on every node)? | Yes; phase 1's inventory, lanes and roles carry over, its tmux-on-node transport does not |
-| 8 | Supervisor language | Python, standard library only, as already decided for `control/`; shell stays for bootstrap |
+Taken:
+
+| Decision | Outcome |
+|---|---|
+| Is the facilitator a provider that projects call, or an orchestrator that drives them? | Provider (`docs/integration.md`); an orchestrator stays possible as an optional layer (stage 8) |
+| Does a project use an installed facilitator automatically? | It opts in by carrying a manifest (`enabled = 0` opts out); after that every session uses it without being told |
+| Language of `pf` | Python, standard library only, over the existing shell scripts, which stay for bootstrap |
+| How images reach nodes | A plain registry on the primary, not k3s's embedded mirror |
+| How an unpushed commit reaches a job | A read-only git service in the project's namespace over the primary's `.git` directory |
+| A private Docker daemon in a job | A privileged sidecar, reached over a socket in a shared volume |
+| Is the sudo rule installed at enrolment? | Only when asked for (`SUDO_RULE=1`) |
+| The earlier design (an agent session on every node) | Set aside: `docs/earlier-design/` |
+
+Open:
+
+| Before | Decision |
+|---|---|
+| I6 | Which credential inputs of a real project may be loaded into the cluster. The operator's, per file |
+| I7 | How shares between several projects are set: a quota per project exists, a fair-share rule does not |
+| I8 | The commit history that is published, and the exact legal name in `NOTICE` |
+| 9 | Whether the primary stays the k3s server, given that its disk and its sleep state can take the registry down |

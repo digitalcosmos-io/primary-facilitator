@@ -212,6 +212,16 @@
    "source": ".github/workflows/ci.yml"
   },
   {
+   "@id": "pf:DocChangelog",
+   "@type": "okf:Entity",
+   "label": "CHANGELOG.md",
+   "kind": "document",
+   "path": "CHANGELOG.md",
+   "description": "What changed, per version.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "CHANGELOG.md"
+  },
+  {
    "@id": "pf:FileVersion",
    "@type": "okf:Entity",
    "label": "VERSION",

@@ -221,6 +221,9 @@ def cmd_capacity(project, flags):
                                    "fits_ever": int(f[6]), "runs_at_once": int(f[7])})
             if f[8] == "1":
                 stage["chosen"], stage["queued"] = f[2], int(f[5]) == 0
+    for stage in stages.values():  # how many runs of the size it would get can start right now
+        chosen = next(x for x in stage["sizes"] if x["label"] == stage["chosen"])
+        stage["runs_now"] = 0 if stage["queued"] else chosen["runs_at_once"]
     answer = {"contract": CONTRACT, "project": project.name, "nodes": nodes, "primary": primary_resources(), "stages": list(stages.values())}
     if "--json" in flags:
         print(json.dumps(answer, indent=1))
@@ -239,22 +242,36 @@ def cmd_capacity(project, flags):
 
 
 def ensure(project, quiet):
-    """Namespace, source service and runner image, prepared on first use and when the profile changes."""
-    marker = os.path.join(STATE, "ensured", project.name)
-    digest = project.digest()
-    try:
-        if open(marker).read().strip() == digest:
-            return
-    except OSError:
-        pass
+    """Runner image, namespace and source service, prepared before a run.
+
+    The image step runs every time: it is a no-op when nothing changed, and it is what notices
+    a change in the runner itself, not only in the profile. The namespace and source service are
+    applied again only when the profile or the image changed."""
     out = subprocess.DEVNULL if quiet else sys.stderr
-    for name, args in (("image.sh", ["build"]), ("image.sh", ["push"]), ("project.sh", ["sync"])):
+
+    def step(name, *args):
         done = subprocess.run([os.path.join(ROOT, "scripts", name), *args], env=project.env(), stdout=out, stderr=sys.stderr)
         if done.returncode != 0:
             sys.exit(f"pf: could not prepare the project on the cluster ({name} {' '.join(args)})")
+
+    step("image.sh", "build")
+    step("image.sh", "push")
+    try:
+        with open(os.path.join(STATE, "images", project.name)) as handle:
+            image = handle.read().strip()
+    except OSError:
+        image = ""
+    marker = os.path.join(STATE, "ensured", project.name)
+    wanted = f"{project.digest()} {image}"
+    try:
+        if open(marker).read().strip() == wanted:
+            return
+    except OSError:
+        pass
+    step("project.sh", "sync")
     os.makedirs(os.path.dirname(marker), exist_ok=True)
     with open(marker, "w") as handle:
-        handle.write(digest + "\n")
+        handle.write(wanted + "\n")
 
 
 def option(flags, name, default=None):
