@@ -35,6 +35,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 
 | Path | What |
 |---|---|
+| `docs/runbooks/` | step-by-step procedures for an operator: set up, machines, integrate a project, run, power, troubleshooting |
 | `docs/integration.md` | provider and consumer: discovery, the interface, the manifest in the project |
 | `okf/`, `runners/okf/`, `config/okf/` | the repository as a knowledge graph (JSON-LD); `okf/README.md` is the map |
 | `docs/earlier-design/architecture.md` | vocabulary, and the earlier shape (a session on every node) |
@@ -79,6 +80,8 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 - Run `make dev-verify` before committing: lint, the knowledge graph and every test, locally.
   **No pipeline runs on the code host**, by the operator's decision: never add a workflow under
   `.github/workflows` (the graph gate fails on one).
+- **A new command, a changed default or a new failure met for real updates the runbook** that
+  covers it (`docs/runbooks/`), in the same change.
 - **Add the graph node in the change that adds the thing**: a make target, a script, a test, a
   top-level directory, a document, a rule. `make dev-okf` names what is missing. A directory
   gets its own `okf/` only when someone can work inside it without the rest.

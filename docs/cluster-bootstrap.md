@@ -162,7 +162,8 @@ the cluster; it stays reachable over SSH as today.
 | A repeated `cluster-init` / `cluster-join` restarting k3s | written after the fact; the restart was done by hand the one time it was needed |
 | `cluster-leave`, `cluster-destroy`, `node-poweroff`, `node-reboot`, `node-resume` | written; exercised with `DRY_RUN=1` and against disposable hosts only |
 
-What real runs showed: `docs/findings/k3s-beside-docker.md`.
+What real runs showed: `docs/findings/k3s-beside-docker.md`. The procedures, step by step:
+`docs/runbooks/`.
 
 ## Open decisions
 

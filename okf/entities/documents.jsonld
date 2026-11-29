@@ -62,6 +62,76 @@
    "source": "docs/project-contract.md"
   },
   {
+   "@id": "pf:RunbookIndex",
+   "@type": "okf:Entity",
+   "label": "README.md",
+   "kind": "document",
+   "path": "docs/runbooks/README.md",
+   "description": "Index of the operator's step-by-step procedures and the conventions they share.",
+   "subsystem": "pf:KnowledgeGraph",
+   "source": "docs/runbooks/README.md"
+  },
+  {
+   "@id": "pf:RunbookSetUp",
+   "@type": "okf:Entity",
+   "label": "01-set-up-a-cluster.md",
+   "kind": "document",
+   "path": "docs/runbooks/01-set-up-a-cluster.md",
+   "description": "From nothing to a cluster that can run jobs: twelve steps, what each should print, what to do when it does not.",
+   "subsystem": "pf:ClusterBootstrap",
+   "source": "docs/runbooks/01-set-up-a-cluster.md"
+  },
+  {
+   "@id": "pf:RunbookMachines",
+   "@type": "okf:Entity",
+   "label": "02-machines.md",
+   "kind": "document",
+   "path": "docs/runbooks/02-machines.md",
+   "description": "Adding, removing and replacing a lab machine; changing its reserve; a machine that is dead.",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "docs/runbooks/02-machines.md"
+  },
+  {
+   "@id": "pf:RunbookIntegrate",
+   "@type": "okf:Entity",
+   "label": "03-integrate-a-project.md",
+   "kind": "document",
+   "path": "docs/runbooks/03-integrate-a-project.md",
+   "description": "What changes in a project's own repository, in the order that gives a result soonest: stages without a stack, sizes, suites with the project's stack, per-part runs.",
+   "subsystem": "pf:ConsumerInterface",
+   "source": "docs/runbooks/03-integrate-a-project.md"
+  },
+  {
+   "@id": "pf:RunbookRun",
+   "@type": "okf:Entity",
+   "label": "04-run-a-verification.md",
+   "kind": "document",
+   "path": "docs/runbooks/04-run-a-verification.md",
+   "description": "Starting a run, the exit codes and verdicts, finding a run and its log again.",
+   "subsystem": "pf:TestJobs",
+   "source": "docs/runbooks/04-run-a-verification.md"
+  },
+  {
+   "@id": "pf:RunbookPower",
+   "@type": "okf:Entity",
+   "label": "05-power-and-maintenance.md",
+   "kind": "document",
+   "path": "docs/runbooks/05-power-and-maintenance.md",
+   "description": "Switching the lab off and on, restarting machines, applying a changed setting, disk on the primary, keeping the local configuration.",
+   "subsystem": "pf:NodeLifecycle",
+   "source": "docs/runbooks/05-power-and-maintenance.md"
+  },
+  {
+   "@id": "pf:RunbookTroubleshooting",
+   "@type": "okf:Entity",
+   "label": "06-troubleshooting.md",
+   "kind": "document",
+   "path": "docs/runbooks/06-troubleshooting.md",
+   "description": "By symptom: not usable, the registry down, a run that waits, exits 90 and 93, a run that never ends, a check that fails only in a job.",
+   "subsystem": "pf:TestJobs",
+   "source": "docs/runbooks/06-troubleshooting.md"
+  },
+  {
    "@id": "pf:DocIntegration",
    "@type": "okf:Entity",
    "label": "integration.md",

@@ -1,0 +1,84 @@
+# Runbook 6 — When something is wrong
+
+By symptom. Each entry was met for real unless marked otherwise; the story behind it is in
+`../findings/`.
+
+## `pf discover` says "not usable"
+
+| Reason given | Do |
+|---|---|
+| `no cluster has been set up on this machine` | Runbook 1 |
+| `the cluster does not answer` | `systemctl status k3s` on the primary; `sudo systemctl restart k3s` |
+| `no test node is ready` | `make cluster-status`. Machines off: power them on, then `make node-resume`. `SchedulingDisabled`: `make node-resume` |
+| `the image registry on this machine is not answering` | Next section |
+| `this project has no .facilitator/project.conf and no local profile` | Runbook 3, stage A |
+| `the project's manifest turns the facilitator off` | `enabled = 0` in the manifest: intended |
+
+## The registry does not answer
+
+`make cluster-status` ends with `registry: deployed but not answering`, usually with
+`warning: <primary> reports DiskPressure`.
+
+1. `make primary-check` — the `disk` and `disk-floor` rows say which case this is.
+2. **Disk nearly full**: free space (runbook 5, "Disk on the primary").
+3. **Space was freed and it still does not come back**: k3s's own rule keeps pods out until 15%
+   of the disk is free. Apply the absolute floor: `make cluster-init` **(sudo)**.
+4. **`disk-floor`: "in the k3s configuration but k3s has not been restarted"**:
+   `sudo systemctl restart k3s`.
+5. Wait a few minutes; `make cluster-status` should end with `registry: up`.
+
+Nothing has to be rebuilt: the stored images are still on disk.
+
+## A run stays "waiting" or "pending"
+
+- `make test-queue` prints why. `Insufficient cpu` / `memory`: nothing is free at that size;
+  it starts when something finishes, or run it with `--size` smaller.
+- `node(s) had untolerated taint`: the machines are out of scheduling — `make node-resume`.
+- `ErrImagePull` / `ImagePullBackOff`: the run is cancelled by itself after two minutes
+  (exit 93). The registry is down, or the machine has no mapping to it: `make cluster-registry`.
+
+## Exit 90 — the commit could not be fetched
+
+- The commit exists only in a checkout the primary does not have: a job fetches from the
+  primary's repository (or from the code host, with `pipeline_source = pushed-ref`).
+- `Connection refused` on every run: the source service is not running —
+  `kubectl --kubeconfig config/local/state/kubeconfig -n pf-<project> get pods`, then
+  `make project-sync PROJECT=<project>`.
+- A single refusal in the first seconds is normal and retried: the log says
+  `fetched on attempt 2`.
+
+## Exit 93 — no verdict
+
+The line before it says which:
+
+- `ran out of memory at this size` — run with `--size` larger, or raise the stage's memory.
+- `exceeded the stage's time limit` — `timeout_minutes` in the profile.
+- `the job's image cannot be pulled` — see "A run stays waiting".
+- `the run no longer exists` — it was cancelled, or its machine went away.
+
+## A run is alive, uses no CPU, and never ends
+
+A test suite waiting for a helper process it tried to stop. Inside a job, a process must be
+able to signal its own children; the stage container is configured for that. If you see it
+again (a `timeout` process older than its own limit), check that the job's runner container
+carries `appArmorProfile: Unconfined` (`pf run <stage> --dry-run` prints the job).
+
+## A check passes locally and fails in a job
+
+Almost always something a fresh clone does not have: history (`fetch_depth = 0`), other
+branches, a git identity, a signed-in code-host command, a gitignored input. Runbook 3,
+stage A, "Expect some checks to fail".
+
+## A new image does not reach the jobs
+
+`pf run` checks the image before every run. With `make test-run`, build and push yourself:
+`make image-build image-push PROJECT=<project>`.
+
+## A machine shows `NotReady`
+
+`make node-check NODE=<name>`. If it answers: on the machine, `sudo systemctl restart k3s-agent`
+and `sudo journalctl -u k3s-agent`. If it does not: runbook 2, "A machine is dead".
+
+## A command printed nothing useful
+
+Run it again with `DRY_RUN=1` to see what it would do, and `make help` for what exists.

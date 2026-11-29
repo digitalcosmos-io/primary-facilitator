@@ -62,7 +62,8 @@ pf capacity                       # what is free, and what each stage would get
 pf run unit                       # run one stage of the current commit on the cluster
 ```
 
-`make help` lists every command by group. To undo: `make cluster-destroy`, then
+`make help` lists every command by group; step-by-step procedures, including what to do when
+something is wrong, are in [docs/runbooks/](docs/runbooks/README.md). To undo: `make cluster-destroy`, then
 `make node-forget NODE=…` per machine.
 
 ## Safety

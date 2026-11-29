@@ -210,7 +210,9 @@ Added since the first runs, each from something that went wrong for real:
 - **The source service mounts only the repository's `.git` directory**, and a network policy
   admits only its own namespace. Both verified on the cluster.
 
-Still to build: (a) independent stages side by side, and `exclusive`; (b) retry of a run lost
+Still to build: (0) other refs in a job (the trunk, not only the commit and its history), and
+the project's stack images in the cluster registry so a job pulls instead of building;
+(a) independent stages side by side, and `exclusive`; (b) retry of a run lost
 with its node, and at the next size after running out of memory; (c) a pull-through image
 cache; (d) storage limits on a job's inner Docker data; (e) one job per changed segment, from
 the project's own listing of what a commit touches.

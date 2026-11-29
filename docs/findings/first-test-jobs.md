@@ -82,6 +82,15 @@ The same stages, started with `pf run` from the project's own directory instead 
   the profile alone. The fix above therefore did not reach the jobs at first. The image is now
   checked before every run.
 
+## The gate set with full history
+
+The project's whole gate set again, with `fetch_depth = 0`: 11 minutes on one machine at the
+large size, 112 of 122 checks passing. Full history fixed one of the eleven that had failed on
+a single commit. Eight of the remaining ten need what a job still lacks — other refs (the
+trunk), a git identity, a signed-in code-host command; two are not yet explained. The lesson
+is for the project as much as for the facilitator: a stage meant for the cluster holds the
+checks a fresh clone can judge, and the rest stay in a local stage (`docs/runbooks/03-integrate-a-project.md`).
+
 ## Open
 
 - The stage that matters, the project's "verify what changed" with its local stack inside the

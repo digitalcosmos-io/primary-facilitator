@@ -12,6 +12,8 @@ read them, own them. Design: `../docs/integration.md`.
 | `okf-node.jsonld` | into the project's knowledge graph, if it has one | One node with edges into this repository's graph (`pf:`) |
 | *(generated)* | `.facilitator/project.conf` | The manifest: run `pf project init` in the project, then describe its stages |
 
+The full procedure, with what to expect at each step: `../docs/runbooks/03-integrate-a-project.md`.
+
 ## Integrating a project, in order
 
 1. `pf project init`, then edit `.facilitator/project.conf`: one stage per command that verifies
