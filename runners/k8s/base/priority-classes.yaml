@@ -1,0 +1,29 @@
+# Order in which pending test runs are scheduled when the cluster is full. A higher class jumps
+# the queue; it never evicts a run that is already executing (preemptionPolicy: Never), because
+# a killed test run is wasted work.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: pf-land
+  labels: {primary-facilitator/part: base}
+value: 3000
+preemptionPolicy: Never
+description: "Runs that gate a merge: a pull request about to land."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: pf-fix
+  labels: {primary-facilitator/part: base}
+value: 2000
+preemptionPolicy: Never
+description: "Runs for an open pull request being fixed."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: pf-new
+  labels: {primary-facilitator/part: base}
+value: 1000
+preemptionPolicy: Never
+description: "Runs for new work that has no pull request yet."

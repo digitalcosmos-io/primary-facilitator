@@ -73,13 +73,15 @@ one machine instead of all.
 | `make node-check` | Read-only table per node: key login, sudo without password, OS and architecture, CPUs, memory, free disk, cgroup v2, clock offset, ports 6443/8472/10250 free, Docker present, a k3s this tool did not install, address-range clashes. Non-zero exit if a node is not ready. |
 | `make cluster-init` | Install the k3s server on the primary, pinned version; write `kubeconfig`. |
 | `make cluster-join` | Install the k3s agent on each checked node and join it; label it. |
-| `make cluster-status` | Nodes, readiness, allocatable vs. requested CPU and memory. |
+| `make cluster-services` | Apply the namespace and the priority classes for test runs. |
+| `make cluster-registry` | Run the image registry on the primary and point every node at it. |
+| `make cluster-status` | Nodes, readiness, allocatable vs. requested CPU and memory, registry. |
 | `make cluster-leave NODE=…` | Drain, delete the node, run k3s's own agent uninstaller there. |
 | `make cluster-destroy` | `cluster-leave` for all, then uninstall the server. Asks to confirm. |
 | `make node-forget NODE=…` | Remove the fleet key from the node's `authorized_keys`, the sudo rule, and the local entry. |
 
 Runbook order: `primary-init` → `primary-check` → `node-add` (× N) → `node-enroll` → `node-check` → `cluster-init` →
-`cluster-join` → `cluster-status`. Each step is safe to repeat.
+`cluster-join` → `cluster-registry` → `cluster-status`. Each step is safe to repeat.
 
 ## How the automated parts work
 

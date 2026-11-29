@@ -7,4 +7,5 @@ dev-lint: ## Run shellcheck over scripts/ and tests/ (uses a container if shellc
 
 dev-test: ## Run the tests: primary-* in a temporary directory, node-* against disposable SSH hosts (needs Docker)
 	@tests/primary-init.sh
+	@tests/project.sh
 	@tests/node-enrolment.sh

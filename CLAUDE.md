@@ -18,7 +18,7 @@ Read `README.md` first, then `docs/architecture.md`.
    secrets; credentials arrive at start as mounts or injected environment.
 3. **Project behaviour comes from the profile, never from code here.** If a runner needs to know
    how to claim a ticket or run tests, that is a field in the project profile
-   (`config/project.example.yaml`) or a hook the project ships — see `docs/project-contract.md`.
+   (`config/project.example.conf`) or a hook the project ships — see `docs/project-contract.md`.
    Do not hard-code a workflow.
 4. **Never write to a project's backlog directly.** Direction reaches the backlog only through
    an agent session on a node using the project's own commands.
@@ -40,9 +40,10 @@ Read `README.md` first, then `docs/architecture.md`.
 | `config/inventory.example.yaml` | the fleet inventory schema, by example |
 | `control/` | control-node CLI and dispatcher (phase 1) |
 | `docs/roadmap.md` | phases and open decisions |
-| `config/project.example.yaml` | the project profile schema, by example |
-| `runners/docker/`, `runners/k8s/` | runner implementations |
+| `runners/k8s/` | cluster manifests: `base/` (namespace, priority classes), `registry/` |
+| `runners/docker/` | Docker runner (planned) |
 | `Makefile`, `make/<group>.mk` | operator commands, one file per group; `make help` lists them |
+| `config/project.example.conf` | template of a project profile (`config/local/projects/<name>.conf`) |
 | `scripts/<group>.sh`, `scripts/lib/` | what the targets run; shared code in `lib/common.sh` |
 | `config/cluster.example.conf` | template of the one local file the operator edits (`config/local/cluster.conf`) |
 | `tests/` | end-to-end tests against disposable SSH hosts; `make dev-test` |

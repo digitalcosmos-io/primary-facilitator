@@ -61,9 +61,12 @@ Step 1 — enrol machines
 Step 2 — form the cluster
 - [x] `make cluster-init | cluster-join | cluster-status`
 - [ ] `make cluster-leave | cluster-destroy` (written, dry-run only)
+- [x] `make cluster-services | cluster-registry`: priority classes, an image registry every node pulls from
 - [x] Finding: k3s beside an existing Docker daemon on a lab host (`docs/findings/k3s-beside-docker.md`)
 
 Step 3 — run tests as jobs
+- [x] `make project-add | project-check | project-sync`: profile, contract table, namespace and quota
+- [x] Stage sizes and `make project-capacity`: which size a run gets from what is free (`docs/findings/stack-sizing.md`)
 - [ ] Finding: memory and time of one full verification run in a pod
 - [ ] Profile fields: stages, command per stage, resource requests, required node labels
 - [ ] Submit a run for a commit, wait, read verdict and log — one command an agent can call

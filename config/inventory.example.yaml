@@ -1,7 +1,7 @@
 # Example fleet inventory. Copy to config/local/inventory.yaml (gitignored) and edit.
 # Schema is provisional; see docs/architecture.md.
 
-project: example-project          # profile name in config/local/<name>.yaml
+project: example-project          # profile name in config/local/projects/<name>.conf
 
 defaults:
   ssh_user: agent

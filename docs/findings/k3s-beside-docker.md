@@ -28,6 +28,10 @@ user-defined networks. Sections under "Open" were not exercised.
 - **Swap enabled on the nodes did not stop k3s** from starting.
 - **No host firewall was active** on any machine, so no ports had to be opened.
 
+- **An image built on the primary runs on every lab node.** Pushed to the registry on the
+  primary under `localhost`, pulled by all four nodes under the cluster-wide registry name.
+  Writing the registry mapping restarts a node's agent; nodes stayed `Ready` throughout.
+
 ## Consequences
 
 - Stage 3 of `docs/implementation-plan.md` (`cluster-init`, `cluster-join`, `cluster-status`)

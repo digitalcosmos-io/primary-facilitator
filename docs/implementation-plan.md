@@ -13,8 +13,8 @@ State: **done** = run for real · **written** = code exists, dry-run only · **p
 | 1 | Add and enrol machines | `node-*` | done |
 | 2 | Prepare machines | `node-*` | planned |
 | 3 | Form the cluster | `cluster-*` | done (`leave`, `destroy` written) |
-| 4 | Cluster services | `cluster-*` | planned |
-| 5 | Register a project | `project-*` | planned |
+| 4 | Cluster services | `cluster-*` | done (`cluster-cache` planned) |
+| 5 | Register a project | `project-*` | done |
 | 6 | Runner image | `image-*` | planned |
 | 7 | Tests as jobs | `test-*` | planned |
 | 8 | Supervisor | `supervisor-*` | planned |
@@ -71,52 +71,77 @@ Compose part of step 2 are still open. The order that was followed, on the prima
    interfaces, files under `/etc`, `/var/lib/rancher`).
 4. Write `docs/findings/k3s-beside-docker.md`; only then join the rest.
 
-## 4. Cluster services
+## 4. Cluster services — done (cache planned)
 
-What every project's jobs rely on. Installed as manifests under `runners/k8s/base/`, all labelled
-`primary-facilitator/…`, applied by one command.
-
-| Command | Does |
-|---|---|
-| `cluster-services` | Apply: a namespace for the facilitator; priority classes (`land` > `fix` > `new`, so a merge-blocking run is scheduled before a speculative one); a default limit so a job without requests cannot be created; automatic removal of finished jobs after a set time. |
-| `cluster-registry` | Make images built on the primary pullable by every node. First choice: k3s's embedded registry mirror plus importing the image on the primary; fallback: a small registry on the primary bound to the LAN address, with the nodes' mirror setting pointing at it. |
-| `cluster-cache` | Optional, later: a per-node cache directory mounted into jobs for dependency downloads. A job must pass without it. |
-
-Done when: an image built on the primary starts as a pod on a lab node without leaving the LAN.
-
-## 5. Register a project
+What every project's jobs rely on. Manifests under `runners/k8s/`, all labelled
+`primary-facilitator/part=…`.
 
 | Command | Does |
 |---|---|
-| `project-add NAME=…` | Create `config/local/<name>.yaml` from the example. |
-| `project-check PROJECT=…` | Walk `docs/project-contract.md` against the project's checkout on the primary: which required and recommended items it provides, which it lacks. This is the "is it prepared for agentic workflows" answer, per project, as a table. |
-| `project-sync PROJECT=…` | Create the project's namespace and quota on the cluster; load the secret files and tokens the profile names from `config/local/secrets/<name>/` into cluster secrets. Values never pass through arguments or logs. |
+| `cluster-services` | **Done.** Apply `runners/k8s/base/`: the facilitator's namespace and three priority classes (`pf-land` > `pf-fix` > `pf-new`), so a merge-blocking run is scheduled before a speculative one. A higher class jumps the queue but never evicts a run already executing. |
+| `cluster-registry` | **Done.** Run an image registry on the primary (`runners/k8s/registry/`, data under `/var/lib/primary-facilitator`), and write each node's k3s registry mapping so the name `registry.pf.internal` resolves to the primary. Restarts a node's agent only when its mapping changed. Images are pushed from the primary to `localhost:<port>/<name>:<tag>` and used by pods as `registry.pf.internal/<name>:<tag>`. `cluster-join` writes the same mapping, so a node added later needs nothing extra. |
+| `cluster-cache` | Planned, optional: a per-node cache directory mounted into jobs for dependency downloads. A job must pass without it. |
 
-New profile section (provisional), so the pipeline stays the project's (hard rule 3):
+Decided here: a plain registry on the primary rather than k3s's embedded mirror — one well-known
+moving part, no extra port between nodes, and pushing to `localhost` needs no change to the
+primary's Docker settings. **The registry is plain HTTP without authentication**: anyone on the
+LAN can push an image that pods will then run. Acceptable on a trusted lab network only.
 
-```yaml
-pipeline:
-  source: pushed-ref            # or: primary (unpushed commits served from the primary)
-  stages:
-    - name: unit
-      command: "make test-unit"
-      resources: {cpus: 2, memory: 4g}
-    - name: integration
-      command: "make test-integration"
-      needs: [unit]
-      resources: {cpus: 4, memory: 12g}
-      inner_docker: true        # the stage starts containers
-      node_labels: {}           # e.g. a capability only some nodes have
-  exclusive: []                 # stage names that must never run twice at once
-  timeout_minutes: 60
+Moved to later stages, where they belong: refusing a job without resource requests is a quota
+on each project's namespace (stage 5); removing finished jobs is a field of the job (stage 7).
+
+Proven on the first lab: an image built on the primary ran as a pod on every lab node, pulled
+over the LAN (`docs/findings/k3s-beside-docker.md`).
+
+## 5. Register a project — done
+
+| Command | Does |
+|---|---|
+| `project-add NAME=… [CHECKOUT=…]` | **Done.** Create `config/local/projects/<name>.conf` from `config/project.example.conf`, taking the repository and default branch from the checkout. |
+| `project-list` | **Done.** The registered projects. |
+| `project-check [PROJECT=…]` | **Done.** Walk `docs/project-contract.md` against the profile and the project's checkout, one row per item: `ok` (verified here), `decl` (declared, cannot be verified here), `gap` (missing, falls back to typing), `warn`, `MISS` (required; non-zero exit). Verifies that each prompt is a command the checkout really carries, that each command resolves, that each stage's requests fit on the cluster's nodes and on how many, and that each named secret file exists. This is the "is it prepared for agentic workflows" answer. Reads only; `make -n` is the strongest thing it runs. |
+| `project-sync [PROJECT=…]` | **Done.** Create the namespace `pf-<name>` with a quota on requests — which makes a pod without CPU and memory requests impossible to create — and load the secret files the profile names from `config/local/secrets/<name>/` into cluster secrets. Values are read by `kubectl` from the files; they never pass through arguments, output or `DRY_RUN`. |
+
+The profile is the same `key = value` format as `cluster.conf`, so the shell commands need no
+YAML parser. The pipeline is the project's (hard rule 3): the profile names stages, the
+facilitator invents none.
+
 ```
+stage.unit.command = make test-unit
+stage.unit.cpus = 2
+stage.unit.memory = 4Gi
+
+stage.integration.command = make test-integration
+stage.integration.needs = unit
+stage.integration.cpus = 4
+stage.integration.memory = 6Gi
+stage.integration.inner_docker = 1
+```
+
+`project-capacity [PROJECT=…]` — **done**, read-only: free CPU and memory per node, each stage
+size's fit, how many runs the cluster holds at once, and the size a run submitted now would get
+(the largest that fits a node's free capacity, else the smallest, queued). A stage may declare
+several sizes; why, and what the project must provide for a size to mean anything, is
+`docs/findings/stack-sizing.md`.
+
+Learned from the first real project:
+
+- **A project may already split its verification into independent segments** with a map from
+  paths to segments, serialised today only by a host-wide lock. Each segment is a natural
+  stage; one job per changed segment is where the cluster's parallelism will come from. Start
+  with the project's single "verify what changed" command as one stage, then split.
+- **Verification inputs can be production-shaped credentials.** Loading them into the cluster
+  copies them to every node that runs a job. `project-sync` therefore loads only what the profile
+  names, and naming them is the operator's decision, not a default.
+- **A non-interactive setup command is the usual gap** (`warn`): it blocks the runner image
+  (stage 6), not registration.
 
 ## 6. Runner image
 
 | Command | Does |
 |---|---|
 | `image-build PROJECT=…` | Build the job image: a pinned base, `git`, the profile's `toolchain`, optionally a project-provided fragment. No credentials, no source code. Tagged by a hash of its inputs, so an unchanged profile rebuilds nothing. |
-| `image-push PROJECT=…` | Make it available to the nodes (stage 4). |
+| `image-push PROJECT=…` | Push it to the cluster registry (stage 4). |
 | `image-list` | Images built here and which nodes hold them. |
 
 ## 7. Tests as jobs
@@ -130,6 +155,10 @@ the client is `scripts/test.sh` (later the Python CLI in `control/`).
 | `test-status [RUN=…]` | Runs with stage, node, state, duration; for a pending one, the scheduler's reason. |
 | `test-logs RUN=…` · `test-cancel RUN=…` | As named. |
 | `test-queue` | Per node: allocatable, requested, free; what is pending and what it waits for. |
+
+A job's size is chosen at submission (`project-capacity` shows the rule) and handed to the
+command as `FACILITATOR_SIZE`, `FACILITATOR_CPUS`, `FACILITATOR_MEMORY_MB`; requests are the
+size, the CPU limit is the node's, so an idle node finishes the run sooner.
 
 Build order inside the stage: (a) one hand-written job running one stage of a real project, to
 measure memory and time — the finding everything else is sized by; (b) `test-run` for a pushed
@@ -215,7 +244,6 @@ What must hold, and gets tested with disposable hosts before real ones:
 | Before | Decision | Leaning |
 |---|---|---|
 | 3 | Is the primary the k3s server, given it may sleep or reboot? | Yes for now; `primary-check` warns when sleep is enabled |
-| 4 | How images reach nodes | Embedded mirror first, measured; registry on the primary as fallback |
 | 7 | How an unpushed commit reaches a job | Pushed refs first (simplest, already how pull requests work), primary-served later |
 | 7 | Inner Docker in a job pod | Privileged inner daemon on dedicated lab machines |
 | 8 | Does "all agent sessions on the primary" replace roadmap phase 1 (a session on every node)? | Yes; phase 1's inventory, lanes and roles carry over, its tmux-on-node transport does not |

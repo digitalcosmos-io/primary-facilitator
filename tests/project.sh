@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Test of the project-* commands against a throwaway checkout. No cluster is contacted.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=tests/lib.sh
+. tests/lib.sh
+CO=$PF_LOCAL_DIR/checkout
+P=$PF_LOCAL_DIR/projects/example-project.conf
+
+mkdir -p "$CO/.claude/commands" "$CO/tools"
+git -C "$CO" init -q -b main
+git -C "$CO" remote add origin https://example.invalid/example-org/example-project.git
+printf 'doctor:\n\t@true\ntest-unit:\n\t@true\n' >"$CO/Makefile"
+printf 'app/.env\n' >"$CO/.gitignore"
+: >"$CO/.claude/commands/work-next-item.md"
+
+expect fail 'no project registered' 'project-check without a project says what to run' make -s project-check
+expect fail 'not a git checkout' 'project-add refuses a checkout that is not one' \
+  make -s project-add NAME=example-project CHECKOUT="$PF_LOCAL_DIR/nowhere"
+expect 0 'create' 'project-add DRY_RUN prints the plan' make -s project-add NAME=example-project CHECKOUT="$CO" DRY_RUN=1
+[ ! -e "$P" ] || fail "DRY_RUN created the profile"
+ok 'project-add DRY_RUN changes nothing'
+expect 0 'created' 'project-add creates the profile' make -s project-add NAME=example-project CHECKOUT="$CO"
+grep -q '^repository = https://example.invalid/example-org/example-project.git$' "$P" || fail "repository not taken from the checkout"
+ok 'project-add takes the repository from the checkout'
+expect fail 'already exists' 'project-add refuses to overwrite' make -s project-add NAME=example-project
+expect 0 'example-project .* 2 ' 'project-list shows it with its stages' make -s project-list
+expect fail 'MISS .*stage:integration' 'project-check fails a stage whose command does not exist' make -s project-check
+grep -q 'MISS .*secret:app-env' "$OUT" || fail "a missing secret file was not reported"
+ok 'project-check reports a missing secret file'
+{ grep -q 'ok .*loop-prompt' "$OUT" && grep -q 'gap .*directed-prompt' "$OUT"; } || fail "prompts were not judged against the checkout"
+ok 'project-check tells a provided prompt from a missing one'
+grep -q 'warn .*setup' "$OUT" || fail "a missing setup command should warn"
+ok 'project-check only warns about the setup command'
+printf 'test-integration:\n\t@true\n' >>"$CO/Makefile"
+printf 'SECRET_VALUE=do-not-print\n' >"$PF_LOCAL_DIR/secrets/example-project/example.env"
+expect 0 'meets the required part' 'project-check passes once the gaps are closed' make -s project-check
+expect 0 'namespace pf-example-project' 'project-sync DRY_RUN plans namespace, quota and secrets' make -s project-sync DRY_RUN=1
+grep -q 'app-env' "$OUT" || fail "the secret was not planned"
+! grep -q 'do-not-print' "$OUT" || fail "a secret value was printed"
+ok 'project-sync DRY_RUN names the secret and prints no value'
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 500 6000\n' >"$PF_LOCAL_DIR/nodes"
+expect 0 'small=2/4Gi, large=6/10Gi; the smallest fits on every node' 'project-check sizes a stage against the cluster' \
+  env PF_NODES_FILE="$PF_LOCAL_DIR/nodes" make -s project-check
+expect 0 'integration .* large .* 1/2 .*gets this' 'project-capacity picks the largest size that fits a free node' \
+  env PF_NODES_FILE="$PF_LOCAL_DIR/nodes" make -s project-capacity
+printf 'lab-host-a 7000 13000 1000 13000\n' >"$PF_LOCAL_DIR/nodes"
+expect 0 'integration .* small .*would queue' 'project-capacity queues at the smallest size when nothing is free' \
+  env PF_NODES_FILE="$PF_LOCAL_DIR/nodes" make -s project-capacity
+printf 'lab-host-a 1000 2000 1000 2000\n' >"$PF_LOCAL_DIR/nodes"
+expect fail 'fits on no node' 'project-check fails a stage no node can ever hold' \
+  env PF_NODES_FILE="$PF_LOCAL_DIR/nodes" make -s project-check
+printf 'all %d checks passed\n' "$n"

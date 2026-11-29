@@ -45,12 +45,6 @@ cmd_primary_init() {
 
 # ---------------------------------------------------------------- primary-check
 
-FAILED=0
-row() { # STATUS CHECK DETAIL
-  [ "$1" != FAIL ] || FAILED=1
-  printf '%-5s %-18s %s\n' "$1" "$2" "$3"
-}
-have() { command -v "$1" >/dev/null 2>&1; }
 # tool STATUS_IF_MISSING NAME WHY
 tool() {
   if have "$2"; then row ok "$2" "$(command -v "$2")"; else row "$1" "$2" "not found — $3"; fi

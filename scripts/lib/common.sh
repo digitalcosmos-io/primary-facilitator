@@ -22,6 +22,9 @@ MARKER='managed by primary-facilitator'
 SUDOERS=/etc/sudoers.d/primary-facilitator
 K3S_CONFIG=/etc/rancher/k3s/config.yaml
 K3S_TOKEN=/etc/rancher/k3s/primary-facilitator-token
+K3S_REGISTRIES=/etc/rancher/k3s/registries.yaml
+REGISTRY_NAME=registry.pf.internal
+REGISTRY_DATA=/var/lib/primary-facilitator
 LABEL='primary-facilitator'
 
 say() { printf '%s\n' "$*"; }
@@ -34,13 +37,15 @@ case $LOCAL in *[[:space:]]*) die "the local configuration path must not contain
 
 # ---------------------------------------------------------------- configuration file
 
-# conf_get KEY — the value of "KEY = value" in the configuration file, or nothing.
+# conf_get KEY [FILE] — the value of "KEY = value" in the configuration file, or nothing.
 conf_get() {
-  [ -f "$CONF" ] || return 0
+  local file=${2:-$CONF}
+  [ -f "$file" ] || return 0
   awk -v k="$1" '
+    BEGIN { gsub(/\./, "\\.", k) }
     /^[[:space:]]*#/ { next }
     { line = $0; sub(/[[:space:]]+#.*$/, "", line) }
-    match(line, "^[[:space:]]*" k "[[:space:]]*=[[:space:]]*") { v = substr(line, RLENGTH + 1); sub(/[[:space:]]+$/, "", v); print v; exit }' "$CONF"
+    match(line, "^[[:space:]]*" k "[[:space:]]*=[[:space:]]*") { v = substr(line, RLENGTH + 1); sub(/[[:space:]]+$/, "", v); print v; exit }' "$file"
 }
 
 # setting ENV_NAME KEY DEFAULT — environment, then file, then default.
@@ -56,12 +61,14 @@ NODE=${NODE:-}
 RESERVE_CPU_DEFAULT=$(setting RESERVE_CPU reserve_cpu 1)
 RESERVE_MEM_DEFAULT=$(setting RESERVE_MEM reserve_mem 2Gi)
 
-# conf_set KEY VALUE — set "KEY = VALUE" in the configuration file, keeping everything else.
+# conf_set KEY VALUE [FILE] — set "KEY = VALUE" in the configuration file, keeping everything else.
 conf_set() {
+  local file=${3:-$CONF}
   awk -v k="$1" -v v="$2" '
-    !done && match($0, "^[[:space:]]*" k "[[:space:]]*=") { print k " = " v; done = 1; next }
+    BEGIN { re = k; gsub(/\./, "\\.", re) }
+    !done && match($0, "^[[:space:]]*" re "[[:space:]]*=") { print k " = " v; done = 1; next }
     { print }
-    END { if (!done) print k " = " v }' "$CONF" >"$CONF.tmp" && cat "$CONF.tmp" >"$CONF" && rm -f "$CONF.tmp"
+    END { if (!done) print k " = " v }' "$file" >"$file.tmp" && cat "$file.tmp" >"$file" && rm -f "$file.tmp"
 }
 
 # Creates the local layout and, if absent, the configuration file from the tracked template.
@@ -92,6 +99,22 @@ cidr_hits() {
   svc=$(setting SERVICE_CIDR service_cidr 10.43.0.0/16)
   printf '%s' "$1" | tr ',' '\n' | awk -F. -v p="${pod%.*.*}" -v s="${svc%.*.*}" \
     '$0 != "" && ($1 "." $2 == p || $1 "." $2 == s) { printf "%s ", $0 }'
+}
+
+# ---------------------------------------------------------------- reporting and cluster access
+
+# A check table: one row per check. FAIL (and MISS) rows make the command exit non-zero.
+FAILED=0
+row() { # STATUS CHECK DETAIL
+  case $1 in FAIL | MISS) FAILED=1 ;; esac
+  printf '%-5s %-18s %s\n' "$1" "$2" "$3"
+}
+have() { command -v "$1" >/dev/null 2>&1; }
+
+kc() {
+  [ -f "$KUBECONFIG_FILE" ] || die "no kubeconfig at $KUBECONFIG_FILE; run make cluster-init"
+  if command -v kubectl >/dev/null; then kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"
+  else k3s kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; fi
 }
 
 # ---------------------------------------------------------------- transport

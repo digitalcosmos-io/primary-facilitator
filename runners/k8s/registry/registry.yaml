@@ -1,0 +1,42 @@
+# The image registry of the cluster, on the primary. Images built on the primary are pushed to
+# localhost:__REGISTRY_PORT__ and pulled by the nodes under the name __REGISTRY_NAME__ (each node's
+# /etc/rancher/k3s/registries.yaml maps that name to the primary's address).
+#
+# Plain HTTP, no authentication: anyone on the LAN can push. Acceptable on a trusted lab network
+# only. Applied by `make cluster-registry`, which fills in the __…__ placeholders.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: registry
+  namespace: primary-facilitator
+  labels: {primary-facilitator/part: registry}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {primary-facilitator/part: registry}
+  template:
+    metadata:
+      labels: {primary-facilitator/part: registry}
+    spec:
+      hostNetwork: true
+      nodeSelector: {primary-facilitator/role: primary}
+      tolerations:
+        - {key: CriticalAddonsOnly, operator: Exists}
+      containers:
+        - name: registry
+          image: registry:2.8.3
+          env:
+            - {name: REGISTRY_HTTP_ADDR, value: "0.0.0.0:__REGISTRY_PORT__"}
+            - {name: REGISTRY_STORAGE_DELETE_ENABLED, value: "true"}
+          ports:
+            - {containerPort: __REGISTRY_PORT__, hostPort: __REGISTRY_PORT__}
+          readinessProbe:
+            httpGet: {path: /v2/, port: __REGISTRY_PORT__}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/registry}
+      volumes:
+        - name: data
+          hostPath: {path: /var/lib/primary-facilitator/registry, type: DirectoryOrCreate}

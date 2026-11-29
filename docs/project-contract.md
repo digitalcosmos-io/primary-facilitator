@@ -35,6 +35,20 @@ marked with the phase that first needs them.
 Where a project lacks one of these, the facilitator falls back to typing instructions into the
 session, which works but is not enforced.
 
+## Needed for verification on a cluster (track T)
+
+A project built to be tested on one machine usually carries that machine's size in its files.
+See `docs/findings/stack-sizing.md`.
+
+- **Stages**: the commands that verify a commit in a fresh clone, each runnable on its own.
+- **Sizes that follow one input.** The limits of the project's local services and the worker
+  counts of its test runners derive from a size name or from the budget variables below, with
+  today's values as the default. CPU and memory move together; the project owns the ratio.
+- **A test composition of the local stack**: only what a stage needs, started without a terminal.
+- **Per stage, the sizes it can run at** (profile: `stage.<name>.size.<label>.…`), smallest
+  first; the facilitator picks by what is free.
+- **A listing of what a commit touches**, so a run is sized by what changed, not for the worst case.
+
 ## Recommended
 
 - Use the node / runner identity in claims so a dead holder can be identified.
@@ -54,5 +68,8 @@ session, which works but is not enforced.
 | `FACILITATOR_PROJECT` | profile name |
 | `FACILITATOR_LANE` | the lane assigned to this session, if any |
 | `FACILITATOR_ROLES` | serial roles this session holds, if any |
+| `FACILITATOR_SIZE` | the size label chosen for this run or session (`small`, `large`, … as the profile names them) |
+| `FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
+| `FACILITATOR_MEMORY_MB` | memory it may plan for |
 
 (Names are provisional.)

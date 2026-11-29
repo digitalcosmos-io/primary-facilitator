@@ -32,12 +32,6 @@ fetch_installer() {
   say "cached the k3s installer at $INSTALLER (delete it to fetch a newer one)"
 }
 
-kc() {
-  [ -f "$KUBECONFIG_FILE" ] || die "no kubeconfig at $KUBECONFIG_FILE; run make cluster-init"
-  if command -v kubectl >/dev/null; then kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"
-  else k3s kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; fi
-}
-
 refuse_foreign_k3s() { # NODE
   if run_at "$1" "{ command -v k3s >/dev/null 2>&1 || [ -e /etc/rancher/k3s ]; } && ! grep -qs '$MARKER' $K3S_CONFIG" </dev/null 2>/dev/null; then
     die "$1: a k3s that this tool did not install is present; not touching it"
@@ -129,6 +123,7 @@ cmd_cluster_join() {
       say "node-label: [\"$LABEL/role=test\"]"
       say "kubelet-arg: [\"system-reserved=cpu=$rcpu,memory=$rmem\"]"
     } | put "$name" "$K3S_CONFIG" 0644
+    registries_yaml "$primary" | put "$name" "$K3S_REGISTRIES" 0644
     if dry; then
       plan "$name" "sudo -n env INSTALL_K3S_VERSION='$ver' sh -s - agent   < $INSTALLER"
       plan @local "kubectl wait --for=condition=Ready node/$name"
@@ -151,6 +146,80 @@ cmd_cluster_join() {
   say "Next: make cluster-status"
 }
 
+# ---------------------------------------------------------------- services and registry
+
+registry_port() {
+  local port
+  port=$(setting REGISTRY_PORT registry_port 5000)
+  [[ $port =~ ^[0-9]+$ ]] || die "registry_port must be a number: $port"
+  printf '%s' "$port"
+}
+
+# registries_yaml PRIMARY — tells a node's k3s where the cluster's registry name really lives.
+registries_yaml() {
+  say "# $MARKER — rewritten by make cluster-join and make cluster-registry"
+  say "mirrors:"
+  say "  $REGISTRY_NAME:"
+  say "    endpoint:"
+  say "      - \"http://$1:$(registry_port)\""
+}
+
+cmd_cluster_services() {
+  if dry; then plan @local "kubectl apply -f $ROOT/runners/k8s/base   (namespace, priority classes)"; return; fi
+  kc apply -f "$ROOT/runners/k8s/base"
+}
+
+# node_registry NAME PRIMARY — write the registry mapping on a node; restart its agent only if
+# the file changed. Running pods are not affected by an agent restart.
+node_registry() {
+  local name=$1 want have
+  want=$(registries_yaml "$2")
+  if ! dry; then
+    have=$(pf_ssh "$name" "cat $K3S_REGISTRIES 2>/dev/null || true" </dev/null)
+    if [ "$have" = "$want" ]; then say "$name: registry mapping already in place"; return 0; fi
+    if [ -n "$have" ] && ! printf '%s' "$have" | grep -q "$MARKER"; then
+      warn "$name: $K3S_REGISTRIES exists and was not written by this tool; not touching it"
+      return 1
+    fi
+  fi
+  printf '%s\n' "$want" | put "$name" "$K3S_REGISTRIES" 0644
+  on "$name" "if systemctl is-active -q k3s-agent; then sudo -n systemctl restart k3s-agent; fi" </dev/null
+  dry || say "$name: registry mapping written, agent restarted"
+}
+
+cmd_cluster_registry() {
+  local sel name _a _u role _rest primary port failed=0
+  port=$(registry_port)
+  primary=$(cat "$STATE/primary" 2>/dev/null || setting PRIMARY_ADDR primary_addr '')
+  cmd_cluster_services
+  if dry; then
+    plan @local "kubectl apply   < $ROOT/runners/k8s/registry/registry.yaml (port $port, name $REGISTRY_NAME)"
+  else
+    [ -n "$primary" ] || die "run make cluster-init first"
+    if ! kc -n "$LABEL" get deployment registry >/dev/null 2>&1 &&
+      (ss -Hltn 2>/dev/null || true) | awk '{n=split($4,a,":"); print a[n]}' | grep -qx "$port"; then
+      die "port $port is already in use on this machine; set registry_port in $CONF"
+    fi
+    sed -e "s/__REGISTRY_PORT__/$port/g" -e "s/__REGISTRY_NAME__/$REGISTRY_NAME/g" \
+      "$ROOT/runners/k8s/registry/registry.yaml" | kc apply -f -
+    kc -n "$LABEL" rollout status deployment/registry --timeout=180s
+  fi
+  if [ -f "$CONF" ] && grep -q '^node ' "$CONF"; then
+    sel=$(nodes_selected)
+    while read -r name _a _u role _rest <&3; do
+      [ "$role" = agent ] || continue
+      node_registry "$name" "$primary" || failed=1
+      if ! dry && ! pf_ssh "$name" "curl -sf -m 5 -o /dev/null http://$primary:$port/v2/" </dev/null; then
+        warn "$name: cannot reach the registry at http://$primary:$port"
+        failed=1
+      fi
+    done 3<<<"$sel"
+  fi
+  dry && return
+  [ "$failed" = 0 ] || die "the registry is not usable from every node"
+  say "registry ready. Push from this machine to localhost:$port/<name>:<tag>; pods use $REGISTRY_NAME/<name>:<tag>"
+}
+
 cmd_cluster_status() {
   if dry; then plan @local "kubectl get nodes; per node: allocatable and requested CPU and memory"; return; fi
   kc get nodes -o wide -L "$LABEL/role"
@@ -168,6 +237,12 @@ cmd_cluster_status() {
       printf "%-16s %-10s %-16s %-14s %s\n", "NODE", "ALLOC_CPU", "REQUESTED_CPU", "ALLOC_MEM", "REQUESTED_MEM"
       for (i = 1; i <= n; i++) { k = order[i]; printf "%-16s %-10s %-16s %-14s %s\n", k, acpu[k], rcpu[k], amem[k], rmem[k] }
     }'
+  say
+  if kc -n "$LABEL" get deployment registry >/dev/null 2>&1; then
+    if curl -sf -m 5 -o /dev/null "http://localhost:$(registry_port)/v2/"; then
+      say "registry: up on port $(registry_port); pods use $REGISTRY_NAME/<name>:<tag>; holds $(curl -sf -m 5 "http://localhost:$(registry_port)/v2/_catalog")"
+    else say "registry: deployed but not answering on port $(registry_port)"; fi
+  else say "registry: not deployed (make cluster-registry)"; fi
 }
 
 leave_one() { # NAME
@@ -178,7 +253,7 @@ leave_one() { # NAME
     kc drain "$name" --ignore-daemonsets --delete-emptydir-data --timeout=120s || warn "$name: drain did not finish cleanly"
     kc delete "node/$name"
   fi
-  on "$name" "if grep -qs '$MARKER' $K3S_CONFIG; then if [ -x /usr/local/bin/k3s-agent-uninstall.sh ]; then sudo -n /usr/local/bin/k3s-agent-uninstall.sh; fi; sudo -n rm -f $K3S_CONFIG $K3S_TOKEN; else echo 'no k3s installed by this tool here'; fi" </dev/null
+  on "$name" "if grep -qs '$MARKER' $K3S_CONFIG; then if [ -x /usr/local/bin/k3s-agent-uninstall.sh ]; then sudo -n /usr/local/bin/k3s-agent-uninstall.sh; fi; sudo -n rm -f $K3S_CONFIG $K3S_TOKEN; if grep -qs '$MARKER' $K3S_REGISTRIES; then sudo -n rm -f $K3S_REGISTRIES; fi; else echo 'no k3s installed by this tool here'; fi" </dev/null
   dry || say "$name: left the cluster"
 }
 
@@ -206,6 +281,7 @@ cmd_cluster_destroy() {
   if grep -qs "$MARKER" "$K3S_CONFIG"; then
     [ ! -x /usr/local/bin/k3s-uninstall.sh ] || sudo /usr/local/bin/k3s-uninstall.sh
     sudo rm -f "$K3S_CONFIG"
+    sudo rm -rf "$REGISTRY_DATA"
   else
     say "no k3s server installed by this tool on this machine"
   fi
@@ -217,7 +293,9 @@ case ${1:-} in
   init) cmd_cluster_init ;;
   join) cmd_cluster_join ;;
   status) cmd_cluster_status ;;
+  services) cmd_cluster_services ;;
+  registry) cmd_cluster_registry ;;
   leave) cmd_cluster_leave ;;
   destroy) cmd_cluster_destroy ;;
-  *) die "usage: $0 init|join|status|leave|destroy" ;;
+  *) die "usage: $0 init|join|status|services|registry|leave|destroy" ;;
 esac
