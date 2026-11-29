@@ -15,7 +15,9 @@ workflow**: what a ticket is, how it is claimed, what "done" means. See
 
 ## Status
 
-Early scaffold. Runnable today: preparing the primary and enrolling lab machines over SSH (`make help`). Forming the k3s
+Early scaffold. Runnable today, from `make help`: preparing the primary, enrolling lab machines, forming the
+cluster, registering a project, building its runner image and running its verification stages
+as jobs. Forming the k3s
 test cluster has been run on a real lab; removing it has not
 ([docs/cluster-bootstrap.md](docs/cluster-bootstrap.md)).
 
@@ -31,8 +33,8 @@ Details: [docs/roadmap.md](docs/roadmap.md).
 
 ```
 Makefile            entry point; `make help` lists every command by group
-make/               one file per command group: primary.mk, node.mk, cluster.mk, project.mk, image.mk, dev.mk
-scripts/            what the targets run: primary.sh, node.sh, cluster.sh, project.sh, image.sh, lib/ (shared)
+make/               one file per command group: primary.mk, node.mk, cluster.mk, project.mk, image.mk, test.mk, dev.mk
+scripts/            what the targets run: primary.sh, node.sh, cluster.sh, project.sh, image.sh, test.sh, lib/ (shared)
 config/             templates: cluster.example.conf, project.example.conf, inventory example
 config/local/       your real configuration, keys and state — gitignored, never committed
 tests/              end-to-end tests against disposable SSH hosts (`make dev-test`)

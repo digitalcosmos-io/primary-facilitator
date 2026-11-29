@@ -41,6 +41,7 @@ Read `README.md` first, then `docs/architecture.md`.
 | `control/` | control-node CLI and dispatcher (phase 1) |
 | `docs/roadmap.md` | phases and open decisions |
 | `runners/k8s/` | cluster manifests: `base/` (namespace, priority classes), `registry/` |
+| `docs/findings/` → `first-test-jobs.md`, `stack-sizing.md` | what real runs showed; read before changing how jobs are built or sized |
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
 | `runners/docker/` | Docker runner (planned) |
 | `Makefile`, `make/<group>.mk` | operator commands, one file per group; `make help` lists them |

@@ -10,9 +10,6 @@ set -euo pipefail
 # shellcheck source=scripts/lib/project.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/project.sh"
 
-stages() { awk -F'[.= ]' '/^stage\.[a-z0-9-]+\./ { if (!seen[$2]++) print $2 }' "$PROFILE"; }
-secret_ids() { awk -F'[.= ]' '/^secret_file\.[A-Za-z0-9_-]+\./ { if (!seen[$2]++) print $2 }' "$PROFILE"; }
-
 # ---------------------------------------------------------------- project-add / project-list
 
 cmd_project_add() {
@@ -74,53 +71,6 @@ prompt_exists() {
   name=${2#/}
   name=${name%% *}
   [ -f "$dir/.claude/commands/$name.md" ] || [ -d "$dir/.claude/skills/$name" ]
-}
-
-to_millicpu() { awk -v v="$1" 'BEGIN { if (v ~ /m$/) print v + 0; else print v * 1000 }'; }
-to_mi() {
-  awk -v v="$1" 'BEGIN {
-    n = v + 0
-    if (v ~ /Ki$/) n /= 1024; else if (v ~ /Gi$/) n *= 1024; else if (v ~ /Mi$/) n = n; else if (v ~ /[gG]$/) n *= 954; else if (v ~ /[mM]$/) n *= 0.954; else n /= 1048576
-    printf "%d", n }'
-}
-
-# stage_sizes STAGE — the sizes a stage can run at, smallest first: label cpus memory.
-# A stage with no size.<label> lines has one size, "default", from its own cpus and memory.
-stage_sizes() {
-  local s=$1 labels label
-  labels=$(awk -F'[.= ]' -v s="$s" '$1 == "stage" && $2 == s && $3 == "size" { if (!seen[$4]++) print $4 }' "$PROFILE")
-  if [ -z "$labels" ]; then
-    printf 'default %s %s\n' "$(pget "stage.$s.cpus")" "$(pget "stage.$s.memory")"
-    return
-  fi
-  printf '%s\n' "$labels" | while read -r label; do
-    printf '%s %s %s %s\n' "$(to_mi "$(pget "stage.$s.size.$label.memory")")" "$label" \
-      "$(pget "stage.$s.size.$label.cpus")" "$(pget "stage.$s.size.$label.memory")"
-  done | sort -n | cut -d' ' -f2-
-}
-
-# node_capacity — one line per test node: name allocatable_millicpu allocatable_Mi free_millicpu free_Mi
-# (free = allocatable minus what running pods have requested). PF_NODES_FILE replaces the
-# cluster with a file of such lines, for tests.
-node_capacity() {
-  if [ -n "${PF_NODES_FILE:-}" ]; then cat "$PF_NODES_FILE"; return; fi
-  [ -f "$KUBECONFIG_FILE" ] || return 0
-  kc describe nodes -l "$LABEL/role=test" 2>/dev/null | awk '
-    function mcpu(v) { return (v ~ /m$/) ? v + 0 : v * 1000 }
-    function mi(v) { n = v + 0; if (v ~ /Ki$/) return n / 1024; if (v ~ /Gi$/) return n * 1024; if (v ~ /Mi$/) return n; return n / 1048576 }
-    /^Name:/ { name = $2 }
-    /^Allocatable:/ { sec = "a"; next }
-    /^Allocated resources:/ { sec = "r"; next }
-    /^[A-Z]/ { sec = "" }
-    sec == "a" && $1 == "cpu:" { ac = mcpu($2) }
-    sec == "a" && $1 == "memory:" { am = mi($2) }
-    sec == "r" && $1 == "cpu" { rc = mcpu($2) }
-    sec == "r" && $1 == "memory" { printf "%s %d %d %d %d\n", name, ac, am, ac - rc, am - mi($2) }'
-}
-
-# fits COLUMN_CPU COLUMN_MEM CPUS MEMORY — how many nodes (stdin: node_capacity) have that much.
-fits() {
-  awk -v cc="$1" -v cm="$2" -v c="$(to_millicpu "$3")" -v m="$(to_mi "$4")" '$cc >= c && $cm >= m { n++ } END { print n + 0 }'
 }
 
 # check_command STATE_IF_MISSING LABEL KEY — a command the contract asks for.
@@ -285,6 +235,60 @@ spec:
     requests.memory: "${qm:-4000Gi}"
 YAML
   }
+  # pipeline_source = primary: jobs fetch commits (pushed or not) from this machine's checkout,
+  # through a read-only git service that only pods of the cluster can reach.
+  source_manifest() {
+    local image
+    image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
+    [ -n "$image" ] || die "pipeline_source = primary needs the runner image first: make image-build image-push"
+    cat <<YAML
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: source
+  namespace: $ns
+  labels: {$LABEL/part: source, $LABEL/project: "$PROJECT"}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {$LABEL/part: source}
+  template:
+    metadata:
+      labels: {$LABEL/part: source, $LABEL/project: "$PROJECT"}
+    spec:
+      nodeSelector: {$LABEL/role: primary}
+      tolerations:
+        - {key: CriticalAddonsOnly, operator: Exists}
+      securityContext: {runAsUser: $(id -u), runAsGroup: $(id -g)}
+      containers:
+        - name: git
+          # The project's own runner image, which carries git; this node reads it from the
+          # registry it hosts.
+          image: localhost:$(registry_port)/$image
+          command: ["git", "-c", "uploadpack.allowAnySHA1InWant=true", "daemon", "--reuseaddr",
+                    "--export-all", "--base-path=/src", "--informative-errors", "/src"]
+          ports:
+            - {containerPort: 9418}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+          volumeMounts:
+            - {name: checkout, mountPath: /src/$PROJECT, readOnly: true}
+      volumes:
+        - name: checkout
+          hostPath: {path: "$(expand_home "$(pget checkout)")", type: Directory}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: source
+  namespace: $ns
+  labels: {$LABEL/part: source, $LABEL/project: "$PROJECT"}
+spec:
+  selector: {$LABEL/part: source}
+  ports:
+    - {port: 9418, targetPort: 9418}
+YAML
+  }
   for id in $(secret_ids); do
     src=$SECRETS/$PROJECT/$(pget "secret_file.$id.source")
     [ -f "$src" ] || die "secret file missing: $src (make project-check)"
@@ -294,9 +298,16 @@ YAML
     plan @local "kubectl apply   (namespace $ns, quota cpu ${qc:-unbounded}, memory ${qm:-unbounded})"
     [ "${#args[@]}" = 0 ] || plan @local "secret $ns/files <- $(secret_ids | tr '\n' ' ')(file contents read by kubectl, never printed)"
     [ ! -f "$SECRETS/$PROJECT/env" ] || plan @local "secret $ns/env <- $SECRETS/$PROJECT/env"
+    [ "$(pget pipeline_source)" != primary ] || plan @local "kubectl apply   (read-only git service $ns/source over $(pget checkout), reachable from pods only)"
     return
   fi
   manifest | kc apply -f -
+  if [ "$(pget pipeline_source)" = primary ]; then
+    source_manifest | kc apply -f -
+    kc -n "$ns" rollout status deployment/source --timeout=180s
+  else
+    kc -n "$ns" delete deployment,service source --ignore-not-found >/dev/null
+  fi
   if [ "${#args[@]}" -gt 0 ]; then
     kc -n "$ns" create secret generic files "${args[@]}" --dry-run=client -o yaml | kc apply -f - >/dev/null
     say "secret $ns/files: $(secret_ids | tr '\n' ' ')"

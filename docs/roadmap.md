@@ -68,10 +68,11 @@ Step 3 — run tests as jobs
 - [x] `make project-add | project-check | project-sync`: profile, contract table, namespace and quota
 - [x] `make image-build | image-push | image-list`: the runner image and the stage runner inside it
 - [x] Stage sizes and `make project-capacity`: which size a run gets from what is free (`docs/findings/stack-sizing.md`)
-- [ ] Finding: memory and time of one full verification run in a pod
-- [ ] Profile fields: stages, command per stage, resource requests, required node labels
-- [ ] Submit a run for a commit, wait, read verdict and log — one command an agent can call
-- [ ] Queue view: running, pending and why, per node allocatable vs. requested
+- [x] Profile fields: stages, command per stage, sizes, required node labels
+- [x] `make test-run`: submit a run for a commit, wait, read verdict and log — one command an agent can call
+- [x] `make test-status | test-logs | test-cancel | test-queue`
+- [x] Private Docker daemon per job; commits served from the primary (`docs/findings/first-test-jobs.md`)
+- [ ] Finding: memory and time of one full verification run, with the project's stack, in a pod
 
 Whether this track replaces "an agent session on every node" or runs beside it is open
 (`docs/cluster-bootstrap.md` → "Open decisions").
