@@ -134,7 +134,7 @@
    "kind": "command",
    "group": "dev",
    "status": "done",
-   "description": "Run shellcheck over scripts/ and tests/ (uses a container if shellcheck is not installed)",
+   "description": "Run shellcheck (warnings and errors) over every script and parse the Python files",
    "path": "make/dev.mk",
    "subsystem": "pf:DevGates",
    "source": "make/dev.mk",
