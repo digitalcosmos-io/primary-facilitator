@@ -117,6 +117,13 @@ kc() {
   else k3s kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; fi
 }
 
+registry_port() {
+  local port
+  port=$(setting REGISTRY_PORT registry_port 5000)
+  [[ $port =~ ^[0-9]+$ ]] || die "registry_port must be a number: $port"
+  printf '%s' "$port"
+}
+
 # ---------------------------------------------------------------- transport
 
 pf_ssh() { ssh -F "$SSH_CONFIG" "$@"; }

@@ -31,14 +31,15 @@ Details: [docs/roadmap.md](docs/roadmap.md).
 
 ```
 Makefile            entry point; `make help` lists every command by group
-make/               one file per command group: primary.mk, node.mk, cluster.mk, project.mk, dev.mk
-scripts/            what the targets run: primary.sh, node.sh, cluster.sh, project.sh, lib/ (shared)
+make/               one file per command group: primary.mk, node.mk, cluster.mk, project.mk, image.mk, dev.mk
+scripts/            what the targets run: primary.sh, node.sh, cluster.sh, project.sh, image.sh, lib/ (shared)
 config/             templates: cluster.example.conf, project.example.conf, inventory example
 config/local/       your real configuration, keys and state — gitignored, never committed
 tests/              end-to-end tests against disposable SSH hosts (`make dev-test`)
 docs/               architecture, plans, the project contract, findings from experiments
 control/            supervisor / dispatcher (planned)
 runners/docker/     Docker runner (planned)
+runners/image/      the image a test job runs in, and the stage runner inside it
 runners/k8s/        cluster manifests: base services, image registry; test jobs planned
 ```
 

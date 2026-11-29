@@ -15,7 +15,7 @@ State: **done** = run for real · **written** = code exists, dry-run only · **p
 | 3 | Form the cluster | `cluster-*` | done (`leave`, `destroy` written) |
 | 4 | Cluster services | `cluster-*` | done (`cluster-cache` planned) |
 | 5 | Register a project | `project-*` | done |
-| 6 | Runner image | `image-*` | planned |
+| 6 | Runner image | `image-*` | done |
 | 7 | Tests as jobs | `test-*` | planned |
 | 8 | Supervisor | `supervisor-*` | planned |
 | 9 | Day-two operations | `cluster-*`, `node-*` | planned |
@@ -136,13 +136,27 @@ Learned from the first real project:
 - **A non-interactive setup command is the usual gap** (`warn`): it blocks the runner image
   (stage 6), not registration.
 
-## 6. Runner image
+## 6. Runner image — done
+
+The image a test job runs in (`runners/image/`). It holds a toolchain and the stage runner,
+never source code or credentials.
 
 | Command | Does |
 |---|---|
-| `image-build PROJECT=…` | Build the job image: a pinned base, `git`, the profile's `toolchain`, optionally a project-provided fragment. No credentials, no source code. Tagged by a hash of its inputs, so an unchanged profile rebuilds nothing. |
-| `image-push PROJECT=…` | Push it to the cluster registry (stage 4). |
-| `image-list` | Images built here and which nodes hold them. |
+| `image-build [PROJECT=…]` | **Done.** Build from the profile: `image_base`, then git, make, curl and the Docker client with Compose, then `toolchain_apt`, then the `image_setup` script (a file in the checkout or next to the profile, for what packages cannot provide). The tag is a hash of every input, so an unchanged profile rebuilds nothing and a changed one never overwrites an image a running job uses. |
+| `image-push [PROJECT=…]` | **Done.** Push it to the cluster registry and confirm the registry lists it. |
+| `image-list` | **Done.** Per project: the current image, built here or not, in the registry or not. |
+
+The image's entrypoint is the **stage runner** (`runners/image/run-stage.sh`), which is all a job
+does: fetch one commit, place the secret files the job mounted, wait for the job's private
+Docker daemon when it has one, run one stage command, exit with its code. A fetch failure, bad
+input and a daemon that never came up have their own exit codes (90, 91, 92) so they are never
+mistaken for a failing test. A code-host token reaches git through an askpass helper: it is
+never an argument, never in the remote URL, never in the log. Jobs run as an unprivileged user.
+
+Proven: the test builds an image and runs a stage from a throwaway repository inside it
+(`make dev-test`); on the first lab, a project's image with a pinned language runtime was pulled
+and run by a lab node.
 
 ## 7. Tests as jobs
 

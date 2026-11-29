@@ -66,6 +66,7 @@ Step 2 — form the cluster
 
 Step 3 — run tests as jobs
 - [x] `make project-add | project-check | project-sync`: profile, contract table, namespace and quota
+- [x] `make image-build | image-push | image-list`: the runner image and the stage runner inside it
 - [x] Stage sizes and `make project-capacity`: which size a run gets from what is free (`docs/findings/stack-sizing.md`)
 - [ ] Finding: memory and time of one full verification run in a pod
 - [ ] Profile fields: stages, command per stage, resource requests, required node labels

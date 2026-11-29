@@ -148,13 +148,6 @@ cmd_cluster_join() {
 
 # ---------------------------------------------------------------- services and registry
 
-registry_port() {
-  local port
-  port=$(setting REGISTRY_PORT registry_port 5000)
-  [[ $port =~ ^[0-9]+$ ]] || die "registry_port must be a number: $port"
-  printf '%s' "$port"
-}
-
 # registries_yaml PRIMARY — tells a node's k3s where the cluster's registry name really lives.
 registries_yaml() {
   say "# $MARKER — rewritten by make cluster-join and make cluster-registry"
