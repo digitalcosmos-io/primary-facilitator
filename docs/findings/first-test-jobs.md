@@ -91,6 +91,28 @@ trunk), a git identity, a signed-in code-host command; two are not yet explained
 is for the project as much as for the facilitator: a stage meant for the cluster holds the
 checks a fresh clone can judge, and the rest stay in a local stage (`docs/runbooks/03-integrate-a-project.md`).
 
+## With the lab switched off
+
+The four lab machines were powered off (`node-poweroff`, its first real use), so a way to run a
+job on the primary itself was added (`--on-primary`) and used to prove what had only been
+tested as text:
+
+- **A stage on the primary**: passed in 18 seconds; the job tolerates the primary's taint and
+  pulls its image from the registry under `localhost`.
+- **Out of memory, then the next size**: a stage holding 300 MB was killed at 128Mi and
+  submitted again by itself at 768Mi, where it passed; the killed run was gone from the cluster
+  at once. With the size named, it ended as 93 and said there was nothing larger to try.
+- **Detach and wait**: a detached run was followed to its verdict by `wait`, which exited with
+  the stage's code (0 for a pass, 3 for a stage that exits 3); its log could be read afterwards.
+- **The trunk in a job**: with `fetch_refs = main` the job had `origin/main` and was still on
+  its own commit.
+- **A wrong refusal, found this way**: `wait`, `logs`, `status` and `cancel` refused with "not
+  usable" while no test node was ready. They only read runs that exist; they now need the
+  cluster to answer, not the lab to be on.
+- **A test stage that was too small is a fair warning**: a stage given 64Mi was killed while
+  fetching a large repository, before its own command started. A stage's memory has to cover
+  the clone as well.
+
 ## Open
 
 - The stage that matters, the project's "verify what changed" with its local stack inside the

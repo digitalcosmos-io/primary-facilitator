@@ -46,6 +46,10 @@ printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"
 expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
 expect fail "no size 'huge'" 'an unknown SIZE is refused' make -s test-run DRY_RUN=1 STAGE=integration SIZE=huge
+expect 0 'primary-facilitator/role: primary' 'ON_PRIMARY=1 sends the run to the primary, past its taint' make -s test-run DRY_RUN=1 STAGE=integration ON_PRIMARY=1
+grep -q 'key: CriticalAddonsOnly' "$OUT" && grep -q 'image: localhost:5000/primary-facilitator/example-project-runner' "$OUT" && grep -q 'size small' "$OUT" ||
+  fail "a run on the primary needs the toleration, the image from localhost and the smallest size"
+ok 'a run on the primary tolerates the taint, pulls from localhost and takes the smallest size'
 expect 0 'priorityClassName: primary-facilitator-land' 'PRIORITY=land selects the landing class' make -s test-run DRY_RUN=1 STAGE=unit PRIORITY=land
 expect fail 'PRIORITY must be' 'an unknown PRIORITY is refused' make -s test-run DRY_RUN=1 PRIORITY=urgent
 expect fail "no stage 'nope'" 'an unknown STAGE is refused' make -s test-run DRY_RUN=1 STAGE=nope

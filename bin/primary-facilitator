@@ -9,6 +9,7 @@ scripts under scripts/, which this command calls.
   primary-facilitator capacity                what is free, and what a run of each stage would get now
   primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run]
                                               run one stage of one commit of this repository
+                                              (--on-primary: on this machine, for when the lab is off)
   primary-facilitator wait RUN                follow a run to its end
   primary-facilitator status | logs RUN | cancel RUN
   primary-facilitator doctor                  is this installation healthy
@@ -318,7 +319,11 @@ def cmd_run(project, flags):
     stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority", "--field"))), None)
     if not stage:
         fail("usage: primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json | --field NAME]")
-    need_usable(project)
+    on_primary = "--on-primary" in flags
+    answer = discovery(project)
+    # With the lab off, the operator may still run a stage on the primary itself.
+    if not (on_primary and project.profile and project.enabled and answer["cluster"]["state"] == "no-nodes" and answer.get("registry_up", True)):
+        need_usable(project)
     as_json, dry = structured(flags), "--dry-run" in flags
     ref = git("rev-parse", "--verify", "-q", option(flags, "--ref", "HEAD") + "^{commit}")
     if not ref:
@@ -330,6 +335,8 @@ def cmd_run(project, flags):
         ensure(project, quiet=as_json)
     env = project.env()
     env.update({"STAGE": stage, "REF": ref, "PRIORITY": option(flags, "--priority", "new"), "WAIT": "0" if "--detach" in flags else "1"})
+    if on_primary:
+        env["ON_PRIMARY"] = "1"
     if option(flags, "--size"):
         env["SIZE"] = option(flags, "--size")
     if dry:
@@ -354,8 +361,22 @@ def cmd_run(project, flags):
     return code
 
 
+def need_cluster(project):
+    """For commands about runs that already exist: the cluster must answer and the project be
+    known, but no test node has to be ready (the lab may be off, the run on the primary)."""
+    if not project.tree:
+        fail("not inside a git repository; a project is needed for this command")
+    if not project.profile:
+        print(f"primary-facilitator: not usable: this project has no {MANIFEST} and no local profile", file=sys.stderr)
+        sys.exit(NOT_USABLE)
+    state = cluster()["state"]
+    if state in ("absent", "unreachable"):
+        print(f"primary-facilitator: not usable: the cluster is {state}", file=sys.stderr)
+        sys.exit(NOT_USABLE)
+
+
 def passthrough(project, name, env_extra):
-    need_usable(project)
+    need_cluster(project)
     return script("test.sh", name, env={**project.env(), **env_extra}).returncode
 
 

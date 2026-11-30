@@ -36,6 +36,9 @@ First usable shape, exercised on one lab of a primary and four machines.
   subcommand and ships with its own suite; a job's clone is removed when its stage ends;
   `fetch_refs` takes a pattern. Fixed: with `fetch_refs` set, a job checked out the last branch
   fetched instead of its own commit.
+- **With the lab off**: `--on-primary` runs a stage on the primary itself; a stage killed for
+  memory is retried once at its next size up; `wait`, `logs`, `status` and `cancel` no longer
+  need a test node to be ready.
 
 **Naming, before anything is released**: every identifier now carries the full name —
 the command `primary-facilitator` (`pf` remains as a typing alias), `.primary-facilitator/`,

@@ -20,6 +20,7 @@ primary-facilitator run <stage> --ref <commit>     # another commit of this repo
 primary-facilitator run <stage> --size large       # insist on a size instead of taking what fits
 primary-facilitator run <stage> --priority land    # jump the queue (new < fix < land); never stops a running run
 primary-facilitator run <stage> --detach           # submit and return
+primary-facilitator run <stage> --on-primary       # on this machine: for when the lab is off
 primary-facilitator run <stage> --json             # one JSON object with the verdict on standard output
 ```
 
@@ -30,6 +31,15 @@ fails, the stages waiting on that round are not started, and the command says wh
 
 The first run after the profile or the runner changed rebuilds and pushes the image first; that
 takes a minute or two and is printed.
+
+## When the lab is off
+
+`primary-facilitator discover` then says "not usable: no test node is ready", and a project's
+verify command runs locally, as it should. To run a stage as a job anyway — to try a stage, or
+to test a change to the tool — add `--on-primary` (`ON_PRIMARY=1` with `make test-run`): the job
+runs on this machine at the stage's smallest size. It is for the operator, deliberately: the
+consumer helper never uses it, because it puts the load back on the machine the cluster is
+meant to relieve. `wait`, `logs`, `status` and `cancel` work whether the lab is on or off.
 
 ## Read the result
 
@@ -44,6 +54,10 @@ takes a minute or two and is printed.
 | 94 | — | No usable facilitator | `primary-facilitator discover` gives the reason |
 | 95 | — | The command was used wrongly | The message says how |
 | 96 | — | The project could not be prepared on the cluster (image, namespace) | The message names the step; runbook 6 |
+
+**Out of memory is retried once.** A stage that is killed for memory is submitted again at its
+next size up, by itself, unless you named the size or there is none larger; the log shows both
+runs. Only then does it end as 93.
 
 **90 to 99 are never about the code.** Do not change code because of them.
 

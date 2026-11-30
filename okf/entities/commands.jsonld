@@ -677,7 +677,7 @@
    "kind": "command",
    "group": "test",
    "status": "done",
-   "description": "Run a commit's stages on the cluster and wait for the verdict [REF=HEAD STAGE=… SIZE=… PRIORITY=new|fix|land WAIT=0 PROJECT=…]",
+   "description": "Run a commit's stages on the cluster and wait for the verdict [REF=HEAD STAGE=… SIZE=… PRIORITY=new|fix|land WAIT=0 ON_PRIMARY=1 PROJECT=…]",
    "path": "make/test.mk",
    "subsystem": "primary-facilitator:TestJobs",
    "source": "make/test.mk",

@@ -22,6 +22,8 @@ pick_size() {
     printf '%s\n' "$chosen"
     return
   fi
+  # On the primary there is no capacity to weigh: the smallest size, unless one was asked for.
+  if [ "${ON_PRIMARY:-0}" = 1 ]; then printf '%s\n' "$sizes" | head -n 1; return; fi
   nodes=$(node_capacity)
   while read -r label cpus mem; do
     [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && chosen="$label $cpus $mem" || true
@@ -72,9 +74,14 @@ spec:
       restartPolicy: Never
       priorityClassName: primary-facilitator-${PRIORITY:-new}
       activeDeadlineSeconds: $((${timeout:-60} * 60))
-      nodeSelector:
-        $LABEL/role: test
-$([ -z "$node_label" ] || printf '        %s: "%s"\n' "${node_label%%=*}" "${node_label#*=}")
+$(if [ "${ON_PRIMARY:-0}" = 1 ]; then
+  # Asked for by the operator: run on the primary itself, for when the lab is off. The primary
+  # keeps test pods away with a taint; this one job is allowed past it.
+  printf '      nodeSelector:\n        %s/role: primary\n      tolerations:\n        - {key: CriticalAddonsOnly, operator: Exists}\n' "$LABEL"
+else
+  printf '      nodeSelector:\n        %s/role: test\n' "$LABEL"
+  [ -z "$node_label" ] || printf '        %s: "%s"\n' "${node_label%%=*}" "${node_label#*=}"
+fi)
       securityContext: {fsGroup: 10001}
 $(if [ "$inner" = 1 ]; then cat <<DIND
       initContainers:
@@ -97,7 +104,7 @@ DIND
 fi)
       containers:
         - name: runner
-          image: $REGISTRY_NAME/$image
+          image: $(if [ "${ON_PRIMARY:-0}" = 1 ]; then printf 'localhost:%s' "$(registry_port)"; else printf '%s' "$REGISTRY_NAME"; fi)/$image
           # The container runtime's default AppArmor profile can refuse a process a signal to
           # its own child (seen with AppArmor 5: \`timeout\` never stops anything, and a test
           # suite that relies on it never ends). The stage runs unprivileged and unconfined.
@@ -141,7 +148,9 @@ pod_of() { kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o j
 
 # follow RUN — wait for the run, streaming its log; returns the stage's exit code
 # (or 93 when the run ended without one: evicted, deadline, deleted).
+ENDED=''
 follow() {
+  ENDED=''
   local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0
   while :; do
     pod=$(pod_of "$id")
@@ -182,7 +191,8 @@ follow() {
   # holding them is removed now rather than a day later. Its log is already kept on the primary.
   case $why in
     *OOMKilled*)
-      say "[$id] ran out of memory at this size; run it at a larger one (SIZE=…) or raise the stage's memory"
+      ENDED=out-of-memory
+      say "[$id] ran out of memory at this size"
       kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
       return 93 ;;
     *DeadlineExceeded*)
@@ -234,7 +244,7 @@ result() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted line started
+  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
   dir=$(expand_home "$(pget checkout)")
@@ -266,6 +276,22 @@ cmd_test_run() {
       [ -n "$id" ] || continue
       rc=0
       follow "$id" || rc=$?
+      # Out of memory is about the size, not the code: one more try at the next size up, unless
+      # the size was asked for by name or there is none larger.
+      if [ "$ENDED" = out-of-memory ]; then
+        larger=$(stage_sizes "$stage" | awk -v l="$label" 'found { print; exit } $1 == l { found = 1 }')
+        if [ -n "$larger" ] && [ -z "${SIZE:-}" ]; then
+          result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
+          read -r label cpus mem <<<"$larger"
+          id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
+          manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
+          say "[$id] submitted again at size $label ($cpus CPU / $mem)"
+          rc=0
+          follow "$id" || rc=$?
+        else
+          say "[$id] no larger size to try${SIZE:+ (SIZE=$SIZE was asked for)}; raise the stage's memory in the profile"
+        fi
+      fi
       result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
       if [ "$rc" = 0 ]; then say "[$id] PASSED in $(($(date +%s) - started))s"
       else

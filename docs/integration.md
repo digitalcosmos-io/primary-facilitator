@@ -129,6 +129,9 @@ Rules of the interface:
   the whole pod at once. `cancel` deletes the pod. A finished run's pod, by then without its
   clone, is deleted a day later (`run_ttl_hours`); what the job's own Docker daemon held goes
   with the pod. No clone is ever reused by another job.
+- **Running out of memory is about the size.** A stage killed for memory is submitted once
+  more at its next size up, unless the size was named or there is none larger; only then does
+  the run end as 93.
 - **Infrastructure failures are never test failures.** The codes above and a distinct
   `verdict` (`infrastructure`), so a workflow retries or falls back instead of filing a defect.
 - **A run that is being followed survives its follower.** If the command that follows a run is

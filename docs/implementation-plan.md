@@ -216,6 +216,11 @@ Added since the first runs, each from something that went wrong for real:
 - **Stages that do not need each other run side by side**: `test-run` submits them as one wave
   and starts the next wave when all of it passed. Tested as a plan; not yet run on the cluster.
 
+- **A run killed for memory is retried once at the next size up**, and removed from the
+  cluster at once. Run for real.
+- **`ON_PRIMARY=1` / `--on-primary` runs a stage on the primary itself**, for when the lab is
+  off. Run for real; it is how `wait`, the retry and `fetch_refs` were proven with the lab off.
+
 Still to build: (0) the project's stack images in the cluster registry so a job pulls instead
 of building;
 (a) `exclusive` stages; (b) retry of a run lost
