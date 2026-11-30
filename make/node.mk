@@ -1,5 +1,5 @@
 #@ node Lab machines: record, enrol over SSH, check, forget
-.PHONY: node-add node-check node-enroll node-forget node-list node-poweroff node-reboot node-resume node-wake
+.PHONY: node-add node-check node-enroll node-forget node-list node-poweroff node-reboot node-reserve node-resume node-wake
 
 node-add: ## Record a machine: NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent [ROLE=agent|ssh-only] [RESERVE_CPU=1 RESERVE_MEM=2Gi]
 	@scripts/node.sh add
@@ -21,6 +21,9 @@ node-poweroff: ## Power off every cluster node, never the primary (asks to confi
 
 node-reboot: ## Reboot every cluster node, never the primary, and wait until each is Ready again [NODE=… FORCE=1 CONFIRM=yes]
 	@scripts/node.sh reboot
+
+node-reserve: ## Change what NODE=<name> keeps back from test jobs: RESERVE_CPU=1 RESERVE_MEM=2Gi (apply with cluster-join)
+	@scripts/node.sh reserve
 
 node-resume: ## Put machines back into scheduling after they were powered off and switched on again [NODE=…]
 	@scripts/node.sh resume

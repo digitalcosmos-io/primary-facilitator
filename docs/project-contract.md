@@ -78,4 +78,5 @@ project must keep working, unchanged, where no facilitator is installed.
 | `PRIMARY_FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
 | `PRIMARY_FACILITATOR_MEMORY_MB` | memory it may plan for |
 
-(Names are provisional.)
+The names are fixed (`docs/integration.md` → "Names"). `PRIMARY_FACILITATOR_SIZE`, `_CPUS` and
+`_MEMORY_MB` are what a stage's command reads to choose its worker count.

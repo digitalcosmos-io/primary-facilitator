@@ -36,6 +36,10 @@ expect fail 'already recorded' 'node-add refuses a duplicate' \
 expect fail 'NAME must be' 'node-add refuses a bad name' \
   make -s node-add NAME=Bad_Name ADDR=192.0.2.9 SSH_USER=agent
 expect 0 'lab-host-b .* 500m .* 1Gi' 'node-list shows the record' make -s node-list
+expect 0 'reserve recorded as 2 CPU, 1Gi (was 500m, 1Gi)' 'node-reserve changes one value and keeps the other' make -s node-reserve NODE=lab-host-b RESERVE_CPU=2
+expect 0 'lab-host-b .* 2 .* 1Gi' 'the new reserve is in the record' make -s node-list
+expect fail 'must look like' 'node-reserve refuses a malformed value' make -s node-reserve NODE=lab-host-b RESERVE_MEM=lots
+make -s node-reserve NODE=lab-host-b RESERVE_CPU=500m >/dev/null
 expect 0 'ssh-copy-id' 'node-enroll DRY_RUN prints the plan' make -s node-enroll DRY_RUN=1 SUDO_RULE=1
 [ ! -e "$PRIMARY_FACILITATOR_LOCAL_DIR/ssh/id_ed25519" ] || fail "DRY_RUN created a key"
 ok 'node-enroll DRY_RUN changes nothing'
@@ -78,4 +82,11 @@ expect 0 'lab-host-b .* ready' 'the other node still works' make -s node-check
 docker stop -t 1 primary-facilitator-test-b >/dev/null
 expect fail 'add FORCE=1' 'cluster-leave refuses a machine it cannot reach' make -s cluster-leave NODE=lab-host-b
 expect 0 'removed from the cluster without contacting it' 'cluster-leave FORCE=1 removes an unreachable machine from the cluster' make -s cluster-leave NODE=lab-host-b FORCE=1
+printf 'lab-host-b True on - test\nlab-host-x True on - test\nlab-host-y False off poweroff test\nprimary True on - primary\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/cluster-state"
+printf 'node lab-host-y 192.0.2.30 agent agent 1 2Gi\nnode lab-host-z 192.0.2.31 agent agent 1 2Gi\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/cluster.conf"
+expect 0 'machines: 1 ready, 1 powered off, 1 not joined, 1 not recorded' 'the machines report compares the record with the cluster' \
+  env PRIMARY_FACILITATOR_CLUSTER_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/cluster-state" scripts/cluster.sh machines
+grep -q 'lab-host-y .*make node-wake' "$OUT" && grep -q 'lab-host-z .*make cluster-join NODE=lab-host-z' "$OUT" && grep -q 'lab-host-x .*not in the configuration' "$OUT" ||
+  fail "the machines report does not say what to do about each machine"
+ok 'each machine that is not simply working gets the command that fixes it'
 printf 'all %d checks passed\n' "$n"

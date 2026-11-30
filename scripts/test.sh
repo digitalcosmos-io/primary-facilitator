@@ -178,9 +178,17 @@ follow() {
   code=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.terminated.exitCode}' 2>/dev/null || true)
   why=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.containerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].lastState.terminated.reason}' 2>/dev/null || true)
   # Running out of memory or time is about the size or the limit, not about the code under test.
+  # A stage killed from outside could not remove its clone and the inputs placed in it; the pod
+  # holding them is removed now rather than a day later. Its log is already kept on the primary.
   case $why in
-    *OOMKilled*) say "[$id] ran out of memory at this size; run it at a larger one (SIZE=…) or raise the stage's memory"; return 93 ;;
-    *DeadlineExceeded*) say "[$id] exceeded the stage's time limit (timeout_minutes)"; return 93 ;;
+    *OOMKilled*)
+      say "[$id] ran out of memory at this size; run it at a larger one (SIZE=…) or raise the stage's memory"
+      kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
+      return 93 ;;
+    *DeadlineExceeded*)
+      say "[$id] exceeded the stage's time limit (timeout_minutes)"
+      kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
+      return 93 ;;
   esac
   if [ -z "$code" ]; then
     say "[$id] ended without an exit code: $(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.message}' 2>/dev/null || echo 'pod gone')"
@@ -189,28 +197,30 @@ follow() {
   return "$code"
 }
 
-# The stages to run, in an order that respects `needs`.
+# The stages to run, as "wave stage" lines: every stage of a wave has all it needs in earlier
+# waves, so the stages of one wave can run side by side.
 ordered_stages() {
-  local want=${STAGE:-} all done_list='' s n ok progress
+  local want=${STAGE:-} all done_list='' wave_list s n ok wave=0
   all=$(stages)
   if [ -n "$want" ]; then
     printf '%s\n' "$all" | grep -qx "$want" || die "no stage '$want' in $PROFILE"
-    printf '%s\n' "$want"
+    printf '1 %s\n' "$want"
     return
   fi
   while [ -n "$all" ]; do
-    progress=0
+    wave=$((wave + 1))
+    wave_list=''
     for s in $all; do
       ok=1
       for n in $(pget "stage.$s.needs"); do case " $done_list " in *" $n "*) ;; *) ok=0 ;; esac; done
-      if [ "$ok" = 1 ]; then
-        printf '%s\n' "$s"
-        done_list="$done_list $s"
-        all=$(printf '%s\n' "$all" | grep -vx "$s" || true)
-        progress=1
-      fi
+      [ "$ok" != 1 ] || wave_list="$wave_list $s"
     done
-    [ "$progress" = 1 ] || die "the stages' needs form a cycle"
+    [ -n "$wave_list" ] || die "the stages' needs form a cycle"
+    for s in $wave_list; do
+      printf '%s %s\n' "$wave" "$s"
+      all=$(printf '%s\n' "$all" | grep -vx "$s" || true)
+    done
+    done_list="$done_list$wave_list"
   done
 }
 
@@ -224,33 +234,50 @@ result() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc=0 started picked order
+  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted line started
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
   dir=$(expand_home "$(pget checkout)")
   ref=${REF:-HEAD}
   sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
   order=$(ordered_stages) || exit 1
-  for stage in $order; do
-    picked=$(pick_size "$stage") || exit 1
-    read -r label cpus mem <<<"$picked"
-    { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
-    id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
-    if dry; then
-      plan @local "kubectl apply   (run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12) at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
-      manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
-      continue
-    fi
-    manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
-    say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
-    if [ "${WAIT:-1}" != 1 ]; then result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
+  waves=$(printf '%s\n' "$order" | tail -n 1 | cut -d' ' -f1)
+  for wave in $(seq 1 "$waves"); do
+    # Submit every stage of the wave, so they run side by side; then follow each to its verdict.
+    submitted=''
+    for stage in $(printf '%s\n' "$order" | awk -v w="$wave" '$1 == w { print $2 }'); do
+      picked=$(pick_size "$stage") || exit 1
+      read -r label cpus mem <<<"$picked"
+      { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
+      id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
+      if dry; then
+        plan @local "kubectl apply   (wave $wave of $waves, run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12) at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
+        manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
+        continue
+      fi
+      manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
+      say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
+      if [ "${WAIT:-1}" != 1 ]; then result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
+      submitted="$submitted$id $stage $label $cpus $mem
+"
+    done
     started=$(date +%s)
-    follow "$id" || rc=$?
-    result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
-    if [ "$rc" = 0 ]; then say "[$id] PASSED in $(($(date +%s) - started))s"
-    else
-      say "[$id] FAILED with exit code $rc after $(($(date +%s) - started))s (make test-logs RUN=$id)"
-      exit "$rc"
+    while read -r id stage label cpus mem; do
+      [ -n "$id" ] || continue
+      rc=0
+      follow "$id" || rc=$?
+      result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
+      if [ "$rc" = 0 ]; then say "[$id] PASSED in $(($(date +%s) - started))s"
+      else
+        say "[$id] FAILED with exit code $rc after $(($(date +%s) - started))s (make test-logs RUN=$id)"
+        failed=1
+        [ "$first_rc" != 0 ] || first_rc=$rc
+      fi
+    done <<<"$submitted"
+    # A stage that failed stops the stages that need it: later waves are not started.
+    if [ "$failed" = 1 ]; then
+      [ "$wave" = "$waves" ] || say "not started, because an earlier stage failed: $(printf '%s\n' "$order" | awk -v w="$wave" '$1 > w { printf "%s ", $2 }')"
+      exit "$first_rc"
     fi
   done
 }
@@ -286,6 +313,20 @@ cmd_test_logs() {
   else die "no pod and no saved log for run $RUN"; fi
 }
 
+# Follow a run that was submitted earlier (detached, or by a command that was interrupted) to its
+# end, and exit with the stage's own code.
+cmd_test_wait() {
+  local rc=0
+  need_run
+  if dry; then plan @local "follow run $RUN in primary-facilitator-$PROJECT and exit with its code"; return; fi
+  if [ -z "$(pod_of "$RUN")" ] && ! kc -n "primary-facilitator-$PROJECT" get job "$RUN" >/dev/null 2>&1; then
+    die "no run $RUN here (see make test-status); a finished run is removed a day after it ends, its log stays: make test-logs RUN=$RUN"
+  fi
+  follow "$RUN" || rc=$?
+  if [ "$rc" = 0 ]; then say "[$RUN] PASSED"; else say "[$RUN] FAILED with exit code $rc"; fi
+  exit "$rc"
+}
+
 cmd_test_cancel() {
   need_run
   if dry; then plan @local "kubectl delete job -n primary-facilitator-$PROJECT $RUN"; return; fi
@@ -311,6 +352,7 @@ case ${1:-} in
   status) cmd_test_status ;;
   logs) cmd_test_logs ;;
   cancel) cmd_test_cancel ;;
+  wait) cmd_test_wait ;;
   queue) cmd_test_queue ;;
-  *) die "usage: $0 run|status|logs|cancel|queue" ;;
+  *) die "usage: $0 run|status|logs|cancel|wait|queue" ;;
 esac

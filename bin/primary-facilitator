@@ -4,15 +4,23 @@
 Contract 1. Design: docs/integration.md. Standard library only; the work is done by the shell
 scripts under scripts/, which this command calls.
 
-  primary-facilitator version                      this installation and its contract number
-  primary-facilitator discover [--json]            is a usable facilitator here, for this project   exit 0 | 3
-  primary-facilitator capacity [--json]            what is free, and what a run of each stage would get now
-  primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json]
-                                  run one stage of one commit   exit: the stage's own code;
-                                  90-93 are infrastructure, never a test verdict
-  primary-facilitator status | primary-facilitator logs RUN | primary-facilitator cancel RUN
-  primary-facilitator doctor                       is this installation healthy
-  primary-facilitator project init                 write a manifest template into the current project
+  primary-facilitator version                 this installation and its contract number
+  primary-facilitator discover                is a usable facilitator here, for this project
+  primary-facilitator capacity                what is free, and what a run of each stage would get now
+  primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run]
+                                              run one stage of one commit of this repository
+  primary-facilitator wait RUN                follow a run to its end
+  primary-facilitator status | logs RUN | cancel RUN
+  primary-facilitator doctor                  is this installation healthy
+  primary-facilitator project init            write a manifest template into the current project
+
+For a program: --json prints the whole answer; --field NAME[,NAME…] prints just those values,
+one per line (a dotted name reaches into the answer: project.name).
+
+Exit codes. `run` and `wait` exit with the stage's own code. 90-99 are never a verdict on the
+code under test: 90 the commit could not be fetched, 91 bad job input, 92 the job's Docker daemon
+did not start, 93 the run ended without a verdict, 94 no usable facilitator here (the reason is
+printed), 95 this command was used wrongly, 96 the project could not be prepared on the cluster.
 
 The project is the git repository of the current directory (a worktree counts as its
 repository). It is described by .primary-facilitator/project.conf in that tree, or, failing that, by a
@@ -33,9 +41,35 @@ MANIFEST = os.path.join(".primary-facilitator", "project.conf")
 # Keys that describe one machine, not the project: taken from the local overlay only.
 LOCAL_KEYS = ("checkout", "quota_cpus", "quota_memory")
 CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref"]
-NOT_USABLE = 3
+# 90-99 are reserved for what is not a verdict on the code: 90-93 come from a job (the commit could
+# not be fetched, bad input, no Docker daemon, no verdict); 94-96 are this command's own.
+NOT_USABLE = 94
+USAGE = 95
+NOT_PREPARED = 96
 INFRASTRUCTURE = {90: "the commit could not be fetched", 91: "bad job input", 92: "the job's Docker daemon did not start",
                   93: "the run ended without a verdict"}
+
+
+def fail(message, code=USAGE):
+    print(f"primary-facilitator: {message}", file=sys.stderr)
+    sys.exit(code)
+
+
+def emit(answer, flags):
+    """Print an answer for a program: all of it as JSON, or only the fields asked for, one per line."""
+    wanted = option(flags, "--field")
+    if not wanted:
+        print(json.dumps(answer, indent=1))
+        return
+    for name in wanted.split(","):
+        value = answer
+        for part in name.split("."):
+            value = value.get(part) if isinstance(value, dict) else None
+        print("" if value is None else str(value).lower() if isinstance(value, bool) else value)
+
+
+def structured(flags):
+    return "--json" in flags or "--field" in flags
 
 
 def version():
@@ -149,7 +183,9 @@ def discovery(project):
             if not any(key.startswith("stage.") for key in values):
                 missing.append("no stage declared")
         answer["project"] = {"name": project.name, "known": bool(project.profile), "source": project.source or "none",
-                             "enabled": project.enabled, "ready": bool(project.profile) and not missing, "missing": missing}
+                             "enabled": project.enabled, "ready": bool(project.profile) and not missing, "missing": missing,
+                             "commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")),
+                             "commits_from": read_conf(project.profile).get("pipeline_source", "pushed-ref") if project.profile else None}
     registry_up = True
     if not os.environ.get("PRIMARY_FACILITATOR_NODES_FILE"):
         port = read_conf(os.path.join(LOCAL, "cluster.conf")).get("registry_port") or "5000"
@@ -173,8 +209,8 @@ def discovery(project):
 
 def cmd_discover(project, flags):
     answer = discovery(project)
-    if "--json" in flags:
-        print(json.dumps(answer, indent=1))
+    if structured(flags):
+        emit(answer, flags)
     else:
         c = answer["cluster"]
         print(f"primary-facilitator {answer['version']} (contract {CONTRACT})")
@@ -189,7 +225,7 @@ def cmd_discover(project, flags):
 def need_usable(project):
     answer = discovery(project)
     if not project.tree:
-        sys.exit("primary-facilitator: not inside a git repository; a project is needed for this command")
+        fail("not inside a git repository; a project is needed for this command")
     if not answer["usable"]:
         print(f"primary-facilitator: not usable: {answer['reason']}", file=sys.stderr)
         sys.exit(NOT_USABLE)
@@ -209,7 +245,7 @@ def cmd_capacity(project, flags):
     need_usable(project)
     done = script("project.sh", "capacity-raw", env=project.env(), capture=True)
     if done.returncode != 0:
-        sys.exit(done.stderr.strip() or "primary-facilitator: could not read capacity")
+        fail(done.stderr.strip() or "could not read capacity", NOT_PREPARED)
     nodes, stages = [], {}
     for line in done.stdout.splitlines():
         f = line.split("\t")
@@ -225,8 +261,8 @@ def cmd_capacity(project, flags):
         chosen = next(x for x in stage["sizes"] if x["label"] == stage["chosen"])
         stage["runs_now"] = 0 if stage["queued"] else chosen["runs_at_once"]
     answer = {"contract": CONTRACT, "project": project.name, "nodes": nodes, "primary": primary_resources(), "stages": list(stages.values())}
-    if "--json" in flags:
-        print(json.dumps(answer, indent=1))
+    if structured(flags):
+        emit(answer, flags)
         return 0
     print(f"{'NODE':<16} {'FREE_CPU':>9} {'FREE_MEM':>10}")
     for n in nodes:
@@ -252,7 +288,7 @@ def ensure(project, quiet):
     def step(name, *args):
         done = subprocess.run([os.path.join(ROOT, "scripts", name), *args], env=project.env(), stdout=out, stderr=sys.stderr)
         if done.returncode != 0:
-            sys.exit(f"primary-facilitator: could not prepare the project on the cluster ({name} {' '.join(args)})")
+            fail(f"could not prepare the project on the cluster ({name} {' '.join(args)})", NOT_PREPARED)
 
     step("image.sh", "build")
     step("image.sh", "push")
@@ -279,14 +315,17 @@ def option(flags, name, default=None):
 
 
 def cmd_run(project, flags):
-    stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority"))), None)
+    stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority", "--field"))), None)
     if not stage:
-        sys.exit("primary-facilitator: usage: primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json]")
+        fail("usage: primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json | --field NAME]")
     need_usable(project)
-    as_json, dry = "--json" in flags, "--dry-run" in flags
+    as_json, dry = structured(flags), "--dry-run" in flags
     ref = git("rev-parse", "--verify", "-q", option(flags, "--ref", "HEAD") + "^{commit}")
     if not ref:
-        sys.exit(f"primary-facilitator: {option(flags, '--ref', 'HEAD')} is not a commit here")
+        fail(f"{option(flags, '--ref', 'HEAD')} is not a commit here")
+    # A run tests a commit. What is not committed in this tree is not part of it.
+    if "--ref" not in flags and git("status", "--porcelain"):
+        print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {ref[:12]}, not the working tree", file=sys.stderr)
     if not dry:
         ensure(project, quiet=as_json)
     env = project.env()
@@ -309,9 +348,9 @@ def cmd_run(project, flags):
             verdict = "passed"
         else:
             verdict = "infrastructure" if code in INFRASTRUCTURE else "failed"
-        print(json.dumps({"contract": CONTRACT, "project": project.name, "run": fields[0] or None, "stage": stage, "commit": ref,
-                          "size": fields[3] or None, "node": fields[6] or None, "verdict": verdict, "exit_code": None if verdict == "submitted" else code,
-                          "seconds": int(fields[8]) if fields[8] else None, "detail": INFRASTRUCTURE.get(code, "")}, indent=1))
+        emit({"contract": CONTRACT, "project": project.name, "run": fields[0] or None, "stage": stage, "commit": ref,
+              "size": fields[3] or None, "node": fields[6] or None, "verdict": verdict, "exit_code": None if verdict == "submitted" else code,
+              "seconds": int(fields[8]) if fields[8] else None, "detail": INFRASTRUCTURE.get(code, "")}, flags)
     return code
 
 
@@ -322,10 +361,10 @@ def passthrough(project, name, env_extra):
 
 def cmd_project_init(project, flags):
     if not project.tree:
-        sys.exit("primary-facilitator: not inside a git repository")
+        fail("not inside a git repository")
     target = os.path.join(project.tree, MANIFEST)
     if os.path.exists(target):
-        sys.exit(f"primary-facilitator: {target} already exists")
+        fail(f"{target} already exists")
     lines = conf_lines(os.path.join(ROOT, "config", "project.example.conf"))
     body, skipping = [], False
     for line in lines:
@@ -355,7 +394,10 @@ def main(argv):
         return 0
     command, flags = argv[0], argv[1:]
     if command == "version":
-        print(json.dumps({"version": version(), "contract": CONTRACT}) if "--json" in flags else f"primary-facilitator {version()} (contract {CONTRACT})")
+        if structured(flags):
+            emit({"version": version(), "contract": CONTRACT}, flags)
+        else:
+            print(f"primary-facilitator {version()} (contract {CONTRACT})")
         return 0
     project = Project()
     if command == "discover":
@@ -366,16 +408,16 @@ def main(argv):
         return cmd_run(project, flags)
     if command == "status":
         return passthrough(project, "status", {})
-    if command in ("logs", "cancel"):
+    if command in ("logs", "cancel", "wait"):
         if not flags:
-            sys.exit(f"primary-facilitator: usage: primary-facilitator {command} RUN")
+            fail(f"usage: primary-facilitator {command} RUN")
         return passthrough(project, command, {"RUN": flags[0]})
     if command == "doctor":
         code = script("primary.sh", "check").returncode
         return cmd_discover(project, []) or code
     if command == "project" and flags[:1] == ["init"]:
         return cmd_project_init(project, flags[1:])
-    sys.exit(f"primary-facilitator: unknown command '{command}'; see primary-facilitator --help")
+    fail(f"unknown command '{command}'; see primary-facilitator --help")
 
 
 if __name__ == "__main__":

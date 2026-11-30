@@ -213,9 +213,12 @@ Added since the first runs, each from something that went wrong for real:
 - **Other branches reach a job** (`fetch_refs`: each becomes `origin/<branch>`), and a job has a
   neutral git identity. Tested in the image; not yet run on the cluster.
 
+- **Stages that do not need each other run side by side**: `test-run` submits them as one wave
+  and starts the next wave when all of it passed. Tested as a plan; not yet run on the cluster.
+
 Still to build: (0) the project's stack images in the cluster registry so a job pulls instead
 of building;
-(a) independent stages side by side, and `exclusive`; (b) retry of a run lost
+(a) `exclusive` stages; (b) retry of a run lost
 with its node, and at the next size after running out of memory; (c) a pull-through image
 cache; (d) storage limits on a job's inner Docker data; (e) one job per changed segment, from
 the project's own listing of what a commit touches.
@@ -285,16 +288,17 @@ What must hold, and gets tested with disposable hosts before real ones:
   process, service or interface of ours remains, and says so.
 - **The last node can be removed.** Runs then stay pending and `test-queue` says why; nothing
   falls back to the primary unless `PRIMARY_SCHEDULABLE=1` was chosen.
-- **`cluster-status` shows the difference between the record and the cluster**: recorded but
-  not joined, joined but not recorded, joined but not Ready.
+- **`cluster-status` shows the difference between the record and the cluster** — done: a
+  `machines:` report with one line per machine that is powered off, not answering, out of
+  scheduling, not joined or not recorded, and the command that fixes it.
 
 ### Other operations
 
 | Command | Does |
 |---|---|
 | `cluster-upgrade [K3S_VERSION=…]` | Server first, then nodes one at a time, each drained and checked before the next. |
-| `node-reserve NODE=… CPU=… MEM=…` | Change what a node keeps back for its other workload. |
-| `primary-backup` | Archive `config/local/` (the fleet key, kubeconfig, profiles) to a path the operator names. Losing it means re-enrolling every node. |
+| `node-reserve NODE=… RESERVE_CPU=… RESERVE_MEM=…` | **Written.** Record what a node keeps back for its other workload; `cluster-join` applies it. |
+| `primary-backup TO=…` | **Done.** One private archive of `config/local/` (the fleet key, kubeconfig, profiles, secrets). Losing that folder means re-enrolling every node. |
 
 ## Integration track — a package projects discover and use
 

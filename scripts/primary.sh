@@ -204,10 +204,32 @@ cmd_primary_uninstall_cli() {
   say "removed the command links and the discovery file"
 }
 
+# ---------------------------------------------------------------- primary-backup
+
+# One archive of the local configuration: the fleet key, the cluster credentials, the profiles
+# and the secrets. Losing config/local/ means enrolling every machine again.
+cmd_primary_backup() {
+  local to=${TO:-} file
+  [ -n "$to" ] || die "usage: make primary-backup TO=<directory outside this repository>"
+  [ -d "$LOCAL" ] || die "nothing to back up: $LOCAL does not exist"
+  case $(cd "$to" 2>/dev/null && pwd -P) in
+    "") die "TO=$to is not a directory" ;;
+    "$ROOT" | "$ROOT"/*) die "TO must be outside this repository, where the archive could be committed by mistake" ;;
+  esac
+  file=$(cd "$to" && pwd -P)/primary-facilitator-local-$(date +%Y%m%d-%H%M%S).tar.gz
+  if dry; then plan @local "tar -czf $file -C ${LOCAL%/*} ${LOCAL##*/}   (without the installer cache and run logs; mode 600)"; return; fi
+  (umask 077 && tar -czf "$file" -C "${LOCAL%/*}" --exclude="${LOCAL##*/}/state/runs" \
+    --exclude="${LOCAL##*/}/state/k3s-install.sh" --exclude="${LOCAL##*/}/state/profiles" "${LOCAL##*/}")
+  say "wrote $file ($(du -h "$file" | cut -f1))"
+  say "It holds the SSH key that logs in to every enrolled machine, the cluster's admin credentials and"
+  say "any project secrets: keep it as you would keep those. To restore: tar -xzf <file> -C ${LOCAL%/*}"
+}
+
 case ${1:-} in
   init) cmd_primary_init ;;
+  backup) cmd_primary_backup ;;
   install-cli) cmd_primary_install_cli ;;
   uninstall-cli) cmd_primary_uninstall_cli ;;
   check) cmd_primary_check ;;
-  *) die "usage: $0 init|check|install-cli|uninstall-cli" ;;
+  *) die "usage: $0 init|check|backup|install-cli|uninstall-cli" ;;
 esac

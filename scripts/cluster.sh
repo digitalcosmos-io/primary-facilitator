@@ -233,6 +233,45 @@ cmd_cluster_registry() {
   say "registry ready. Push from this machine to localhost:$port/<name>:<tag>; pods use $REGISTRY_NAME/<name>:<tag>"
 }
 
+# cluster_nodes — one line per node of the cluster: name ready(True|False) scheduling(on|off)
+# power(- | poweroff | reboot) role. PRIMARY_FACILITATOR_CLUSTER_FILE replaces the cluster with a
+# file of such lines, for tests.
+cluster_nodes() {
+  if [ -n "${PRIMARY_FACILITATOR_CLUSTER_FILE:-}" ]; then cat "$PRIMARY_FACILITATOR_CLUSTER_FILE"; return; fi
+  kc get nodes -o go-template='{{range .items}}{{.metadata.name}} {{range .status.conditions}}{{if eq .type "Ready"}}{{.status}}{{end}}{{end}} {{if .spec.unschedulable}}off{{else}}on{{end}} {{or (index .metadata.annotations "primary-facilitator/power") "-"}} {{or (index .metadata.labels "primary-facilitator/role") "-"}}{{"\n"}}{{end}}'
+}
+
+# What the operator recorded against what the cluster has, one line per machine that is not
+# simply working, and a count.
+machines_report() {
+  local state recorded=''
+  state=$(cluster_nodes)
+  [ ! -f "$CONF" ] || recorded=$(awk '$1 == "node" && ($5 == "" || $5 == "agent") { print $2 }' "$CONF")
+  {
+    for name in $recorded; do
+      printf '%s\n' "$state" | awk -v n="$name" '
+        $1 == n { found = 1
+          if ($4 == "poweroff") print n, "off", "powered off with node-poweroff: make node-wake, or switch it on and make node-resume"
+          else if ($2 != "True") print n, "down", "joined but not answering: make node-check NODE=" n
+          else if ($3 == "off") print n, "held", "ready but out of scheduling: make node-resume NODE=" n
+          else print n, "ready", "" }
+        END { if (!found) print n, "unjoined", "recorded but not in the cluster: make cluster-join NODE=" n }'
+    done
+    printf '%s\n' "$state" | awk -v r=" $(printf '%s' "$recorded" | tr '\n' ' ') " \
+      '$5 == "test" && index(r, " " $1 " ") == 0 { print $1, "unrecorded", "in the cluster but not in the configuration: add it with make node-add, or remove it with kubectl delete node" }'
+  } | awk '
+    { count[$2]++; total++ }
+    $2 != "ready" { name = $1; $1 = $2 = ""; sub(/^ +/, ""); lines = lines sprintf("  %-14s %s\n", name, $0) }
+    END {
+      printf "machines: %d ready", count["ready"]
+      if (count["off"]) printf ", %d powered off", count["off"]
+      if (count["down"]) printf ", %d not answering", count["down"]
+      if (count["held"]) printf ", %d out of scheduling", count["held"]
+      if (count["unjoined"]) printf ", %d not joined", count["unjoined"]
+      if (count["unrecorded"]) printf ", %d not recorded", count["unrecorded"]
+      printf "\n%s", lines }'
+}
+
 cmd_cluster_status() {
   if dry; then plan @local "kubectl get nodes; per node: allocatable and requested CPU and memory"; return; fi
   kc get nodes -o wide -L "$LABEL/role"
@@ -250,6 +289,7 @@ cmd_cluster_status() {
       printf "%-16s %-10s %-16s %-14s %s\n", "NODE", "ALLOC_CPU", "REQUESTED_CPU", "ALLOC_MEM", "REQUESTED_MEM"
       for (i = 1; i <= n; i++) { k = order[i]; printf "%-16s %-10s %-16s %-14s %s\n", k, acpu[k], rcpu[k], amem[k], rmem[k] }
     }'
+  machines_report
   kc get nodes -o jsonpath='{range .items[*]}{.metadata.name}{range .status.conditions[?(@.status=="True")]} {.type}{end}{"\n"}{end}' |
     awk '{ bad = ""; for (i = 2; i <= NF; i++) if ($i != "Ready") bad = bad " " $i; if (bad != "") printf "warning: %s reports%s — pods are being evicted or refused there\n", $1, bad }'
   say
@@ -319,6 +359,7 @@ case ${1:-} in
   init) cmd_cluster_init ;;
   join) cmd_cluster_join ;;
   status) cmd_cluster_status ;;
+  machines) machines_report ;;
   services) cmd_cluster_services ;;
   registry) cmd_cluster_registry ;;
   leave) cmd_cluster_leave ;;

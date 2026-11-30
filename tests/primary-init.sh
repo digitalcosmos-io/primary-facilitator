@@ -28,4 +28,12 @@ ok 'other settings survive'
 expect fail 'not an address of this machine' 'primary-check fails on an address this machine does not have' make -s primary-check
 expect any 'fleet-key' 'primary-check prints the table' make -s primary-check
 expect 0 'read-only checks' 'primary-check DRY_RUN prints the plan' make -s primary-check DRY_RUN=1
+B=$(mktemp -d)
+expect fail 'outside this repository' 'primary-backup refuses a place inside the repository' make -s primary-backup TO=docs
+expect 0 'wrote .*primary-facilitator-local-' 'primary-backup writes one archive' make -s primary-backup TO="$B"
+F=$(ls "$B"/primary-facilitator-local-*.tar.gz)
+[ "$(stat -c %a "$F" 2>/dev/null || stat -f %Lp "$F")" = 600 ] || fail "the archive is readable by others"
+tar -tzf "$F" | grep -q 'ssh/id_ed25519$' && tar -tzf "$F" | grep -q 'cluster.conf$' || fail "the archive lacks the key or the configuration"
+ok 'the archive is private and holds the key and the configuration'
+rm -rf "$B"
 printf 'all %d checks passed\n' "$n"

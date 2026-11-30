@@ -9,7 +9,7 @@ By symptom. Each entry was met for real unless marked otherwise; the story behin
 |---|---|
 | `no cluster has been set up on this machine` | Runbook 1 |
 | `the cluster does not answer` | `systemctl status k3s` on the primary; `sudo systemctl restart k3s` |
-| `no test node is ready` | `make cluster-status`. Machines off: `make node-wake`, or power them on and `make node-resume`. `SchedulingDisabled`: `make node-resume` |
+| `no test node is ready` | `make cluster-status`: its `machines:` lines name each machine's state and the fix. Machines off: `make node-wake`, or power them on and `make node-resume`. `SchedulingDisabled`: `make node-resume` |
 | `the image registry on this machine is not answering` | Next section |
 | `this project has no .primary-facilitator/project.conf and no local profile` | Runbook 3, stage A |
 | `the project's manifest turns the facilitator off` | `enabled = 0` in the manifest: intended |

@@ -34,6 +34,13 @@ if [ -n "${CODE_HOST_TOKEN:-}" ]; then
   export GIT_ASKPASS=$askpass GIT_TERMINAL_PROMPT=0
 fi
 
+# The clone, and every secret file placed in it, is removed when the stage ends: after a pass, a
+# failure, or a signal that can be caught. (A stage killed outright cannot clean up; the facilitator
+# then removes the whole pod.)
+cleanup() { rm -rf "$CHECKOUT" /tmp/fetch.err; }
+trap cleanup EXIT
+trap 'exit 143' TERM INT
+
 rm -rf "$CHECKOUT"
 git init -q "$CHECKOUT"
 git -C "$CHECKOUT" remote add origin "$PRIMARY_FACILITATOR_REPOSITORY"
@@ -57,11 +64,25 @@ until git -C "$CHECKOUT" fetch -q $depth origin "$PRIMARY_FACILITATOR_REF" 2>/tm
   sleep 3
 done
 [ "$attempt" = 1 ] || log "fetched on attempt $attempt"
+# Remembered now: every later fetch moves FETCH_HEAD.
+commit=$(git -C "$CHECKOUT" rev-parse FETCH_HEAD)
 
 # Other branches the stage reads. The source may hold a branch as its own (refs/heads) or as a
 # copy of the code host's (refs/remotes/origin): the copy is the trunk as last fetched, so it wins.
+set -f   # a pattern such as * or release/* is for git, not for the shell
 for branch in ${PRIMARY_FACILITATOR_FETCH_REFS:-}; do
-  case $branch in *..* | -* | *[!A-Za-z0-9._/-]*) log "not a branch name: $branch"; exit 91 ;; esac
+  case $branch in *..* | -* | *[!A-Za-z0-9._/*-]*) log "not a branch name or pattern: $branch"; exit 91 ;; esac
+  case $branch in
+    *\**)
+      # A pattern: every branch the source has under it, its own and its copies of the code host's.
+      # shellcheck disable=SC2086
+      if git -C "$CHECKOUT" fetch -q $depth origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/tmp/fetch.err; then
+        # shellcheck disable=SC2086
+        git -C "$CHECKOUT" fetch -q $depth origin "+refs/remotes/origin/$branch:refs/remotes/origin/$branch" 2>/dev/null || true
+        log "fetched origin/$branch: $(git -C "$CHECKOUT" for-each-ref --format=x refs/remotes/origin | wc -l | tr -d ' ') branches"
+        continue
+      fi ;;
+  esac
   # shellcheck disable=SC2086
   if git -C "$CHECKOUT" fetch -q $depth origin "+refs/remotes/origin/$branch:refs/remotes/origin/$branch" 2>/dev/null ||
     git -C "$CHECKOUT" fetch -q $depth origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/tmp/fetch.err; then
@@ -72,12 +93,13 @@ for branch in ${PRIMARY_FACILITATOR_FETCH_REFS:-}; do
     exit 90
   fi
 done
+set +f
 
 # Commands that need to know who they are (a merge, a tag, a test fixture that commits) get a
 # neutral identity through the environment, unless the job or the image already set one.
 export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-primary-facilitator job}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-job@primary-facilitator.invalid}"
 export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-$GIT_AUTHOR_NAME}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
-git -C "$CHECKOUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
+git -C "$CHECKOUT" -c advice.detachedHead=false checkout -q "$commit"
 log "checked out $(git -C "$CHECKOUT" rev-parse --short HEAD)"
 
 for pair in ${PRIMARY_FACILITATOR_SECRET_FILES:-}; do

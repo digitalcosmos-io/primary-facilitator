@@ -242,6 +242,23 @@ cmd_node_forget() {
 }
 
 
+# ---------------------------------------------------------------- node-reserve
+
+# Change what one machine keeps back from test jobs; applied to the machine by cluster-join.
+cmd_node_reserve() {
+  local name addr user role oldc oldm rcpu rmem
+  need_node
+  read -r name addr user role oldc oldm <<<"$(nodes_selected)"
+  rcpu=${RESERVE_CPU:-$oldc} rmem=${RESERVE_MEM:-$oldm}
+  [ -n "${RESERVE_CPU:-}${RESERVE_MEM:-}" ] || die "usage: make node-reserve NODE=$name RESERVE_CPU=1 RESERVE_MEM=2Gi   (now: $oldc CPU, $oldm)"
+  [[ $rcpu =~ ^[0-9]+m?$ ]] || die "RESERVE_CPU must look like 1 or 500m: $rcpu"
+  [[ $rmem =~ ^[0-9]+(Mi|Gi)$ ]] || die "RESERVE_MEM must look like 2Gi or 512Mi: $rmem"
+  if dry; then plan @local "set the reserve of $name in $CONF to $rcpu CPU, $rmem (was $oldc, $oldm)"; return; fi
+  awk -v n="$name" -v l="node $name $addr $user $role $rcpu $rmem" '$1 == "node" && $2 == n { print l; next } { print }' "$CONF" >"$CONF.tmp" &&
+    cat "$CONF.tmp" >"$CONF" && rm -f "$CONF.tmp"
+  say "$name: reserve recorded as $rcpu CPU, $rmem (was $oldc, $oldm). To apply it on the machine: make cluster-join NODE=$name"
+}
+
 # ---------------------------------------------------------------- node-poweroff / node-reboot / node-resume
 
 POWER_NOTE=primary-facilitator/power
@@ -394,6 +411,7 @@ case ${1:-} in
   poweroff) cmd_node_poweroff ;;
   reboot) cmd_node_reboot ;;
   resume) cmd_node_resume ;;
+  reserve) cmd_node_reserve ;;
   wake) cmd_node_wake ;;
-  *) die "usage: $0 add|enroll|check|list|forget|poweroff|reboot|resume|wake" ;;
+  *) die "usage: $0 add|enroll|check|list|forget|poweroff|reboot|reserve|resume|wake" ;;
 esac

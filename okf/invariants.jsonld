@@ -163,7 +163,7 @@
    "@id": "primary-facilitator:InfrastructureIsNotAVerdict",
    "@type": "okf:Invariant",
    "label": "An infrastructure failure is never a test verdict",
-   "rule": "A commit that could not be fetched, bad input and a Docker daemon that never came up have their own exit codes (90, 91, 92; 93 for a run that ended without one) so a workflow never reads them as a failing test.",
+   "rule": "Exit codes 90 to 99 are reserved and never a verdict on the code: 90 the commit could not be fetched, 91 bad input, 92 no Docker daemon, 93 no verdict, 94 no usable facilitator, 95 the command was used wrongly, 96 the project could not be prepared. Every other code is the stage's own, 2 and 3 included.",
    "rationale": "A false red sends an agent to fix code that is not broken.",
    "mechanism": "test + code",
    "enforcedBy": [
@@ -189,7 +189,7 @@
    "rationale": "An optional accelerator must not become a dependency.",
    "mechanism": "test",
    "enforcedBy": [
-    "primary-facilitator:TestPf",
+    "primary-facilitator:TestCli",
     "primary-facilitator:TestConsumer"
    ],
    "source": "docs/integration.md"
@@ -215,6 +215,32 @@
    "mechanism": "gate",
    "enforcedBy": [
     "primary-facilitator:ScriptCheckOkf"
+   ],
+   "source": "docs/integration.md"
+  },
+  {
+   "@id": "primary-facilitator:RunTestsACommit",
+   "@type": "okf:Invariant",
+   "label": "A run tests a commit, never a working tree",
+   "rule": "The command resolves the tree it runs in to its commit, a linked worktree to its own; the consumer helper keeps a stage local while anything is uncommitted, and refuses under cluster mode.",
+   "rationale": "A verdict on the last commit, read as a verdict on the working tree, is a false green or a false red.",
+   "mechanism": "test",
+   "enforcedBy": [
+    "primary-facilitator:TestCli",
+    "primary-facilitator:TestConsumer"
+   ],
+   "source": "docs/integration.md"
+  },
+  {
+   "@id": "primary-facilitator:CloneDoesNotOutliveStage",
+   "@type": "okf:Invariant",
+   "label": "A job's clone does not outlive its stage",
+   "rule": "The stage runner removes the clone and the secret files placed in it when the stage ends, after a pass and after a failure; a run killed outright has its pod deleted at once; no clone is reused by another job.",
+   "rationale": "A clone left on a lab machine keeps inputs there that the operator allowed only for one run.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestImage",
+    "primary-facilitator:ScriptTest"
    ],
    "source": "docs/integration.md"
   },

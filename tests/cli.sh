@@ -16,10 +16,10 @@ git -C "$CO" init -q -b main
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
 
 expect 0 'contract 1' 'primary-facilitator version names the contract' "$CLI" version
-expect 3 'no cluster has been set up' 'discover without a cluster is "not usable", exit 3' in_project discover
+expect 94 'no cluster has been set up' 'discover without a cluster is "not usable", exit 94' in_project discover
 printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 500 6000\n' >"$NODES"
 export PRIMARY_FACILITATOR_NODES_FILE=$NODES
-expect 3 'has no .primary-facilitator/project.conf' 'a project without a manifest is not usable' in_project discover
+expect 94 'has no .primary-facilitator/project.conf' 'a project without a manifest is not usable' in_project discover
 expect 0 'wrote .*project.conf' 'primary-facilitator project init writes a manifest template into the project' in_project project init
 M=$CO/.primary-facilitator/project.conf
 grep -q '^name = example-project$' "$M" || fail "the manifest is not named after the project"
@@ -33,8 +33,22 @@ ok 'discover --json has the contract-1 shape'
 git -C "$CO" worktree add -q "$PRIMARY_FACILITATOR_LOCAL_DIR/wt" -b work/x
 DIR=$PRIMARY_FACILITATOR_LOCAL_DIR/wt expect 0 'example-project' 'a worktree is recognised as its repository' in_project discover
 sed -i.bak 's/^enabled = 1/enabled = 0/' "$M"
-expect 3 'turns the facilitator off' 'enabled = 0 in the manifest opts the project out' in_project discover
+expect 94 'turns the facilitator off' 'enabled = 0 in the manifest opts the project out' in_project discover
 mv "$M.bak" "$M"
+expect 0 '^1$' 'discover --field prints one value, with nothing to parse' in_project discover --field contract
+in_project discover --field contract,usable,project.name,project.commits_from >"$OUT"
+[ "$(tr '\n' ' ' <"$OUT")" = "1 true example-project pushed-ref " ] || fail "discover --field with several names: $(tr '\n' ' ' <"$OUT")"
+ok 'discover --field prints several values one per line, a dotted name reaching into the answer'
+WT=$PRIMARY_FACILITATOR_LOCAL_DIR/wt
+git -C "$WT" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'only in the worktree'
+mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state/images" && echo 'primary-facilitator/example-project-runner:abc123' >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/images/example-project"
+DIR=$WT expect 0 "PRIMARY_FACILITATOR_REF, value: \"$(git -C "$WT" rev-parse HEAD)\"" "a run from a linked worktree tests that worktree's commit, not the main checkout's" in_project run unit --dry-run
+[ "$(git -C "$WT" rev-parse HEAD)" != "$(git -C "$CO" rev-parse HEAD)" ] || fail "the worktree and the main checkout are on the same commit; the test proves nothing"
+echo change >"$WT/uncommitted-file"
+DIR=$WT expect 0 'uncommitted changes; the run tests commit' 'a run from a tree with uncommitted changes says it tests the commit' in_project run unit --dry-run
+rm "$WT/uncommitted-file"
+[ "$(DIR=$WT in_project discover --field project.dirty)" = false ] || fail "discover does not report a clean tree"
+ok 'discover reports whether the tree has uncommitted changes'
 expect 0 '"stages"' 'capacity --json answers' in_project capacity --json
 [ "$(json '[(s["name"], s["chosen"], s["queued"]) for s in d["stages"]]')" = "[('unit', 'default', False), ('integration', 'large', False)]" ] ||
   fail "capacity --json: wrong sizes chosen: $(json 'd["stages"]')"
@@ -47,8 +61,8 @@ echo 'primary-facilitator/example-project-runner:abc123' >"$PRIMARY_FACILITATOR_
 expect 0 'stage unit of' 'primary-facilitator run --dry-run prints the job it would submit' in_project run unit --dry-run
 grep -q "PRIMARY_FACILITATOR_REF, value: \"$(git -C "$CO" rev-parse HEAD)\"" "$OUT" || fail "the run does not test the current commit"
 ok 'the run is for the commit of the directory it was started in'
-expect fail 'is not a commit here' 'primary-facilitator run refuses a ref that is not a commit' in_project run unit --ref nonsense
-expect fail 'usage: primary-facilitator run' 'primary-facilitator run without a stage explains itself' in_project run
+expect 95 'is not a commit here' 'a ref that is not a commit is a usage error, exit 95' in_project run unit --ref nonsense
+expect 95 'usage: primary-facilitator run' 'run without a stage is a usage error, exit 95' in_project run
 (cd "$PRIMARY_FACILITATOR_LOCAL_DIR" && expect fail 'not inside a git repository' 'primary-facilitator capacity outside a project explains itself' "$CLI" capacity)
 n=$((n + 1))
 B=$PRIMARY_FACILITATOR_LOCAL_DIR/bin

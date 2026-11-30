@@ -76,7 +76,9 @@ one machine instead of all.
 | `make cluster-join` | Install the k3s agent on each checked node and join it; label it. |
 | `make cluster-services` | Apply the namespace and the priority classes for test runs. |
 | `make cluster-registry` | Run the image registry on the primary and point every node at it. |
-| `make cluster-status` | Nodes, readiness, allocatable vs. requested CPU and memory, registry. |
+| `make cluster-status` | Nodes, readiness, allocatable vs. requested CPU and memory, the registry, and a `machines:` report: the record against the cluster, with the fix for each machine that is not simply working. |
+| `make node-reserve NODE=…` | Record what a machine keeps back from test jobs; `cluster-join` applies it. |
+| `make primary-backup TO=…` | One private archive of `config/local/`. |
 | `make cluster-leave NODE=…` | Drain, delete the node, run k3s's own agent uninstaller there. |
 | `make cluster-destroy` | `cluster-leave` for all, then uninstall the server. Asks to confirm. |
 | `make node-poweroff` | Power off every cluster node, never the primary. Refuses while test runs execute there (`FORCE=1` overrides), asks to confirm, takes each node out of scheduling first. |

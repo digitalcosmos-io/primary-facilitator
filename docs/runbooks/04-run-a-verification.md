@@ -23,6 +23,11 @@ primary-facilitator run <stage> --detach           # submit and return
 primary-facilitator run <stage> --json             # one JSON object with the verdict on standard output
 ```
 
+**Several stages at once.** `make test-run` without `STAGE=` runs every stage of the profile:
+stages that do not need each other are submitted together and run side by side on whatever
+machines have room; a stage that names others in `needs` starts after they pass. If a stage
+fails, the stages waiting on that round are not started, and the command says which.
+
 The first run after the profile or the runner changed rebuilds and pushes the image first; that
 takes a minute or two and is printed.
 
@@ -31,20 +36,26 @@ takes a minute or two and is printed.
 | Exit code | Verdict | Meaning | What to do |
 |---|---|---|---|
 | 0 | `passed` | The stage's command succeeded | — |
-| the stage's own (1–89, 94+) | `failed` | The code under test failed the stage | Read the log; fix the code |
+| the stage's own (1–89, 100+) | `failed` | The code under test failed the stage, or the stage refused in its own way | Read the log |
 | 90 | `infrastructure` | The commit could not be fetched | Runbook 6 |
 | 91 | `infrastructure` | Bad job input (a secret file not mounted, a bad setting) | `make project-check` |
 | 92 | `infrastructure` | The job's Docker daemon did not start | Run again; then runbook 6 |
 | 93 | `infrastructure` | No verdict: out of memory, over the time limit, image not pullable, node lost | The line before says which |
-| 3 | — | No usable facilitator | `primary-facilitator discover` gives the reason |
+| 94 | — | No usable facilitator | `primary-facilitator discover` gives the reason |
+| 95 | — | The command was used wrongly | The message says how |
+| 96 | — | The project could not be prepared on the cluster (image, namespace) | The message names the step; runbook 6 |
 
-**90 to 93 are never about the code.** Do not change code because of them.
+**90 to 99 are never about the code.** Do not change code because of them.
+
+A run tests the **commit** the tree is on. `primary-facilitator run` says so when something is
+uncommitted; the project's own verify command (the consumer helper) then runs locally instead.
 
 ## Find a run again
 
 ```sh
 primary-facilitator status            # runs of this project: stage, size, state, machine, seconds
-primary-facilitator logs <run id>     # from the pod, or from the copy kept on the primary once it is gone
+primary-facilitator logs <run id>     # the full log: from the pod, or the copy kept on the primary once it is gone
+primary-facilitator wait <run id>     # follow a detached or interrupted run to its verdict; exits with its code
 primary-facilitator cancel <run id>
 make test-queue      # across projects: free capacity, running / pending, why a run waits
 ```

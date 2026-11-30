@@ -41,6 +41,12 @@ make node-reboot                # or NODE=<name>; waits for each to come back, t
 k3s starts with the machine. While it was off, running jobs continued and nothing new could
 start. Afterwards: `make cluster-status`, and `primary-facilitator discover` from a project.
 
+## See what state every machine is in
+
+`make cluster-status` prints a `machines:` line and, under it, one line per machine that is not
+simply working, each with the command that fixes it: powered off, joined but not answering,
+out of scheduling, recorded but not joined, in the cluster but not recorded.
+
 ## Change a cluster setting
 
 1. Edit `config/local/cluster.conf`.
@@ -65,8 +71,15 @@ The registry and the control plane live on the primary's disk.
 
 ## Keep a copy of the local configuration
 
-`config/local/` holds the fleet key, the cluster credentials and the profiles. Losing it means
-enrolling every machine again. Copy it somewhere private; it is never committed.
+`config/local/` holds the fleet key, the cluster credentials, the profiles and any project
+secrets. Losing it means enrolling every machine again. It is never committed.
+
+```sh
+make primary-backup TO=/path/outside/this/repository   # one private archive, mode 600
+```
+
+The archive is as sensitive as what it holds. To restore on this machine:
+`tar -xzf <archive> -C config`.
 
 ## Verify this repository after changing it
 

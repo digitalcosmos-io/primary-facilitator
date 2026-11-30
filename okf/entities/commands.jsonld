@@ -383,6 +383,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdNodeReserve",
+   "@type": "okf:Entity",
+   "label": "make node-reserve",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Change what NODE=<name> keeps back from test jobs: RESERVE_CPU=1 RESERVE_MEM=2Gi (apply with cluster-join)",
+   "path": "make/node.mk",
+   "subsystem": "primary-facilitator:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdNodeResume",
    "@type": "okf:Entity",
    "label": "make node-resume",
@@ -415,6 +433,24 @@
     {
      "predicate": "runs",
      "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPrimaryBackup",
+   "@type": "okf:Entity",
+   "label": "make primary-backup",
+   "kind": "command",
+   "group": "primary",
+   "status": "done",
+   "description": "Archive the local configuration (fleet key, cluster credentials, profiles, secrets) to TO=<directory>",
+   "path": "make/primary.mk",
+   "subsystem": "primary-facilitator:PrimarySetup",
+   "source": "make/primary.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPrimary"
     }
    ]
   },
@@ -660,6 +696,24 @@
    "group": "test",
    "status": "done",
    "description": "Runs of a project: stage, size, state, node, duration [PROJECT=…]",
+   "path": "make/test.mk",
+   "subsystem": "primary-facilitator:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptTest"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdTestWait",
+   "@type": "okf:Entity",
+   "label": "make test-wait",
+   "kind": "command",
+   "group": "test",
+   "status": "done",
+   "description": "Follow a run submitted earlier to its end and exit with its code: RUN=<id> [PROJECT=…]",
    "path": "make/test.mk",
    "subsystem": "primary-facilitator:TestJobs",
    "source": "make/test.mk",

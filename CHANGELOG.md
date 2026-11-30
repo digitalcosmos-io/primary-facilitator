@@ -24,7 +24,18 @@ First usable shape, exercised on one lab of a primary and four machines.
 
 - **Since the first cluster**: `node-wake` (wake-on-LAN, with the hardware address recorded by
   `node-check`); `cluster-leave FORCE=1` for a machine that no longer answers; `fetch_refs`
-  brings other branches into a job as `origin/<branch>`; a job has a neutral git identity.
+  brings other branches into a job as `origin/<branch>`; a job has a neutral git identity;
+  stages that do not need each other run side by side; `cluster-status` reports each machine
+  that is not simply working and the command that fixes it; `primary-backup` and `node-reserve`.
+
+- **From the first project's review of the consumer kit**: exit codes 90 to 99 are reserved and
+  the command's own moved there (94 not usable, was 3; 95 used wrongly; 96 could not prepare);
+  `--field` prints single values so nothing parses JSON; `wait` follows a run submitted earlier;
+  the helper runs locally when the tree has uncommitted changes (the cluster tests a commit),
+  names the run id first and says the run continues when it is stopped, has a `version`
+  subcommand and ships with its own suite; a job's clone is removed when its stage ends;
+  `fetch_refs` takes a pattern. Fixed: with `fetch_refs` set, a job checked out the last branch
+  fetched instead of its own commit.
 
 **Naming, before anything is released**: every identifier now carries the full name —
 the command `primary-facilitator` (`pf` remains as a typing alias), `.primary-facilitator/`,

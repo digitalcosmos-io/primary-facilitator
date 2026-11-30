@@ -1,5 +1,8 @@
 #@ primary This machine: the primary facilitator
-.PHONY: primary-check primary-init primary-install-cli primary-uninstall-cli
+.PHONY: primary-backup primary-check primary-init primary-install-cli primary-uninstall-cli
+
+primary-backup: ## Archive the local configuration (fleet key, cluster credentials, profiles, secrets) to TO=<directory>
+	@scripts/primary.sh backup
 
 primary-check: ## Read-only table: does this machine have what the primary needs (tools, ports, address, configuration)
 	@scripts/primary.sh check

@@ -18,8 +18,8 @@ project's own gate scripts.
 | A1 | In the project: `primary-facilitator project init` | `.primary-facilitator/project.conf` exists |
 | A2 | Edit it: one `stage.<name>.command` per command, with `cpus` and `memory` (start small: these stages use little memory and as many CPUs as they are given) | `primary-facilitator discover` says `usable` |
 | A3 | `primary-facilitator capacity` | each stage shows a size and "N run(s) fit now" |
-| A4 | `primary-facilitator run <stage>` | the log streams; the exit code is the stage's |
-| A5 | Copy `consumer/primary-facilitator.sh` (and `primary-facilitator.mk`) into the project and wrap **one** verify entry point | with `PRIMARY_FACILITATOR_MODE=local` it behaves exactly as before; without it, the command prints `[primary-facilitator] … running on the cluster` |
+| A4 | `primary-facilitator run <stage>` from a committed tree | the log streams; the exit code is the stage's. A stage's command should not exit with 90 to 99: those are reserved |
+| A5 | Copy `consumer/primary-facilitator.sh`, its suite `test-primary-facilitator.sh` and `primary-facilitator.mk` into the project, run the suite, and wrap **one** verify entry point. **Wrap outside the project's own test lock**: the local command after `--` takes the lock, the helper does not | with `PRIMARY_FACILITATOR_MODE=local` it behaves exactly as before; without it, a committed tree prints `[primary-facilitator] <stage>: run <id> on the cluster` and a tree with uncommitted changes prints `running locally (uncommitted changes…)` |
 | A6 | Add `consumer/agent-instructions.md` to the project's agent guidance. If the project blocks commands by a hook, allow the wrapped command | an agent session runs the verify command and reads the verdict as usual |
 
 **Expect some checks to fail in a job that pass on your machine.** A job has one commit of the
@@ -34,10 +34,31 @@ fetch_refs = main                               # when a stage compares with the
 ```
 
 A job also has a neutral git identity (`primary-facilitator job`), so commands that commit or
-tag inside a test fixture work; it is not the author of anything real.
+tag inside a test fixture work; it is not the author of anything real. A check that the
+author of the project's own commits is a particular person is not satisfied by it and stays
+in the local stage.
+
+`fetch_refs` takes a pattern (`*` for every branch, `release/*`). It costs a fetch of everything
+it matches on every run, so a check that reads every open branch is usually better left in
+the local stage than paid for by every stage.
 
 Measured on a first project: of 122 gate checks, 112 passed in a job with full history; the
 other 10 needed refs, identity or the code host, or were not yet explained.
+
+### Why the lock goes inside
+
+A project that allows one local test run at a time usually takes a host-wide lock in its verify
+command. If that lock is taken around the helper, a stage running on the cluster holds it for
+the whole job, and every other session on the machine queues behind a run that is not using the
+machine. Inside the local command, only a run that really is local takes it — including the
+fallback after a cluster failure.
+
+### An agent with a time limit
+
+A command an agent starts may be cut off after some minutes. The run is not: its id is on the
+first `[primary-facilitator]` line, and `primary-facilitator wait <id>` follows it to the same
+verdict. A project whose agents are limited this way lets its verify command, not the agent,
+decide how to wait.
 
 ## Stage B — sizes (medium)
 

@@ -79,11 +79,26 @@ expect 0 '^count=1$' 'by default a job fetches the commit alone' run 'echo count
 expect 0 '^count=2$' 'PRIMARY_FACILITATOR_FETCH_DEPTH=0 fetches the history too' run 'echo count=$(git rev-list --count HEAD)' -e PRIMARY_FACILITATOR_FETCH_DEPTH=0
 expect 91 'must be a number' 'a fetch depth that is not a number is bad input' run 'true' -e PRIMARY_FACILITATOR_FETCH_DEPTH=all
 git -C "$CO" branch release/next HEAD~1
-expect 0 '^trunk=1 next=1$' 'fetch_refs brings other branches into the job as origin/<branch>' \
-  run 'echo trunk=$(git rev-list --count origin/main) next=$(git rev-list --count origin/release/next)' -e 'PRIMARY_FACILITATOR_FETCH_REFS=main release/next'
+expect 0 "^trunk=1 next=1 head=$REF\$" 'fetch_refs brings other branches into the job as origin/<branch>, and the job still tests its own commit' \
+  run 'echo trunk=$(git rev-list --count origin/main) next=$(git rev-list --count origin/release/next) head=$(git rev-parse HEAD)' -e 'PRIMARY_FACILITATOR_FETCH_REFS=main release/next'
 expect 90 'could not fetch branch nope' 'a branch that does not exist is a fetch failure' run 'true' -e PRIMARY_FACILITATOR_FETCH_REFS=nope
 expect 91 'not a branch name' 'a branch name with odd characters is bad input' run 'true' -e 'PRIMARY_FACILITATOR_FETCH_REFS=main;id'
 expect 0 'primary-facilitator job <job@primary-facilitator.invalid>' 'a job has a neutral git identity' run 'git var GIT_AUTHOR_IDENT'
+git -C "$CO" branch release/older HEAD~1
+expect 0 'fetched origin/release/\*: 2 branches' 'a pattern in fetch_refs brings every matching branch' \
+  run 'git for-each-ref --format="%(refname:short)" refs/remotes/origin | sort | tr "\n" " "' -e 'PRIMARY_FACILITATOR_FETCH_REFS=release/*'
+grep -q 'origin/release/next origin/release/older' "$OUT" || fail "the pattern did not fetch both branches"
+ok 'both branches under the pattern are in the job'
+git -C "$CO" worktree add -q "$PRIMARY_FACILITATOR_LOCAL_DIR/wt" -b work/in-worktree
+git -C "$PRIMARY_FACILITATOR_LOCAL_DIR/wt" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'only in a linked worktree'
+WREF=$(git -C "$PRIMARY_FACILITATOR_LOCAL_DIR/wt" rev-parse HEAD)
+chmod -R a+rX "$CO"
+expect 0 'only in a linked worktree' "a job fetches a commit that exists only in a linked worktree, from the main checkout's repository" \
+  run 'git log -1 --format=%s' -e PRIMARY_FACILITATOR_REF="$WREF"
+W=$PRIMARY_FACILITATOR_LOCAL_DIR/work && mkdir -p "$W" && chmod 777 "$W"
+expect 7 'finished with exit code 7' 'a failing stage ends as before' run 'sh -c "exit 7"' -v "$W:/work"
+[ -z "$(ls -A "$W")" ] || fail "the clone and its secret file outlived the stage: $(ls -A "$W")"
+ok 'the clone, with the secret file placed in it, is gone when the stage ends, also after a failure'
 expect 0 'Compose' 'the image carries the Docker client with compose' \
   docker run --rm --entrypoint docker "$IMG" compose version
 printf 'all %d checks passed\n' "$n"

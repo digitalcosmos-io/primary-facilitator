@@ -18,9 +18,10 @@ else is needed. New capacity is used by the next run.
 
 ## Change what a machine keeps back — written
 
-Edit its `node` line in `config/local/cluster.conf` (the last two fields are CPU and memory
-reserve), then `make cluster-join NODE=<name>`: it rewrites the setting and restarts the agent
-there. Running jobs on that machine are not interrupted by an agent restart.
+```sh
+make node-reserve NODE=lab-host-b RESERVE_CPU=500m RESERVE_MEM=1Gi   # records it; give one value or both
+make cluster-join NODE=lab-host-b                                    # applies it: restarts the agent there
+``` Running jobs on that machine are not interrupted by an agent restart.
 
 ## Remove a machine from the cluster — written, not yet run for real
 

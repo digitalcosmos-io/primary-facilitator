@@ -82,30 +82,65 @@ in one line.
 
 ## The interface (contract 1)
 
-Everything a consumer may call. Human output on a terminal, `--json` for programs; the JSON
-shapes are the contract and change only with its number.
+Everything a consumer may call. Human output on a terminal. For a program: `--json` prints the
+whole answer, and `--field NAME[,NAME…]` prints just those values, one per line, so that
+nothing has to parse JSON (`primary-facilitator discover --field contract,usable,reason`). The
+field names and the exit codes are the contract and change only with its number.
 
 | Command | Answers | Exit |
 |---|---|---|
-| `primary-facilitator discover` | Presence, contract, cluster state, capabilities, whether this project is ready | 0 usable · 3 not usable (reason in the output) |
-| `primary-facilitator capacity` | Per node: allocatable and free. Per stage of this project: sizes, which one a run would get now, how many runs fit at once. For the primary itself: CPUs and memory free for local work. One line of advice: how many runs to start now. | 0 |
-| `primary-facilitator run <stage> [--ref R] [--size S] [--priority P] [--detach]` | Submits one stage of one commit; streams the log; with `--json`, one object per event and a final verdict | the stage's own code · 90–93 infrastructure, never a test verdict |
-| `primary-facilitator status [--run ID]` · `primary-facilitator logs ID` · `primary-facilitator cancel ID` | Runs of this project | 0 |
-| `primary-facilitator doctor` | Is this installation healthy, in one table | 0 · 1 |
+| `primary-facilitator discover` | Presence, contract, cluster state, capabilities, whether this project is ready; for the tree it runs in: the commit, whether anything is uncommitted, and where jobs fetch commits from | 0 usable · 94 not usable (the reason is in the answer) |
+| `primary-facilitator capacity` | Per node: allocatable and free. Per stage: sizes, which one a run would get now, how many runs can start now (`runs_now`). For the primary itself: CPUs and memory free for local work | 0 |
+| `primary-facilitator run <stage> [--ref R] [--size S] [--priority P] [--detach]` | Submits one stage of one commit and follows it; `--detach` submits and returns the run id | the stage's own code |
+| `primary-facilitator wait <run>` | Follows a run submitted earlier to its end | the stage's own code |
+| `primary-facilitator status` · `logs <run>` · `cancel <run>` | Runs of this project; the full log of a run, also after it finished | 0 |
+| `primary-facilitator version` · `doctor` | The installation and its contract number; its health | 0 · 1 |
+
+**Exit codes 90 to 99 are reserved**: they are never a verdict on the code under test, and a
+stage's own command should not use them.
+
+| Code | Meaning |
+|---|---|
+| 90 | The commit could not be fetched |
+| 91 | Bad job input: a secret file not mounted, a setting that is not what it should be |
+| 92 | The job's Docker daemon did not start |
+| 93 | The run ended without a verdict: out of memory, over the time limit, image not pullable, node lost |
+| 94 | No usable facilitator here (`discover`, and every command that needs one) |
+| 95 | The command was used wrongly |
+| 96 | The project could not be prepared on the cluster |
+
+Every other code, 1 to 89 included, is the stage's own: a gate that exits 2 for "could not
+run" or 3 for a refusal comes back as 2 or 3.
 
 Rules of the interface:
 
-- **Infrastructure failures are never test failures.** A commit that could not be fetched, a
-  node that died, a run evicted: distinct exit codes and a distinct `verdict` (`lost`,
-  `infrastructure`), so a workflow retries or falls back instead of filing a defect.
+- **A run tests a commit, never a working tree.** `run` resolves the tree it is started in to
+  its commit and says so when something there is uncommitted. A verify command that would
+  otherwise test the working tree must not send a stage to the cluster while the tree is dirty;
+  the consumer helper enforces exactly that.
+- **A linked worktree is tested as itself.** `run` from a worktree takes that worktree's commit,
+  not the main checkout's. With `pipeline_source = primary` the job fetches it from the primary's
+  repository, which holds the commits of every worktree, so it does not have to be pushed. With
+  `pipeline_source = pushed-ref` only a pushed commit can be fetched; an unpushed one ends as
+  exit 90. `discover --field project.commits_from` says which applies.
+- **A job's clone does not outlive its stage.** The clone and every secret file placed in it are
+  removed when the stage ends, after a pass and after a failure. A stage that is killed
+  outright (out of memory, over its time limit) cannot clean up; the facilitator then deletes
+  the whole pod at once. `cancel` deletes the pod. A finished run's pod, by then without its
+  clone, is deleted a day later (`run_ttl_hours`); what the job's own Docker daemon held goes
+  with the pod. No clone is ever reused by another job.
+- **Infrastructure failures are never test failures.** The codes above and a distinct
+  `verdict` (`infrastructure`), so a workflow retries or falls back instead of filing a defect.
+- **A run that is being followed survives its follower.** If the command that follows a run is
+  stopped, the run continues; `wait`, `logs` and `cancel` reach it by its id, which is printed
+  at submission.
 - **A run tells the stage what it was given** (`PRIMARY_FACILITATOR_SIZE`, `PRIMARY_FACILITATOR_CPUS`,
-  `PRIMARY_FACILITATOR_MEMORY_MB`) — today.
+  `PRIMARY_FACILITATOR_MEMORY_MB`).
 - **Nothing in the interface takes a secret.** Secrets are local to the facilitator and reach a
   job as mounted files; a consumer never passes one.
 - **Idempotent preparation is hidden behind `run`.** Before every run the runner image is
   checked (a no-op when nothing changed, and what notices a change in the runner itself);
-  the namespace and the source service are applied again when the profile or the image changed. `discover` says what is missing
-  when the operator must act (a secret file the manifest names, a decision not yet taken).
+  the namespace and the source service are applied again when the profile or the image changed.
 
 ## The manifest (in the project)
 
@@ -133,7 +168,7 @@ what makes a project runnable; this is the wiring.
 |---|---|---|
 | The manifest | `.primary-facilitator/project.conf` | Declares stages and sizes once |
 | A presence check | The project's health check | One optional row: facilitator present, contract, cluster state |
-| An executor switch | The project's verify entry points | `local` (today) or `facilitator`: the same command line either runs the gate here or calls `primary-facilitator run` and returns its verdict. Chosen by an environment variable, defaulting to `local` unless `discover` succeeds and the project opts in |
+| An executor switch | The project's verify entry points | `PRIMARY_FACILITATOR_MODE=auto` (default), `local` or `cluster`: the same command line runs the stage on the cluster or runs the local command and returns its verdict. With uncommitted changes `auto` stays local, because the cluster would test the commit and not the tree |
 | Size awareness | The stack's limits and the test runners' worker counts | Read the three budget variables when set (`docs/findings/stack-sizing.md`) |
 | Capacity awareness | The workflow that fans agents out | Ask `primary-facilitator capacity` how many verifications can run now instead of using a fixed number; the local test lock stops being the limit |
 | A graph node | The project's own knowledge graph | One node for "verification executor", with an edge to this repository's graph (`okf/`), so both graphs merge |

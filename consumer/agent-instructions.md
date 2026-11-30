@@ -4,16 +4,30 @@
 
 This project can run its verification stages on a primary-facilitator cluster when one is
 installed on this machine. **You do not choose where a stage runs.** Run the project's ordinary
-verify command; it decides, and it prints one line starting with `[primary-facilitator]` saying where
-the stage ran and why.
+verify command; it decides, and it prints one line starting with `[primary-facilitator]` saying
+where the stage ran and why.
 
-- **The verdict is the same wherever it ran.** Read the exit code and the log as you always do.
-- **`[primary-facilitator] … running locally (…)` is normal**, not a problem to fix: no facilitator is
-  installed, its cluster is off, or this project is not set up for it.
-- **Exit codes 90 to 93 are the cluster's, never the code's.** Do not change code because of
-  them. Under the default setting the stage is re-run locally by itself.
-- **Do not call `primary-facilitator`, `kubectl` or `docker` to work around a failed run**, and do not edit
-  `.primary-facilitator/project.conf` to make a stage pass. That file describes the stages; changing it
-  is a change to how this project is verified and is reviewed like one.
-- **To see what is free** before starting several verifications at once: `primary-facilitator capacity`. When it
-  says a stage "would queue", starting more runs of it gains nothing.
+- **The cluster tests the commit; a local run tests the working tree.** They are the same only
+  when nothing is uncommitted. With uncommitted changes the verify command runs locally and says
+  so: that is correct, not a fault. Commit first if you want the cluster to do the work.
+- **`[primary-facilitator] … running locally (…)` is normal**, not a problem to fix: none is
+  installed, its cluster is off, this project is not set up for it, or the tree is not committed.
+- **Exit codes 90 to 99 are never about the code.** Do not change code because of them. Under the
+  default setting a cluster failure is followed by a local run by itself.
+- **If your command is cut off, the run continues on the cluster.** Its id is on the first
+  `[primary-facilitator]` line. Read it with `primary-facilitator logs <id>`; do not start it again.
+
+Commands you may call, which only read:
+
+| Command | Tells you |
+|---|---|
+| `primary-facilitator discover` | whether a cluster is usable here, and why not |
+| `primary-facilitator capacity` | what is free; "would queue" means starting more runs of that stage gains nothing |
+| `primary-facilitator status` | the runs of this project |
+| `primary-facilitator logs <id>` | the full log of a run, also after it has finished |
+
+Commands you must not call: `primary-facilitator run`, `primary-facilitator wait` and
+`primary-facilitator cancel` (the verify command starts and follows runs, under this project's
+rules), and `kubectl` or `docker` to work around a failed run. Do not edit
+`.primary-facilitator/project.conf` to make a stage pass: that file describes how this project
+is verified, and changing it is reviewed like any other change to that.

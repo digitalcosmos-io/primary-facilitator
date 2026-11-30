@@ -295,7 +295,7 @@
    ]
   },
   {
-   "@id": "primary-facilitator:TestPf",
+   "@id": "primary-facilitator:TestCli",
    "@type": "okf:Entity",
    "label": "cli.sh",
    "kind": "test",
@@ -342,6 +342,24 @@
    "source": "consumer/primary-facilitator.sh",
    "verify": "make dev-lint dev-test",
    "relatesTo": []
+  },
+  {
+   "@id": "primary-facilitator:ConsumerHelperSuite",
+   "@type": "okf:Entity",
+   "label": "test-primary-facilitator.sh",
+   "kind": "script",
+   "path": "consumer/test-primary-facilitator.sh",
+   "description": "The helper's own assertion suite, copied with it: every guarantee of the helper as a case, against a stub command it writes itself.",
+   "subsystem": "primary-facilitator:ConsumerInterface",
+   "partOf": "primary-facilitator:DirConsumer",
+   "source": "consumer/test-primary-facilitator.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ConsumerHelper"
+    }
+   ]
   },
   {
    "@id": "primary-facilitator:CliPf",

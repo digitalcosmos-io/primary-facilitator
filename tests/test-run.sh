@@ -19,7 +19,11 @@ expect fail 'no runner image' 'test-run refuses without a runner image' make -s 
 mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state/images"
 echo 'primary-facilitator/example-project-runner:abc123' >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/images/example-project"
 expect fail 'not a commit' 'test-run refuses a ref that is not a commit' make -s test-run DRY_RUN=1 REF=nonsense
+printf 'stage.lint.command = make lint\nstage.lint.cpus = 1\nstage.lint.memory = 1Gi\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 expect 0 'stage unit of' 'test-run DRY_RUN prints every stage' make -s test-run DRY_RUN=1
+grep -q 'wave 1 of 2, run unit-' "$OUT" && grep -q 'wave 1 of 2, run lint-' "$OUT" && grep -q 'wave 2 of 2, run integration-' "$OUT" ||
+  fail "independent stages are not in one wave, or a stage is not after what it needs"
+ok 'stages that do not need each other share a wave; a stage comes after what it needs'
 [ "$(grep -n 'run unit-' "$OUT" | cut -d: -f1)" -lt "$(grep -n 'run integration-' "$OUT" | cut -d: -f1)" ] || fail "a stage ran before the stage it needs"
 ok 'stages are ordered by their needs'
 grep -q 'stage integration .* size large = 6 CPU / 10Gi' "$OUT" || fail "the largest size that fits was not chosen"
@@ -30,11 +34,11 @@ grep -q 'priorityClassName: primary-facilitator-new' "$OUT" || fail "wrong defau
 ok 'the job names the image, the size and the default priority'
 [ "$(grep -c 'privileged: true' "$OUT")" = 1 ] || fail "exactly the stage with inner_docker must get a Docker daemon"
 ok 'only the stage that asks for it gets a private Docker daemon'
-[ "$(grep -c 'appArmorProfile: {type: Unconfined}' "$OUT")" = 2 ] || fail "every stage container must be able to signal its children"
+[ "$(grep -c 'appArmorProfile: {type: Unconfined}' "$OUT")" = 3 ] || fail "every stage container must be able to signal its children"
 ok 'every stage container can signal its own children'
 grep -q 'name: PRIMARY_FACILITATOR_FETCH_DEPTH, value: "1"' "$OUT" || fail "the fetch depth is not handed to the job"
 ok 'the job is told how much history to fetch'
-[ "$(grep -c '^    | kind: Job$' "$OUT")" = 2 ] || fail "expected two jobs"
+[ "$(grep -c '^    | kind: Job$' "$OUT")" = 3 ] || fail "expected three jobs"
 ok 'one job per stage'
 sed -i.bak 's|^fetch_refs =.*|fetch_refs = main|' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 expect 0 'name: PRIMARY_FACILITATOR_FETCH_REFS, value: "main"' 'the job is told which other branches to fetch' make -s test-run DRY_RUN=1 STAGE=unit
