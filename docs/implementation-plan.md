@@ -221,12 +221,16 @@ Added since the first runs, each from something that went wrong for real:
 - **`ON_PRIMARY=1` / `--on-primary` runs a stage on the primary itself**, for when the lab is
   off. Run for real; it is how `wait`, the retry and `fetch_refs` were proven with the lab off.
 
-Still to build: (0) the project's stack images in the cluster registry so a job pulls instead
-of building;
+- **A project's images in the cluster registry**: `make image-mirror` puts an image there, and a
+  job's own Docker daemon pulls it through `PRIMARY_FACILITATOR_REGISTRY`. Run for real.
+- **Only the stages a commit needs**: the profile's `changed_stages` command names them and
+  `run --changed` (or `STAGES="a b"`) runs those. Tested as a plan.
+- **With a private Docker daemon the runner keeps at least 512Mi** of the size: a fifth of a
+  small size was not enough to hold the clone.
+
+Still to build: (0) a cache for images a job's Docker daemon pulls from the public registry;
 (a) `exclusive` stages; (b) retry of a run lost
-with its node, and at the next size after running out of memory; (c) a pull-through image
-cache; (d) storage limits on a job's inner Docker data; (e) one job per changed segment, from
-the project's own listing of what a commit touches.
+with its node, and at the next size after running out of memory; (c) storage limits on a job's inner Docker data.
 
 Done when: an agent session on the primary runs its full gate through `test-run`, the primary's
 load stays flat, and two runs execute at once on different nodes. The second half is met; the

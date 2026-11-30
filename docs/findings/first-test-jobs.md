@@ -113,6 +113,19 @@ tested as text:
   fetching a large repository, before its own command started. A stage's memory has to cover
   the clone as well.
 
+## An image from the cluster registry, inside a job
+
+A small image was put in the cluster registry with `image-mirror`, and a stage with its own
+Docker daemon pulled and ran it from the registry's address, 26 seconds end to end. Two things
+came out of it:
+
+- **The first attempt died before the stage started.** With a private Docker daemon the runner
+  container was given a fifth of the stage's size; of 1Gi that is about 200Mi, and fetching a
+  large repository needs more. The runner now keeps at least 512Mi (or half of a size too small
+  for that), and the daemon the rest.
+- **The job's Docker daemon is told the registry's real address**, not the cluster-wide name:
+  that name is only known to the nodes' own container runtime.
+
 ## Open
 
 - The stage that matters, the project's "verify what changed" with its local stack inside the

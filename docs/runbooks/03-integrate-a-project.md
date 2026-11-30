@@ -78,6 +78,7 @@ Without this, the cluster runs a suite no faster than a laptop does.
 | C1 | A **test composition** of the stack: only the services a stage needs, no development servers or admin tools | it starts on a developer machine with one command |
 | C2 | It starts **without a terminal, in a fresh clone** | run it in an empty directory, as a different user |
 | C3 | Mark the stage `stage.<name>.inner_docker = 1` | the job log shows `Docker daemon ready`, then the stack coming up |
+| C3a | **Put the stack's images in the cluster registry** instead of building them in every job: on the primary, `make image-mirror IMAGE=<image> AS=<name:tag>` for each. In the job, pull `$PRIMARY_FACILITATOR_REGISTRY/primary-facilitator/<project>/<name:tag>` and tag it as the name the stack expects, before bringing the stack up | the job log shows the pull from the registry's address, not a build |
 | C4 | **Decide, per file, which gitignored inputs the stage needs**, and provide test values, not production-shaped ones. Name them in the manifest (`secret_file.<id>.target`); put the files in the facilitator's `config/local/secrets/<project>/` | `make project-check` lists each as `ok`; nothing appears in any log |
 | C5 | Run one suite end to end, the smallest first | `primary-facilitator run <stage>` returns the suite's own verdict |
 | C6 | Remove the project's host-wide test lock from the path a job takes, or confirm it is harmless there | two runs of the stage execute at once on two machines |
@@ -85,14 +86,20 @@ Without this, the cluster runs a suite no faster than a laptop does.
 C4 is the operator's decision and nobody else's: whatever is named there is copied to every
 machine that runs a job of the project.
 
-## Stage D — what changed, not everything (later)
+## Stage D — what changed, not everything
 
-When the project can list what a commit touches, declare one stage per independent part and
-run only those. This is where several machines pay off. It needs support that is still planned
-here (`../implementation-plan.md`, stage 7).
+When the project can list what a commit touches, run only those stages.
+
+| # | Do | Check |
+|---|---|---|
+| D1 | Declare one stage per independent part of the project in the manifest | `primary-facilitator capacity` lists them |
+| D2 | Give the manifest a `changed_stages` command: run in the tree, it prints the names of the stages the current commit needs, one per line, and nothing when none is needed. It is the project's own listing, in the manifest's stage names | run it by hand in a worktree with a change |
+| D3 | `primary-facilitator run --changed` | only those stages are submitted; the ones that do not need each other run side by side; with nothing printed it says "nothing to run" and succeeds |
+
+A stage that another needs but that the commit did not touch is taken as passed: the listing
+decides what runs.
 
 ## What is still missing on the facilitator's side
 
-- The project's stack images in the cluster registry, so a job pulls instead of building.
 - A cache for images the job's Docker daemon pulls from the public registry.
-- One job per changed part, and independent stages side by side.
+- Stages side by side has only been checked as a plan; it has not run on several machines.

@@ -42,9 +42,13 @@ fetch_url() {
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
-  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm
+  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry
   image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
   [ -n "$image" ] || die "no runner image for $PROJECT: make image-build image-push"
+  # Where the job's own Docker daemon finds images this project put in the cluster registry
+  # (make image-mirror): the registry's real address, since that daemon knows no cluster names.
+  registry=$(cat "$STATE/primary" 2>/dev/null || true)
+  [ -z "$registry" ] || registry=$registry:$(registry_port)
   command=$(pget "stage.$stage.command")
   inner=$(pget "stage.$stage.inner_docker")
   node_label=$(pget "stage.$stage.node_label")
@@ -54,7 +58,13 @@ manifest() {
   for sid in $(secret_ids); do secret_files="$secret_files$sid=$(pget "secret_file.$sid.target") "; done
   # With a private Docker daemon the containers the stage starts run inside the daemon's
   # container, so it gets most of the size; the runner keeps a fifth.
-  if [ "$inner" = 1 ]; then rc=$((mc / 5)) rm=$((mi / 5)) dc=$((mc - mc / 5)) dm=$((mi - mi / 5)); else rc=$mc rm=$mi; fi
+  # The runner still has to hold the clone and the stage's own command: at least 512Mi of the
+  # size, or half of a size too small for that.
+  if [ "$inner" = 1 ]; then
+    rc=$((mc / 5)) rm=$((mi / 5))
+    [ "$rm" -ge 512 ] || rm=$((mi / 2 < 512 ? mi / 2 : 512))
+    dc=$((mc - rc)) dm=$((mi - rm))
+  else rc=$mc rm=$mi; fi
   cat <<YAML
 apiVersion: batch/v1
 kind: Job
@@ -91,7 +101,7 @@ $(if [ "$inner" = 1 ]; then cat <<DIND
         - name: docker
           image: $DIND_IMAGE
           restartPolicy: Always
-          command: ["dockerd", "--host=unix:///primary-facilitator/docker/docker.sock", "--group=10001"]
+          command: ["dockerd", "--host=unix:///primary-facilitator/docker/docker.sock", "--group=10001"$([ -z "$registry" ] || printf ', "--insecure-registry=%s"' "$registry")]
           securityContext: {privileged: true}
           resources:
             requests: {cpu: ${dc}m, memory: ${dm}Mi}
@@ -125,6 +135,7 @@ fi)
             - {name: PRIMARY_FACILITATOR_SIZE, value: "$label"}
             - {name: PRIMARY_FACILITATOR_CPUS, value: "$((mc / 1000 > 0 ? mc / 1000 : 1))"}
             - {name: PRIMARY_FACILITATOR_MEMORY_MB, value: "$mi"}
+            - {name: PRIMARY_FACILITATOR_REGISTRY, value: "$registry"}
 $([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix:///primary-facilitator/docker/docker.sock"}\n')
           envFrom:
             - secretRef: {name: env, optional: true}
@@ -212,6 +223,13 @@ follow() {
 ordered_stages() {
   local want=${STAGE:-} all done_list='' wave_list s n ok wave=0
   all=$(stages)
+  # STAGES="a b" runs just those, in the order their needs allow; a stage they need that is not
+  # among them is taken as already passed.
+  if [ -n "${STAGES:-}" ]; then
+    for s in $STAGES; do printf '%s\n' "$all" | grep -qx "$s" || die "no stage '$s' in $PROFILE"; done
+    done_list=" $(printf '%s\n' "$all" | grep -vxF "$(printf '%s\n' $STAGES)" | tr '\n' ' ')"
+    all=$(printf '%s\n' "$all" | grep -xF "$(printf '%s\n' $STAGES)")
+  fi
   if [ -n "$want" ]; then
     printf '%s\n' "$all" | grep -qx "$want" || die "no stage '$want' in $PROFILE"
     printf '1 %s\n' "$want"

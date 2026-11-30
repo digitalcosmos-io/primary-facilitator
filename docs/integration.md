@@ -92,6 +92,7 @@ field names and the exit codes are the contract and change only with its number.
 | `primary-facilitator discover` | Presence, contract, cluster state, capabilities, whether this project is ready; for the tree it runs in: the commit, whether anything is uncommitted, and where jobs fetch commits from | 0 usable · 94 not usable (the reason is in the answer) |
 | `primary-facilitator capacity` | Per node: allocatable and free. Per stage: sizes, which one a run would get now, how many runs can start now (`runs_now`). For the primary itself: CPUs and memory free for local work | 0 |
 | `primary-facilitator run <stage> [--ref R] [--size S] [--priority P] [--detach]` | Submits one stage of one commit and follows it; `--detach` submits and returns the run id | the stage's own code |
+| `primary-facilitator run --changed` | Runs the stages the project's own `changed_stages` command names for this commit, side by side where they do not need each other; nothing named is "nothing to run" | the first failing stage's code · 0 |
 | `primary-facilitator wait <run>` | Follows a run submitted earlier to its end | the stage's own code |
 | `primary-facilitator status` · `logs <run>` · `cancel <run>` | Runs of this project; the full log of a run, also after it finished | 0 |
 | `primary-facilitator version` · `doctor` | The installation and its contract number; its health | 0 · 1 |
@@ -137,6 +138,10 @@ Rules of the interface:
 - **A run that is being followed survives its follower.** If the command that follows a run is
   stopped, the run continues; `wait`, `logs` and `cancel` reach it by its id, which is printed
   at submission.
+- **A job's own Docker daemon can pull from the cluster registry.** Images the operator
+  mirrored there for a project (`make image-mirror`) are at `$PRIMARY_FACILITATOR_REGISTRY/
+  primary-facilitator/<project>/<name:tag>` inside a job, so a stage pulls its stack's images
+  instead of building them or fetching them from outside.
 - **A run tells the stage what it was given** (`PRIMARY_FACILITATOR_SIZE`, `PRIMARY_FACILITATOR_CPUS`,
   `PRIMARY_FACILITATOR_MEMORY_MB`).
 - **Nothing in the interface takes a secret.** Secrets are local to the facilitator and reach a

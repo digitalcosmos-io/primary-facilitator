@@ -95,6 +95,26 @@ cmd_image_list() {
   done
 }
 
+# Put an image this machine already has into the cluster registry under the project's name, so
+# that a job's own Docker daemon can pull it instead of building it or fetching it from outside.
+cmd_image_mirror() {
+  local image=${IMAGE:-} as=${AS:-} target
+  need_project
+  [ -n "$image" ] || die "usage: make image-mirror IMAGE=<an image on this machine> [AS=<name:tag>] [PROJECT=…]"
+  as=${as:-${image##*/}}
+  case $as in *:*) ;; *) as=$as:latest ;; esac
+  [[ $as =~ ^[a-z0-9][a-z0-9._-]*:[A-Za-z0-9._-]+$ ]] || die "AS must look like name:tag, lowercase: $as"
+  target=localhost:$(registry_port)/$LABEL/$PROJECT/$as
+  if dry; then plan @local "docker tag $image $target; docker push $target"; return; fi
+  docker image inspect "$image" >/dev/null 2>&1 || die "no image $image on this machine (docker images)"
+  curl -sf -m 5 -o /dev/null "http://localhost:$(registry_port)/v2/" || die "the cluster registry is not answering; run make cluster-registry"
+  docker tag "$image" "$target"
+  docker push -q "$target" >/dev/null
+  docker rmi "$target" >/dev/null 2>&1 || true
+  say "mirrored $image"
+  say "in a job: \$PRIMARY_FACILITATOR_REGISTRY/$LABEL/$PROJECT/$as   (pull it, then tag it as the name your stack expects)"
+}
+
 # Removes this machine's copies of the project's older runner images; the current one stays.
 cmd_image_prune() {
   local old
@@ -108,7 +128,8 @@ cmd_image_prune() {
 case ${1:-} in
   build) cmd_image_build ;;
   prune) cmd_image_prune ;;
+  mirror) cmd_image_mirror ;;
   push) cmd_image_push ;;
   list) cmd_image_list ;;
-  *) die "usage: $0 build|push|list|prune" ;;
+  *) die "usage: $0 build|push|list|prune|mirror" ;;
 esac

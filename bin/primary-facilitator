@@ -10,6 +10,7 @@ scripts under scripts/, which this command calls.
   primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run]
                                               run one stage of one commit of this repository
                                               (--on-primary: on this machine, for when the lab is off)
+  primary-facilitator run --changed           the stages the project says this commit needs
   primary-facilitator wait RUN                follow a run to its end
   primary-facilitator status | logs RUN | cancel RUN
   primary-facilitator doctor                  is this installation healthy
@@ -317,8 +318,25 @@ def option(flags, name, default=None):
 
 def cmd_run(project, flags):
     stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority", "--field"))), None)
+    chosen = None
+    if "--changed" in flags:
+        # The project says which of its stages a commit needs (profile: changed_stages), by its
+        # own listing of what the commit touches. Run here, in the tree, by the project's tooling.
+        listing = read_conf(project.profile).get("changed_stages") if project.profile else None
+        if not listing:
+            fail("this project's profile names no changed_stages command; run a stage by name instead")
+        done = subprocess.run(listing, shell=True, capture_output=True, text=True)
+        if done.returncode != 0:
+            fail(f"the project's changed_stages command failed (exit {done.returncode}): {done.stderr.strip()[:300]}", NOT_PREPARED)
+        chosen = [line.strip() for line in done.stdout.splitlines() if line.strip() and not line.startswith("#")]
+        if not chosen:
+            print("primary-facilitator: nothing to run: this commit touches no stage", file=sys.stderr)
+            if structured(flags):
+                emit({"contract": CONTRACT, "project": project.name, "run": None, "stage": None, "verdict": "nothing-to-run", "exit_code": 0}, flags)
+            return 0
+        stage = " ".join(chosen)
     if not stage:
-        fail("usage: primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json | --field NAME]")
+        fail("usage: primary-facilitator run STAGE | --changed [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json | --field NAME]")
     on_primary = "--on-primary" in flags
     answer = discovery(project)
     # With the lab off, the operator may still run a stage on the primary itself.
@@ -334,7 +352,9 @@ def cmd_run(project, flags):
     if not dry:
         ensure(project, quiet=as_json)
     env = project.env()
-    env.update({"STAGE": stage, "REF": ref, "PRIORITY": option(flags, "--priority", "new"), "WAIT": "0" if "--detach" in flags else "1"})
+    if chosen:
+        env["STAGES"] = stage
+    env.update({"STAGE": "" if chosen else stage, "REF": ref, "PRIORITY": option(flags, "--priority", "new"), "WAIT": "0" if "--detach" in flags else "1"})
     if on_primary:
         env["ON_PRIMARY"] = "1"
     if option(flags, "--size"):

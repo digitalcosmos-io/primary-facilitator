@@ -61,6 +61,15 @@ echo 'primary-facilitator/example-project-runner:abc123' >"$PRIMARY_FACILITATOR_
 expect 0 'stage unit of' 'primary-facilitator run --dry-run prints the job it would submit' in_project run unit --dry-run
 grep -q "PRIMARY_FACILITATOR_REF, value: \"$(git -C "$CO" rev-parse HEAD)\"" "$OUT" || fail "the run does not test the current commit"
 ok 'the run is for the commit of the directory it was started in'
+expect 95 'names no changed_stages command' 'run --changed needs the project to say what a commit touches' in_project run --changed --dry-run
+git -C "$CO" checkout -q -- . 2>/dev/null || true
+sed -i.bak 's|^changed_stages =.*|changed_stages = printf "integration\\n"|' "$M" && rm -f "$M.bak"
+git -C "$CO" add -A && git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -m manifest
+expect 0 'run integration-' 'run --changed runs the stages the project names for this commit' in_project run --changed --dry-run
+! grep -q 'run unit-' "$OUT" || fail "run --changed ran a stage the project did not name"
+ok 'and no other stage'
+sed -i.bak 's|^changed_stages =.*|changed_stages = true|' "$M" && rm -f "$M.bak"
+expect 0 'nothing to run' 'run --changed with nothing to run says so and succeeds' in_project run --changed --dry-run
 expect 95 'is not a commit here' 'a ref that is not a commit is a usage error, exit 95' in_project run unit --ref nonsense
 expect 95 'usage: primary-facilitator run' 'run without a stage is a usage error, exit 95' in_project run
 (cd "$PRIMARY_FACILITATOR_LOCAL_DIR" && expect fail 'not inside a git repository' 'primary-facilitator capacity outside a project explains itself' "$CLI" capacity)

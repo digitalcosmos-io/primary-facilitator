@@ -46,6 +46,14 @@ printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"
 expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
 expect fail "no size 'huge'" 'an unknown SIZE is refused' make -s test-run DRY_RUN=1 STAGE=integration SIZE=huge
+expect 0 'wave 1 of 1, run lint-' 'STAGES= runs just the stages named' make -s test-run DRY_RUN=1 STAGES="integration lint"
+grep -q 'wave 1 of 1, run integration-' "$OUT" && ! grep -q 'run unit-' "$OUT" || fail "a stage that was not named ran, or a needed stage outside the set was waited for"
+ok 'a stage needed by one of them but not named is taken as passed'
+expect fail "no stage 'nope'" 'an unknown name in STAGES is refused' make -s test-run DRY_RUN=1 STAGES="unit nope"
+echo 192.0.2.1 >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/primary"
+expect 0 'name: PRIMARY_FACILITATOR_REGISTRY, value: "192.0.2.1:5000"' 'a job is told where the cluster registry is' make -s test-run DRY_RUN=1 STAGE=integration
+grep -q -- '--insecure-registry=192.0.2.1:5000' "$OUT" || fail "the job's Docker daemon is not allowed to pull from the cluster registry"
+ok "the job's own Docker daemon may pull from the cluster registry"
 expect 0 'primary-facilitator/role: primary' 'ON_PRIMARY=1 sends the run to the primary, past its taint' make -s test-run DRY_RUN=1 STAGE=integration ON_PRIMARY=1
 grep -q 'key: CriticalAddonsOnly' "$OUT" && grep -q 'image: localhost:5000/primary-facilitator/example-project-runner' "$OUT" && grep -q 'size small' "$OUT" ||
   fail "a run on the primary needs the toleration, the image from localhost and the smallest size"

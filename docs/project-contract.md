@@ -47,7 +47,8 @@ See `docs/findings/stack-sizing.md`.
 - **A test composition of the local stack**: only what a stage needs, started without a terminal.
 - **Per stage, the sizes it can run at** (profile: `stage.<name>.size.<label>.…`), smallest
   first; the facilitator picks by what is free.
-- **A listing of what a commit touches**, so a run is sized by what changed, not for the worst case.
+- **A listing of what a commit touches**, as stage names: the profile's `changed_stages`
+  command. `primary-facilitator run --changed` then runs only those.
 
 ## Being a consumer of an installed facilitator
 
@@ -77,6 +78,7 @@ project must keep working, unchanged, where no facilitator is installed.
 | `PRIMARY_FACILITATOR_SIZE` | the size label chosen for this run or session (`small`, `large`, … as the profile names them) |
 | `PRIMARY_FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
 | `PRIMARY_FACILITATOR_MEMORY_MB` | memory it may plan for |
+| `PRIMARY_FACILITATOR_REGISTRY` | in a job: the address of the cluster registry, for the job's own Docker daemon to pull images the project mirrored there |
 
 The names are fixed (`docs/integration.md` → "Names"). `PRIMARY_FACILITATOR_SIZE`, `_CPUS` and
 `_MEMORY_MB` are what a stage's command reads to choose its worker count.
