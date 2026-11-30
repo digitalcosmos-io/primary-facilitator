@@ -3,7 +3,7 @@
 By symptom. Each entry was met for real unless marked otherwise; the story behind it is in
 `../findings/`.
 
-## `pf discover` says "not usable"
+## `primary-facilitator discover` says "not usable"
 
 | Reason given | Do |
 |---|---|
@@ -11,7 +11,7 @@ By symptom. Each entry was met for real unless marked otherwise; the story behin
 | `the cluster does not answer` | `systemctl status k3s` on the primary; `sudo systemctl restart k3s` |
 | `no test node is ready` | `make cluster-status`. Machines off: power them on, then `make node-resume`. `SchedulingDisabled`: `make node-resume` |
 | `the image registry on this machine is not answering` | Next section |
-| `this project has no .facilitator/project.conf and no local profile` | Runbook 3, stage A |
+| `this project has no .primary-facilitator/project.conf and no local profile` | Runbook 3, stage A |
 | `the project's manifest turns the facilitator off` | `enabled = 0` in the manifest: intended |
 
 ## The registry does not answer
@@ -42,7 +42,7 @@ Nothing has to be rebuilt: the stored images are still on disk.
 - The commit exists only in a checkout the primary does not have: a job fetches from the
   primary's repository (or from the code host, with `pipeline_source = pushed-ref`).
 - `Connection refused` on every run: the source service is not running —
-  `kubectl --kubeconfig config/local/state/kubeconfig -n pf-<project> get pods`, then
+  `kubectl --kubeconfig config/local/state/kubeconfig -n primary-facilitator-<project> get pods`, then
   `make project-sync PROJECT=<project>`.
 - A single refusal in the first seconds is normal and retried: the log says
   `fetched on attempt 2`.
@@ -61,7 +61,7 @@ The line before it says which:
 A test suite waiting for a helper process it tried to stop. Inside a job, a process must be
 able to signal its own children; the stage container is configured for that. If you see it
 again (a `timeout` process older than its own limit), check that the job's runner container
-carries `appArmorProfile: Unconfined` (`pf run <stage> --dry-run` prints the job).
+carries `appArmorProfile: Unconfined` (`primary-facilitator run <stage> --dry-run` prints the job).
 
 ## A check passes locally and fails in a job
 
@@ -71,7 +71,7 @@ stage A, "Expect some checks to fail".
 
 ## A new image does not reach the jobs
 
-`pf run` checks the image before every run. With `make test-run`, build and push yourself:
+`primary-facilitator run` checks the image before every run. With `make test-run`, build and push yourself:
 `make image-build image-push PROJECT=<project>`.
 
 ## A machine shows `NotReady`

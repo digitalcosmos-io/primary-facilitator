@@ -8,7 +8,7 @@ set -euo pipefail
 # shellcheck source=scripts/lib/project.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/project.sh"
 
-DIND_IMAGE=${PF_DIND_IMAGE:-docker:27-dind}
+DIND_IMAGE=${PRIMARY_FACILITATOR_DIND_IMAGE:-docker:27-dind}
 RUN=${RUN:-}
 
 # pick_size STAGE — "label cpus memory": the SIZE= asked for, else the largest size that fits a
@@ -32,7 +32,7 @@ pick_size() {
 # Where a job fetches the commit from.
 fetch_url() {
   case $(pget pipeline_source) in
-    primary) printf 'git://source.pf-%s.svc.cluster.local/%s' "$PROJECT" "$PROJECT" ;;
+    primary) printf 'git://source.primary-facilitator-%s.svc.cluster.local/%s' "$PROJECT" "$PROJECT" ;;
     *) v=$(pget fetch_url); printf '%s' "${v:-$(pget repository)}" ;;
   esac
 }
@@ -40,7 +40,7 @@ fetch_url() {
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
-  local ns=pf-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm
+  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm
   image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
   [ -n "$image" ] || die "no runner image for $PROJECT: make image-build image-push"
   command=$(pget "stage.$stage.command")
@@ -70,7 +70,7 @@ spec:
       annotations: {$LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
     spec:
       restartPolicy: Never
-      priorityClassName: pf-${PRIORITY:-new}
+      priorityClassName: primary-facilitator-${PRIORITY:-new}
       activeDeadlineSeconds: $((${timeout:-60} * 60))
       nodeSelector:
         $LABEL/role: test
@@ -84,13 +84,13 @@ $(if [ "$inner" = 1 ]; then cat <<DIND
         - name: docker
           image: $DIND_IMAGE
           restartPolicy: Always
-          command: ["dockerd", "--host=unix:///pf/docker/docker.sock", "--group=10001"]
+          command: ["dockerd", "--host=unix:///primary-facilitator/docker/docker.sock", "--group=10001"]
           securityContext: {privileged: true}
           resources:
             requests: {cpu: ${dc}m, memory: ${dm}Mi}
             limits: {memory: ${dm}Mi}
           volumeMounts:
-            - {name: docker-socket, mountPath: /pf/docker}
+            - {name: docker-socket, mountPath: /primary-facilitator/docker}
             - {name: docker-data, mountPath: /var/lib/docker}
             - {name: work, mountPath: /work}
 DIND
@@ -105,19 +105,19 @@ fi)
             appArmorProfile: {type: Unconfined}
             allowPrivilegeEscalation: false
           env:
-            - {name: PF_REPOSITORY, value: "$(fetch_url)"}
-            - {name: PF_REF, value: "$ref"}
-            - {name: PF_STAGE, value: "$stage"}
-            - {name: PF_FETCH_DEPTH, value: "$(v=$(pget fetch_depth); printf '%s' "${v:-1}")"}
-            - {name: PF_COMMAND, valueFrom: {fieldRef: {fieldPath: "metadata.annotations['$LABEL/command']"}}}
-            - {name: PF_SECRET_FILES, value: "${secret_files% }"}
-            - {name: FACILITATOR_PROJECT, value: "$PROJECT"}
-            - {name: FACILITATOR_RUNNER_ID, value: "$id"}
-            - {name: FACILITATOR_NODE, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
-            - {name: FACILITATOR_SIZE, value: "$label"}
-            - {name: FACILITATOR_CPUS, value: "$((mc / 1000 > 0 ? mc / 1000 : 1))"}
-            - {name: FACILITATOR_MEMORY_MB, value: "$mi"}
-$([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix:///pf/docker/docker.sock"}\n')
+            - {name: PRIMARY_FACILITATOR_REPOSITORY, value: "$(fetch_url)"}
+            - {name: PRIMARY_FACILITATOR_REF, value: "$ref"}
+            - {name: PRIMARY_FACILITATOR_STAGE, value: "$stage"}
+            - {name: PRIMARY_FACILITATOR_FETCH_DEPTH, value: "$(v=$(pget fetch_depth); printf '%s' "${v:-1}")"}
+            - {name: PRIMARY_FACILITATOR_COMMAND, valueFrom: {fieldRef: {fieldPath: "metadata.annotations['$LABEL/command']"}}}
+            - {name: PRIMARY_FACILITATOR_SECRET_FILES, value: "${secret_files% }"}
+            - {name: PRIMARY_FACILITATOR_PROJECT, value: "$PROJECT"}
+            - {name: PRIMARY_FACILITATOR_RUNNER_ID, value: "$id"}
+            - {name: PRIMARY_FACILITATOR_NODE, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
+            - {name: PRIMARY_FACILITATOR_SIZE, value: "$label"}
+            - {name: PRIMARY_FACILITATOR_CPUS, value: "$((mc / 1000 > 0 ? mc / 1000 : 1))"}
+            - {name: PRIMARY_FACILITATOR_MEMORY_MB, value: "$mi"}
+$([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix:///primary-facilitator/docker/docker.sock"}\n')
           envFrom:
             - secretRef: {name: env, optional: true}
           resources:
@@ -125,8 +125,8 @@ $([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix://
             limits: {memory: ${rm}Mi}
           volumeMounts:
             - {name: work, mountPath: /work}
-            - {name: secret-files, mountPath: /pf/secret-files, readOnly: true}
-$([ "$inner" != 1 ] || printf '            - {name: docker-socket, mountPath: /pf/docker}\n')
+            - {name: secret-files, mountPath: /primary-facilitator/secret-files, readOnly: true}
+$([ "$inner" != 1 ] || printf '            - {name: docker-socket, mountPath: /primary-facilitator/docker}\n')
       volumes:
         - {name: work, emptyDir: {}}
         - name: secret-files
@@ -136,12 +136,12 @@ YAML
 }
 
 # pod_of RUN — the name of the run's pod, or nothing yet.
-pod_of() { kc -n "pf-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true; }
+pod_of() { kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true; }
 
 # follow RUN — wait for the run, streaming its log; returns the stage's exit code
 # (or 93 when the run ended without one: evicted, deadline, deleted).
 follow() {
-  local id=$1 ns=pf-$PROJECT pod phase reason last='' code state why stuck=0
+  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0
   while :; do
     pod=$(pod_of "$id")
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -213,13 +213,13 @@ ordered_stages() {
   done
 }
 
-# result … — one line per run for a program to read, when PF_RESULT_FILE names a file:
+# result … — one line per run for a program to read, when PRIMARY_FACILITATOR_RESULT_FILE names a file:
 # run, stage, commit, size, cpus, memory, node, exit code (empty: not waited for), seconds.
 result() {
-  [ -n "${PF_RESULT_FILE:-}" ] || return 0
+  [ -n "${PRIMARY_FACILITATOR_RESULT_FILE:-}" ] || return 0
   local node
-  node=$(kc -n "pf-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$node" "$7" "$8" >>"$PF_RESULT_FILE"
+  node=$(kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$node" "$7" "$8" >>"$PRIMARY_FACILITATOR_RESULT_FILE"
 }
 
 cmd_test_run() {
@@ -257,7 +257,7 @@ cmd_test_run() {
 cmd_test_status() {
   local ns
   need_project
-  ns=pf-$PROJECT
+  ns=primary-facilitator-$PROJECT
   if dry; then plan @local "kubectl get jobs,pods -n $ns"; return; fi
   printf '%-34s %-14s %-8s %-10s %-14s %8s  %s\n' RUN STAGE SIZE STATE NODE SECONDS DETAIL
   kc -n "$ns" get pods -l "$LABEL/part=run" --sort-by=.metadata.creationTimestamp -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{.status.phase}}|{{or .spec.nodeName "-"}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.finishedAt}}|exit {{.state.terminated.exitCode}}{{end}}{{end}}{{end}}|{{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message ""}}{{end}}{{end}}
@@ -278,17 +278,17 @@ need_run() {
 
 cmd_test_logs() {
   need_run
-  if dry; then plan @local "kubectl logs -n pf-$PROJECT -l $LABEL/run=$RUN --all-containers"; return; fi
+  if dry; then plan @local "kubectl logs -n primary-facilitator-$PROJECT -l $LABEL/run=$RUN --all-containers"; return; fi
   # The pod is removed a day after the run; its log is kept here from the moment it was followed.
-  if [ -n "$(pod_of "$RUN")" ]; then kc -n "pf-$PROJECT" logs -l "$LABEL/run=$RUN" -c runner --tail=-1
+  if [ -n "$(pod_of "$RUN")" ]; then kc -n "primary-facilitator-$PROJECT" logs -l "$LABEL/run=$RUN" -c runner --tail=-1
   elif [ -f "$STATE/runs/$PROJECT/$RUN.log" ]; then cat "$STATE/runs/$PROJECT/$RUN.log"
   else die "no pod and no saved log for run $RUN"; fi
 }
 
 cmd_test_cancel() {
   need_run
-  if dry; then plan @local "kubectl delete job -n pf-$PROJECT $RUN"; return; fi
-  kc -n "pf-$PROJECT" delete job "$RUN" --wait=false
+  if dry; then plan @local "kubectl delete job -n primary-facilitator-$PROJECT $RUN"; return; fi
+  kc -n "primary-facilitator-$PROJECT" delete job "$RUN" --wait=false
 }
 
 cmd_test_queue() {

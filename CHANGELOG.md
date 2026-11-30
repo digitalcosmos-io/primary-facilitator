@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes per version. The contract number of the `pf` interface changes only when a
+Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
 ## 0.1.0 — unreleased (contract 1)
@@ -15,18 +15,27 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **Runs**: a runner image built from the profile; one stage of one commit as one job, with a
   private Docker daemon when the stage needs one; sizes chosen from free capacity; infrastructure
   failures reported apart from test verdicts; logs kept on the primary.
-- **Integration**: the `pf` command (discover, capacity, run, status, logs, cancel, doctor,
+- **Integration**: the `primary-facilitator` command (discover, capacity, run, status, logs, cancel, doctor,
   project init), a manifest in the project, and a consumer kit a project copies, which falls back
   to a local run when no facilitator is usable.
 - **Repository**: a knowledge graph in `okf/` with a gate, end-to-end tests against throwaway
   hosts and repositories, a website under `site/`. Verified locally with `make dev-verify`;
   no pipeline runs on the code host.
 
+**Naming, before anything is released**: every identifier now carries the full name —
+the command `primary-facilitator` (`pf` remains as a typing alias), `.primary-facilitator/`,
+`PRIMARY_FACILITATOR_*` (was `FACILITATOR_*` and `PF_*`), `PRIMARY_FACILITATOR_MODE` with
+`auto | local | cluster` (was `VERIFY_EXECUTOR` with `auto | local | facilitator`), namespaces
+`primary-facilitator-<project>`, priority classes `primary-facilitator-land|fix|new`, the
+registry name `registry.primary-facilitator.internal`, and graph identifiers under
+`https://primaryfacilitator.com/kg/`. The contract number stays 1: nothing was released under
+the old names.
+
 Learned from real runs and fixed: the stage container could not signal its children under the
 runtime's AppArmor profile; a nearly full disk on the primary took the registry down and k3s kept
 it down until far more space was free; a repeated `cluster-init` did not restart k3s, so a new
 setting was never applied; a network policy refuses a pod in its first seconds, so a job's fetch
-is retried; `pf` did not notice a changed runner image.
+is retried; `primary-facilitator` did not notice a changed runner image.
 
 Known gaps: a project's full local stack inside a job; retry of a lost run; storage limits on
 jobs; a password on the registry; an automated test that forms a real cluster; removing a node

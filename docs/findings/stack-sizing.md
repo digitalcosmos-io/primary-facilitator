@@ -52,7 +52,7 @@ offer before a cluster can make its verification faster, and what the facilitato
 - A run gets **the largest size that fits a node's free capacity when it is submitted**, else the
   smallest, queued. Memory is fixed for the run; CPU may additionally burst above the request
   when the node is idle.
-- The job is told what it got: `FACILITATOR_SIZE`, `FACILITATOR_CPUS`, `FACILITATOR_MEMORY_MB`.
+- The job is told what it got: `PRIMARY_FACILITATOR_SIZE`, `PRIMARY_FACILITATOR_CPUS`, `PRIMARY_FACILITATOR_MEMORY_MB`.
 - `make project-capacity` shows the choice before anything runs: free capacity per node, each
   size's fit, how many runs the cluster holds at once.
 - The same three variables are given to an agent session on the primary, so local runs use what

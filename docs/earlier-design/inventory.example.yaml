@@ -6,7 +6,7 @@ project: example-project          # profile name in config/local/projects/<name>
 defaults:
   ssh_user: agent
   checkout: ~/src/example-project  # where the project is cloned on a node
-  session: pf-example-project      # tmux session name
+  session: primary-facilitator-example-project      # tmux session name
   slots: 1                         # items in flight per node; bounded by memory for parallel verification
 
 # Provider accounts are labels for grouping nodes that share a limit. No credentials here:

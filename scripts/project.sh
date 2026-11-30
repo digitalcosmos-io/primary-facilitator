@@ -239,7 +239,7 @@ cmd_project_capacity_raw() {
 cmd_project_sync() {
   local ns id src args=() qc qm
   need_project
-  ns=pf-$PROJECT
+  ns=primary-facilitator-$PROJECT
   qc=$(pget quota_cpus) qm=$(pget quota_memory)
   manifest() {
     cat <<YAML

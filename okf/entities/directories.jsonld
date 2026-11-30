@@ -2,33 +2,33 @@
  "@context": "../context.jsonld",
  "@graph": [
   {
-   "@id": "pf:DirMake",
+   "@id": "primary-facilitator:DirMake",
    "@type": "okf:Entity",
    "label": "make/",
    "kind": "directory",
    "path": "make",
    "description": "One file per command group; each starts with the group's title line.",
-   "subsystem": "pf:DevGates",
+   "subsystem": "primary-facilitator:DevGates",
    "source": "make"
   },
   {
-   "@id": "pf:DirScripts",
+   "@id": "primary-facilitator:DirScripts",
    "@type": "okf:Entity",
    "label": "scripts/",
    "kind": "directory",
    "path": "scripts",
    "description": "What the make targets run: one script per group, shared code in lib/.",
-   "subsystem": "pf:DevGates",
+   "subsystem": "primary-facilitator:DevGates",
    "source": "scripts"
   },
   {
-   "@id": "pf:DirConfig",
+   "@id": "primary-facilitator:DirConfig",
    "@type": "okf:Entity",
    "label": "config/",
    "kind": "directory",
    "path": "config",
    "description": "Templates of the files the operator edits; real ones live in the gitignored config/local/.",
-   "subsystem": "pf:LocalConfiguration",
+   "subsystem": "primary-facilitator:LocalConfiguration",
    "source": "config",
    "relatesTo": [
     {
@@ -38,13 +38,13 @@
    ]
   },
   {
-   "@id": "pf:DirRunners",
+   "@id": "primary-facilitator:DirRunners",
    "@type": "okf:Entity",
    "label": "runners/",
    "kind": "directory",
    "path": "runners",
    "description": "What runs on the cluster: the runner image and the cluster manifests. Has its own graph in runners/okf/.",
-   "subsystem": "pf:RunnerImage",
+   "subsystem": "primary-facilitator:RunnerImage",
    "source": "runners",
    "relatesTo": [
     {
@@ -54,73 +54,73 @@
    ]
   },
   {
-   "@id": "pf:DirTests",
+   "@id": "primary-facilitator:DirTests",
    "@type": "okf:Entity",
    "label": "tests/",
    "kind": "directory",
    "path": "tests",
    "description": "End-to-end tests: against disposable SSH hosts, a throwaway repository, or no cluster at all.",
-   "subsystem": "pf:DevGates",
+   "subsystem": "primary-facilitator:DevGates",
    "source": "tests"
   },
   {
-   "@id": "pf:DirDocs",
+   "@id": "primary-facilitator:DirDocs",
    "@type": "okf:Entity",
    "label": "docs/",
    "kind": "directory",
    "path": "docs",
    "description": "Architecture, plans, the project contract, the integration design, findings from real runs.",
-   "subsystem": "pf:KnowledgeGraph",
+   "subsystem": "primary-facilitator:KnowledgeGraph",
    "source": "docs"
   },
   {
-   "@id": "pf:DirOkf",
+   "@id": "primary-facilitator:DirOkf",
    "@type": "okf:Entity",
    "label": "okf/",
    "kind": "directory",
    "path": "okf",
    "description": "This graph.",
-   "subsystem": "pf:KnowledgeGraph",
+   "subsystem": "primary-facilitator:KnowledgeGraph",
    "source": "okf"
   },
   {
-   "@id": "pf:DirConsumer",
+   "@id": "primary-facilitator:DirConsumer",
    "@type": "okf:Entity",
    "label": "consumer/",
    "kind": "directory",
    "path": "consumer",
    "description": "The consumer kit: what a project copies to use a facilitator when one is installed and keep working when none is.",
-   "subsystem": "pf:ConsumerInterface",
+   "subsystem": "primary-facilitator:ConsumerInterface",
    "source": "consumer"
   },
   {
-   "@id": "pf:DirBin",
+   "@id": "primary-facilitator:DirBin",
    "@type": "okf:Entity",
    "label": "bin/",
    "kind": "directory",
    "path": "bin",
-   "description": "The pf command: the one thing installed onto PATH, and how a project finds this installation.",
-   "subsystem": "pf:ConsumerInterface",
+   "description": "The primary-facilitator command (pf is a link to it): the one thing installed onto PATH, and how a project finds this installation.",
+   "subsystem": "primary-facilitator:ConsumerInterface",
    "source": "bin"
   },
   {
-   "@id": "pf:DirSite",
+   "@id": "primary-facilitator:DirSite",
    "@type": "okf:Entity",
    "label": "site/",
    "kind": "directory",
    "path": "site",
    "description": "The project's website: static files with no build step, whose status section mirrors the README.",
-   "subsystem": "pf:KnowledgeGraph",
+   "subsystem": "primary-facilitator:KnowledgeGraph",
    "source": "site"
   },
   {
-   "@id": "pf:DirControl",
+   "@id": "primary-facilitator:DirControl",
    "@type": "okf:Entity",
    "label": "control/",
    "kind": "directory",
    "path": "control",
    "description": "Placeholder for the Python command-line interface and the optional supervisor.",
-   "subsystem": "pf:Supervisor",
+   "subsystem": "primary-facilitator:Supervisor",
    "source": "control"
   }
  ]

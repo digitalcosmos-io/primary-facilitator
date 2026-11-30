@@ -2,10 +2,10 @@
  "@context": {
   "schema": "https://schema.org/",
   "xsd": "http://www.w3.org/2001/XMLSchema#",
-  "pf": "urn:primary-facilitator:kg:",
-  "run": "urn:primary-facilitator:kg:runners:",
-  "cfg": "urn:primary-facilitator:kg:config:",
-  "okf": "urn:okf:",
+  "primary-facilitator": "https://primaryfacilitator.com/kg/",
+  "run": "https://primaryfacilitator.com/kg/runners/",
+  "cfg": "https://primaryfacilitator.com/kg/config/",
+  "okf": "https://primaryfacilitator.com/kg/okf/",
   "label": "schema:name",
   "description": "schema:description",
   "okf:Entity": {
@@ -21,19 +21,19 @@
    "comment": "A load-bearing rule that must hold, and what holds it"
   },
   "path": {
-   "@id": "pf:path",
+   "@id": "primary-facilitator:path",
    "comment": "Repository-relative path of the thing"
   },
   "kind": {
-   "@id": "pf:kind",
+   "@id": "primary-facilitator:kind",
    "comment": "command | script | directory | document | manifest | test | template"
   },
   "status": {
-   "@id": "pf:status",
+   "@id": "primary-facilitator:status",
    "comment": "done (run for real) | written (code exists, dry-run only) | planned (no code)"
   },
   "group": {
-   "@id": "pf:group",
+   "@id": "primary-facilitator:group",
    "comment": "The make group a command belongs to"
   },
   "source": {
@@ -45,7 +45,7 @@
    "@type": "@id"
   },
   "subsystem": {
-   "@id": "pf:subsystem",
+   "@id": "primary-facilitator:subsystem",
    "@type": "@id"
   },
   "relatesTo": {
@@ -77,7 +77,7 @@
    "@container": "@set"
   },
   "verify": {
-   "@id": "pf:verify",
+   "@id": "primary-facilitator:verify",
    "comment": "The command that proves a change to this thing is correct"
   }
  }

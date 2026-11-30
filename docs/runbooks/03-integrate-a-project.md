@@ -15,11 +15,11 @@ project's own gate scripts.
 
 | # | Do | Check |
 |---|---|---|
-| A1 | In the project: `pf project init` | `.facilitator/project.conf` exists |
-| A2 | Edit it: one `stage.<name>.command` per command, with `cpus` and `memory` (start small: these stages use little memory and as many CPUs as they are given) | `pf discover` says `usable` |
-| A3 | `pf capacity` | each stage shows a size and "N run(s) fit now" |
-| A4 | `pf run <stage>` | the log streams; the exit code is the stage's |
-| A5 | Copy `consumer/facilitator.sh` (and `facilitator.mk`) into the project and wrap **one** verify entry point | with `VERIFY_EXECUTOR=local` it behaves exactly as before; without it, the command prints `[facilitator] … running on the cluster` |
+| A1 | In the project: `primary-facilitator project init` | `.primary-facilitator/project.conf` exists |
+| A2 | Edit it: one `stage.<name>.command` per command, with `cpus` and `memory` (start small: these stages use little memory and as many CPUs as they are given) | `primary-facilitator discover` says `usable` |
+| A3 | `primary-facilitator capacity` | each stage shows a size and "N run(s) fit now" |
+| A4 | `primary-facilitator run <stage>` | the log streams; the exit code is the stage's |
+| A5 | Copy `consumer/primary-facilitator.sh` (and `primary-facilitator.mk`) into the project and wrap **one** verify entry point | with `PRIMARY_FACILITATOR_MODE=local` it behaves exactly as before; without it, the command prints `[primary-facilitator] … running on the cluster` |
 | A6 | Add `consumer/agent-instructions.md` to the project's agent guidance. If the project blocks commands by a hook, allow the wrapped command | an agent session runs the verify command and reads the verdict as usual |
 
 **Expect some checks to fail in a job that pass on your machine.** A job has one commit of the
@@ -42,8 +42,8 @@ Without this, the cluster runs a suite no faster than a laptop does.
 | # | Do | Check |
 |---|---|---|
 | B1 | Make the limits of the project's local services and the worker counts of its test runners follow **one** input, with today's values as the default | nothing changes for a developer who sets nothing |
-| B2 | When `FACILITATOR_CPUS` and `FACILITATOR_MEMORY_MB` are set, derive the values from them | a job logs the worker count it chose |
-| B3 | Declare sizes per stage: `stage.<name>.size.small.cpus / .memory`, `…size.large…` | `pf capacity` shows which size a run would get |
+| B2 | When `PRIMARY_FACILITATOR_CPUS` and `PRIMARY_FACILITATOR_MEMORY_MB` are set, derive the values from them | a job logs the worker count it chose |
+| B3 | Declare sizes per stage: `stage.<name>.size.small.cpus / .memory`, `…size.large…` | `primary-facilitator capacity` shows which size a run would get |
 | B4 | Add a check that no size has more workers than CPUs | it fails on a deliberately wrong size |
 
 ## Stage C — suites that need the project's stack (large)
@@ -54,7 +54,7 @@ Without this, the cluster runs a suite no faster than a laptop does.
 | C2 | It starts **without a terminal, in a fresh clone** | run it in an empty directory, as a different user |
 | C3 | Mark the stage `stage.<name>.inner_docker = 1` | the job log shows `Docker daemon ready`, then the stack coming up |
 | C4 | **Decide, per file, which gitignored inputs the stage needs**, and provide test values, not production-shaped ones. Name them in the manifest (`secret_file.<id>.target`); put the files in the facilitator's `config/local/secrets/<project>/` | `make project-check` lists each as `ok`; nothing appears in any log |
-| C5 | Run one suite end to end, the smallest first | `pf run <stage>` returns the suite's own verdict |
+| C5 | Run one suite end to end, the smallest first | `primary-facilitator run <stage>` returns the suite's own verdict |
 | C6 | Remove the project's host-wide test lock from the path a job takes, or confirm it is harmless there | two runs of the stage execute at once on two machines |
 
 C4 is the operator's decision and nobody else's: whatever is named there is copied to every

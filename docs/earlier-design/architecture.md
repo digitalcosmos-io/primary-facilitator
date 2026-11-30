@@ -29,7 +29,7 @@
 ```
 control node                                   node (× N)
 ┌──────────────────────────┐   ssh (keys)     ┌─────────────────────────────────┐
-│ fleet CLI                │ ───────────────▶ │ tmux session "pf-<project>"     │
+│ fleet CLI                │ ───────────────▶ │ tmux session "primary-facilitator-<project>"     │
 │  check / doctor / status │                  │  └ agent CLI in project checkout│
 │  start / stop / send     │ ◀─────────────── │ project tooling (gates, claims) │
 │  drain / attach / logs   │   pane, records  │ own Docker daemon + local stack │

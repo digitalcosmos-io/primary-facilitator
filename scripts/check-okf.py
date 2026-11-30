@@ -10,9 +10,10 @@ It holds, and exits 1 naming every violation:
               every make target, every script under scripts/ and bin/, every test under tests/ and every
               tracked top-level directory has a node in the root graph; every command node is
               a real target
+  names       no identifier abbreviates the project's name or calls it just "facilitator"
   no hosted   there is no pipeline for the code host to run (.github/workflows)
   sub-graphs  a <dir>/okf/ graph defines ids only under its own prefix, and what it references
-              under pf: resolves in the root graph
+              under primary-facilitator: resolves in the root graph
 
 Usage: scripts/check-okf.py [--root DIR] [--quiet]
 """
@@ -72,7 +73,7 @@ for name, files in graphs.items():
                 errors.append(f"{path}: {ident} is already defined in {where[ident]}")
             else:
                 nodes[ident], where[ident] = node, path
-            prefix = SUB_PREFIX.get(name, "pf:")
+            prefix = SUB_PREFIX.get(name, "primary-facilitator:")
             if ident and not ident.startswith(prefix):
                 errors.append(f"{path}: {ident} must use this graph's own prefix {prefix}")
     if name != "okf" and name not in SUB_PREFIX:
@@ -91,7 +92,7 @@ for ident, node in nodes.items():
             if not os.path.exists(item):
                 errors.append(f"{where[ident]}: {ident} names {key} {item}, which does not exist")
 
-paths = {node.get("path") for node in nodes.values() if node.get("@id", "").startswith("pf:")}
+paths = {node.get("path") for node in nodes.values() if node.get("@id", "").startswith("primary-facilitator:")}
 targets, described = set(), {}
 for mk in sorted(glob.glob("make/*.mk")):
     with open(mk) as handle:
@@ -114,11 +115,42 @@ for node in nodes.values():
 for target in sorted(commands - targets):
     errors.append(f"command node 'make {target}' names a target that does not exist")
 
-expected = sorted(glob.glob("scripts/*.sh") + glob.glob("scripts/*.py") + glob.glob("scripts/lib/*.sh") + glob.glob("tests/*.sh") + [f for f in glob.glob("bin/*") if os.path.isfile(f)])
+expected = sorted(glob.glob("scripts/*.sh") + glob.glob("scripts/*.py") + glob.glob("scripts/lib/*.sh") + glob.glob("tests/*.sh") + [f for f in glob.glob("bin/*") if os.path.isfile(f) and not os.path.islink(f)])
 expected += sorted(d for d in os.listdir(".") if os.path.isdir(d) and not d.startswith(".") and os.listdir(d))
 for path in expected:
     if path not in paths:
         errors.append(f"{path} has no node in the root graph")
+
+# One name, in full: no identifier abbreviates the project or calls it just "facilitator".
+# (`pf` is allowed only as the alias link bin/pf and where a text says it is that alias.)
+OLD_NAMES = [
+    (r"\bPF_[A-Z]", "a PF_ variable (use PRIMARY_FACILITATOR_)"),
+    (r"(?<![A-Z_])FACILITATOR_[A-Z]", "a FACILITATOR_ variable (use PRIMARY_FACILITATOR_)"),
+    (r"(?<![-\w])\.facilitator/", "the .facilitator/ folder (use .primary-facilitator/)"),
+    (r"(?<![-\w./])pf[-/.](?!sh\b)[a-z%$<{]", "a pf- / pf/ / pf. prefix (write primary-facilitator)"),
+    (r"\.pf[-.]", "a .pf- or .pf. name (write primary-facilitator)"),
+    (r"(?<![-\w])facilitator\.(sh|mk)\b", "facilitator.sh / .mk (use primary-facilitator.sh / .mk)"),
+    (r"\[facilitator\]", "the [facilitator] log prefix"),
+]
+tracked = [p for p in os.popen("git ls-files -co --exclude-standard 2>/dev/null").read().split("\n") if p]
+if not tracked:  # not a git checkout (a copy of the tree): every file but the local configuration
+    for folder, _dirs, names in os.walk("."):
+        if folder.startswith(("./.git", "./config/local")):
+            continue
+        tracked += [os.path.join(folder, name)[2:] for name in names]
+for path in tracked:
+    if not path or path in ("LICENSE", "scripts/check-okf.py", "CHANGELOG.md", "tests/okf.sh") or os.path.islink(path) or not os.path.isfile(path):
+        continue
+    try:
+        with open(path) as handle:
+            text = handle.read()
+    except (OSError, UnicodeDecodeError):
+        continue
+    for pattern, what in OLD_NAMES:
+        found = re.search(pattern, text)
+        if found:
+            line = text.count("\n", 0, found.start()) + 1
+            errors.append(f"{path}:{line}: {what}")
 
 # Verification runs on the operator's machine (make dev-verify), never on the code host.
 if os.path.isdir(".github/workflows") and os.listdir(".github/workflows"):

@@ -6,7 +6,7 @@ project's verification stages run as jobs on the lab machines instead of on the 
 agents work on.
 
 It is an independent package installed on one machine, the **primary**. A project finds it
-through one command on `PATH` (`pf`), describes its stages in a small manifest in its own tree,
+through one command on `PATH` (`primary-facilitator`), describes its stages in a small manifest in its own tree,
 and keeps working exactly as before on a machine where no facilitator is installed.
 **The facilitator provides resources; the project's own workflow orchestrates**: what a ticket
 is, how it is claimed and when to verify stay the project's. See
@@ -14,7 +14,7 @@ is, how it is claimed and when to verify stay the project's. See
 
 ## Status
 
-Early, and used on one real lab. From `make help` and `pf --help`:
+Early, and used on one real lab. From `make help` and `primary-facilitator --help`:
 
 | Part | State |
 |---|---|
@@ -22,8 +22,8 @@ Early, and used on one real lab. From `make help` and `pf --help`:
 | Forming the cluster, the image registry, priorities | done; removing a node or the cluster is written, not yet run for real |
 | Registering a project, checking it against the contract | done |
 | The runner image and verification stages as jobs, sized by free capacity | done for stages that need no project stack |
-| `pf`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
-| The consumer kit: what a project copies to use `pf` and fall back to local runs | written and tested against a stub facilitator |
+| `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
+| The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | written and tested against a stub facilitator |
 | A project's full local stack inside a job; a first real consumer | planned |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).
@@ -54,12 +54,12 @@ make cluster-join                 # k3s agent on every machine
 make cluster-registry             # the image registry the nodes pull from
 make cluster-status
 
-make primary-install-cli          # puts `pf` on PATH
+make primary-install-cli          # puts `primary-facilitator` on PATH (short alias: pf)
 cd ~/src/example-project
-pf project init                   # writes .facilitator/project.conf: describe your stages there
-pf discover                       # is the facilitator usable for this project
-pf capacity                       # what is free, and what each stage would get
-pf run unit                       # run one stage of the current commit on the cluster
+primary-facilitator project init                   # writes .primary-facilitator/project.conf: describe your stages there
+primary-facilitator discover                       # is the facilitator usable for this project
+primary-facilitator capacity                       # what is free, and what each stage would get
+primary-facilitator run unit                       # run one stage of the current commit on the cluster
 ```
 
 `make help` lists every command by group; step-by-step procedures, including what to do when
@@ -82,7 +82,7 @@ What each of these means and what the tool never does: [SECURITY.md](SECURITY.md
 ## Layout
 
 ```
-bin/pf              the command a project's own workflow uses to find and use this installation
+bin/primary-facilitator              the command a project's own workflow uses to find and use this installation
 consumer/           what a project copies into its own tree to use it, and to work without it
 Makefile, make/     operator commands, one file per group; `make help` lists them
 scripts/            what the targets run, one script per group, shared code in lib/

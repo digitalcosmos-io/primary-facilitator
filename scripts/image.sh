@@ -42,7 +42,7 @@ prepare() {
   trap "rm -rf '$CONTEXT'" EXIT
   cp "$SRC/Dockerfile" "$SRC/run-stage.sh" "$CONTEXT/"
   if [ -n "$setup" ]; then cp "$setup" "$CONTEXT/setup.sh"; else printf '#!/bin/sh\n# no project toolchain steps\n' >"$CONTEXT/setup.sh"; fi
-  NAME=pf/$PROJECT-runner
+  NAME=primary-facilitator/$PROJECT-runner
   TAG=$({ cat "$CONTEXT/Dockerfile" "$CONTEXT/run-stage.sh" "$CONTEXT/setup.sh"; printf '%s\n%s\n' "$BASE" "$APT"; } | sha)
   LOCAL_REF=localhost:$(registry_port)/$NAME:$TAG
 }

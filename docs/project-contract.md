@@ -69,13 +69,13 @@ project must keep working, unchanged, where no facilitator is installed.
 
 | Variable | Meaning |
 |---|---|
-| `FACILITATOR_NODE` | name of the node in the inventory |
-| `FACILITATOR_RUNNER_ID` | stable unique session / runner name |
-| `FACILITATOR_PROJECT` | profile name |
-| `FACILITATOR_LANE` | the lane assigned to this session, if any |
-| `FACILITATOR_ROLES` | serial roles this session holds, if any |
-| `FACILITATOR_SIZE` | the size label chosen for this run or session (`small`, `large`, … as the profile names them) |
-| `FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
-| `FACILITATOR_MEMORY_MB` | memory it may plan for |
+| `PRIMARY_FACILITATOR_NODE` | name of the node in the inventory |
+| `PRIMARY_FACILITATOR_RUNNER_ID` | stable unique session / runner name |
+| `PRIMARY_FACILITATOR_PROJECT` | profile name |
+| `PRIMARY_FACILITATOR_LANE` | the lane assigned to this session, if any |
+| `PRIMARY_FACILITATOR_ROLES` | serial roles this session holds, if any |
+| `PRIMARY_FACILITATOR_SIZE` | the size label chosen for this run or session (`small`, `large`, … as the profile names them) |
+| `PRIMARY_FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
+| `PRIMARY_FACILITATOR_MEMORY_MB` | memory it may plan for |
 
 (Names are provisional.)

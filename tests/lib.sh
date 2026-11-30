@@ -1,10 +1,10 @@
 # shellcheck shell=bash
 # Shared by the tests. Sourced from the repository root. Every test works in a temporary
 # local-configuration directory, never in config/local.
-PF_LOCAL_DIR=$(mktemp -d)
-export PF_LOCAL_DIR
-OUT=$PF_LOCAL_DIR/out
-trap 'rm -rf "$PF_LOCAL_DIR"' EXIT
+PRIMARY_FACILITATOR_LOCAL_DIR=$(mktemp -d)
+export PRIMARY_FACILITATOR_LOCAL_DIR
+OUT=$PRIMARY_FACILITATOR_LOCAL_DIR/out
+trap 'rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR"' EXIT
 
 n=0
 ok() { n=$((n + 1)); printf 'ok %d - %s\n' "$n" "$1"; }

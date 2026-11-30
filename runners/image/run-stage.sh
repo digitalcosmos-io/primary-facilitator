@@ -2,26 +2,26 @@
 # What a test job runs: fetch one commit, put the secret files in place, run one stage command.
 #
 # Inputs (environment, set by the job):
-#   PF_REPOSITORY   where to fetch from            PF_REF       the commit (or ref) under test
-#   PF_COMMAND      the stage command               PF_STAGE     its name, for the log
-#   PF_FETCH_DEPTH  how much history to fetch: 1 (default) the commit alone, N that many
+#   PRIMARY_FACILITATOR_REPOSITORY   where to fetch from            PRIMARY_FACILITATOR_REF       the commit (or ref) under test
+#   PRIMARY_FACILITATOR_COMMAND      the stage command               PRIMARY_FACILITATOR_STAGE     its name, for the log
+#   PRIMARY_FACILITATOR_FETCH_DEPTH  how much history to fetch: 1 (default) the commit alone, N that many
 #                   commits back, 0 everything reachable from it
-#   PF_SECRET_FILES "id=target id=target …": files mounted at /pf/secret-files/<id>, and where
+#   PRIMARY_FACILITATOR_SECRET_FILES "id=target id=target …": files mounted at /primary-facilitator/secret-files/<id>, and where
 #                   the stage needs them, relative to the checkout
 #   CODE_HOST_TOKEN optional; used for an https fetch, never written to disk or to the log
 #   DOCKER_HOST     set when the job has a private Docker daemon; waited for before the stage
-#   FACILITATOR_SIZE / FACILITATOR_CPUS / FACILITATOR_MEMORY_MB   what this run was given
+#   PRIMARY_FACILITATOR_SIZE / PRIMARY_FACILITATOR_CPUS / PRIMARY_FACILITATOR_MEMORY_MB   what this run was given
 # Exit: the stage command's own code; 90 the commit could not be fetched; 91 bad input;
 #       92 the Docker daemon did not come up.
 set -euo pipefail
 { set +x; } 2>/dev/null
 
 log() { printf '[run-stage] %s\n' "$*"; }
-: "${PF_REPOSITORY:?}" "${PF_REF:?}" "${PF_COMMAND:?}"
-CHECKOUT=${PF_CHECKOUT:-/work/checkout}
+: "${PRIMARY_FACILITATOR_REPOSITORY:?}" "${PRIMARY_FACILITATOR_REF:?}" "${PRIMARY_FACILITATOR_COMMAND:?}"
+CHECKOUT=${PRIMARY_FACILITATOR_CHECKOUT:-/work/checkout}
 
-log "stage ${PF_STAGE:-?} of $PF_REF"
-log "size ${FACILITATOR_SIZE:-unset}: ${FACILITATOR_CPUS:-?} CPUs, ${FACILITATOR_MEMORY_MB:-?} MB"
+log "stage ${PRIMARY_FACILITATOR_STAGE:-?} of $PRIMARY_FACILITATOR_REF"
+log "size ${PRIMARY_FACILITATOR_SIZE:-unset}: ${PRIMARY_FACILITATOR_CPUS:-?} CPUs, ${PRIMARY_FACILITATOR_MEMORY_MB:-?} MB"
 
 # The token reaches git through an askpass helper that reads the environment: it is never an
 # argument, never in the repository's configuration, never in the remote URL.
@@ -34,21 +34,21 @@ fi
 
 rm -rf "$CHECKOUT"
 git init -q "$CHECKOUT"
-git -C "$CHECKOUT" remote add origin "$PF_REPOSITORY"
-wanted=${PF_FETCH_DEPTH:-1}
+git -C "$CHECKOUT" remote add origin "$PRIMARY_FACILITATOR_REPOSITORY"
+wanted=${PRIMARY_FACILITATOR_FETCH_DEPTH:-1}
 case $wanted in
   0) depth='' ;;
-  *[!0-9]*) log "PF_FETCH_DEPTH must be a number"; exit 91 ;;
+  *[!0-9]*) log "PRIMARY_FACILITATOR_FETCH_DEPTH must be a number"; exit 91 ;;
   *) depth="--depth=$wanted" ;;
 esac
 # A pod that has just started may not be admitted by the source's network policy for a couple of
 # seconds, so the first attempt can be refused. Try for a quarter of a minute before giving up.
 attempt=1
 # shellcheck disable=SC2086
-until git -C "$CHECKOUT" fetch -q $depth origin "$PF_REF" 2>/tmp/fetch.err; do
+until git -C "$CHECKOUT" fetch -q $depth origin "$PRIMARY_FACILITATOR_REF" 2>/tmp/fetch.err; do
   if [ "$attempt" -ge 6 ]; then
     cat /tmp/fetch.err >&2
-    log "could not fetch $PF_REF from the repository"
+    log "could not fetch $PRIMARY_FACILITATOR_REF from the repository"
     exit 90
   fi
   attempt=$((attempt + 1))
@@ -58,12 +58,12 @@ done
 git -C "$CHECKOUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 log "checked out $(git -C "$CHECKOUT" rev-parse --short HEAD)"
 
-for pair in ${PF_SECRET_FILES:-}; do
+for pair in ${PRIMARY_FACILITATOR_SECRET_FILES:-}; do
   id=${pair%%=*} target=${pair#*=}
   case $target in /* | *..*) log "refusing secret target outside the checkout: $id"; exit 91 ;; esac
-  [ -f "/pf/secret-files/$id" ] || { log "secret file not mounted: $id"; exit 91; }
+  [ -f "/primary-facilitator/secret-files/$id" ] || { log "secret file not mounted: $id"; exit 91; }
   mkdir -p "$CHECKOUT/$(dirname "$target")"
-  install -m 0600 "/pf/secret-files/$id" "$CHECKOUT/$target"
+  install -m 0600 "/primary-facilitator/secret-files/$id" "$CHECKOUT/$target"
   log "placed secret file $id"
 done
 
@@ -79,8 +79,8 @@ fi
 
 unset GIT_ASKPASS
 cd "$CHECKOUT"
-log "running: $PF_COMMAND"
+log "running: $PRIMARY_FACILITATOR_COMMAND"
 rc=0
-bash -c "$PF_COMMAND" || rc=$?
-log "stage ${PF_STAGE:-?} finished with exit code $rc"
+bash -c "$PRIMARY_FACILITATOR_COMMAND" || rc=$?
+log "stage ${PRIMARY_FACILITATOR_STAGE:-?} finished with exit code $rc"
 exit "$rc"

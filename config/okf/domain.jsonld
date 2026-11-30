@@ -11,11 +11,11 @@
    "relatesTo": [
     {
      "predicate": "isDirectoryOf",
-     "target": "pf:DirConfig"
+     "target": "primary-facilitator:DirConfig"
     },
     {
      "predicate": "partOfRepository",
-     "target": "pf:PrimaryFacilitator"
+     "target": "primary-facilitator:PrimaryFacilitator"
     }
    ],
    "schema:hasPart": [
@@ -47,11 +47,11 @@
    "relatesTo": [
     {
      "predicate": "readBy",
-     "target": "pf:LibCommon"
+     "target": "primary-facilitator:LibCommon"
     },
     {
      "predicate": "governedBy",
-     "target": "pf:OneLocalConfigFile"
+     "target": "primary-facilitator:OneLocalConfigFile"
     }
    ]
   },
@@ -66,11 +66,11 @@
    "relatesTo": [
     {
      "predicate": "readBy",
-     "target": "pf:LibProject"
+     "target": "primary-facilitator:LibProject"
     },
     {
      "predicate": "governedBy",
-     "target": "pf:ProjectBehaviourFromProfile"
+     "target": "primary-facilitator:ProjectBehaviourFromProfile"
     }
    ]
   },
@@ -79,9 +79,9 @@
    "@type": "okf:Entity",
    "label": "Project manifest",
    "kind": "template",
-   "path": "bin/pf",
+   "path": "bin/primary-facilitator",
    "status": "written",
-   "description": "The profile in the project's own tree (.facilitator/project.conf), minus everything local to a machine; written by pf project init, found from the directory a command runs in, merged with the local overlay.",
+   "description": "The profile in the project's own tree (.primary-facilitator/project.conf), minus everything local to a machine; written by primary-facilitator project init, found from the directory a command runs in, merged with the local overlay.",
    "source": "docs/integration.md",
    "relatesTo": [
     {
@@ -90,11 +90,11 @@
     },
     {
      "predicate": "partOf",
-     "target": "pf:ConsumerInterface"
+     "target": "primary-facilitator:ConsumerInterface"
     },
     {
      "predicate": "readBy",
-     "target": "pf:CliPf"
+     "target": "primary-facilitator:CliPf"
     }
    ]
   },
@@ -118,7 +118,7 @@
    "relatesTo": [
     {
      "predicate": "governedBy",
-     "target": "pf:NoCredentialsInTreeOrImage"
+     "target": "primary-facilitator:NoCredentialsInTreeOrImage"
     }
    ]
   }

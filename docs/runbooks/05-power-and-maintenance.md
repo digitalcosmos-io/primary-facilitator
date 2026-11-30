@@ -31,7 +31,7 @@ make node-reboot                # or NODE=<name>; waits for each to come back, t
 ## The primary was restarted or was off
 
 k3s starts with the machine. While it was off, running jobs continued and nothing new could
-start. Afterwards: `make cluster-status`, and `pf discover` from a project.
+start. Afterwards: `make cluster-status`, and `primary-facilitator discover` from a project.
 
 ## Change a cluster setting
 

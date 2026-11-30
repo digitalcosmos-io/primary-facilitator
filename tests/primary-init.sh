@@ -4,8 +4,8 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=tests/lib.sh
 . tests/lib.sh
-CONF=$PF_LOCAL_DIR/cluster.conf
-KEY=$PF_LOCAL_DIR/ssh/id_ed25519
+CONF=$PRIMARY_FACILITATOR_LOCAL_DIR/cluster.conf
+KEY=$PRIMARY_FACILITATOR_LOCAL_DIR/ssh/id_ed25519
 
 expect fail 'make primary-init' 'primary-check before init says what to run' make -s primary-check
 expect 0 'ssh-keygen' 'primary-init DRY_RUN prints the plan' make -s primary-init DRY_RUN=1

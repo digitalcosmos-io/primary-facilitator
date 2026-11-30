@@ -16,8 +16,8 @@ need_project() {
   local found
   # The command-line interface hands over the profile it resolved (a project's own manifest
   # merged with the local overlay); everything else finds one by name.
-  if [ -n "${PF_PROFILE:-}" ]; then
-    PROFILE=$PF_PROFILE
+  if [ -n "${PRIMARY_FACILITATOR_PROFILE:-}" ]; then
+    PROFILE=$PRIMARY_FACILITATOR_PROFILE
     [ -f "$PROFILE" ] || die "no profile $PROFILE"
     PROJECT=$(pget name)
     [ -n "$PROJECT" ] || die "$PROFILE names no project"
@@ -60,10 +60,10 @@ stage_sizes() {
 }
 
 # node_capacity — one line per test node: name allocatable_millicpu allocatable_Mi free_millicpu free_Mi
-# (free = allocatable minus what running pods have requested). PF_NODES_FILE replaces the
+# (free = allocatable minus what running pods have requested). PRIMARY_FACILITATOR_NODES_FILE replaces the
 # cluster with a file of such lines, for tests.
 node_capacity() {
-  if [ -n "${PF_NODES_FILE:-}" ]; then cat "$PF_NODES_FILE"; return; fi
+  if [ -n "${PRIMARY_FACILITATOR_NODES_FILE:-}" ]; then cat "$PRIMARY_FACILITATOR_NODES_FILE"; return; fi
   [ -f "$KUBECONFIG_FILE" ] || return 0
   kc describe nodes -l "$LABEL/role=test" 2>/dev/null | awk '
     function mcpu(v) { return (v ~ /m$/) ? v + 0 : v * 1000 }

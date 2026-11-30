@@ -38,7 +38,7 @@ user-defined networks. Sections under "Open" were not exercised.
   replacement could not be scheduled, so nothing could be pushed. `cluster-init` now sets an
   absolute floor instead (`primary_min_free_disk`, default 5Gi), `primary-check` fails when
   the disk is near the floor in force, `cluster-status` prints any pressure a node reports, and
-  `pf discover` answers "not usable" while the registry is down. Applying the floor to an
+  `primary-facilitator discover` answers "not usable" while the registry is down. Applying the floor to an
   existing cluster means running `make cluster-init` again.
 - **Freeing space did not bring it back, and that is by design.** k3s sets the kubelet to start
   evicting below 5% free and to keep reclaiming until 10% more is free, so pressure that began

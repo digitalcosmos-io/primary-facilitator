@@ -39,8 +39,8 @@ PASSWORD=
 PASSWORD_SET=0
 need_password() {
   [ "$PASSWORD_SET" = 1 ] && return
-  if [ -n "${PF_NODE_PASSWORD:-}" ]; then
-    PASSWORD=$PF_NODE_PASSWORD
+  if [ -n "${PRIMARY_FACILITATOR_NODE_PASSWORD:-}" ]; then
+    PASSWORD=$PRIMARY_FACILITATOR_NODE_PASSWORD
   else
     [ -r /dev/tty ] || die "no terminal to ask for the password on"
     printf 'Password of the user on the node(s) (not stored, not shown): ' >/dev/tty
@@ -97,17 +97,17 @@ cmd_node_enroll() {
   helper=$tmp/askpass
   log=$tmp/log
   # shellcheck disable=SC2016
-  printf '#!/bin/sh\nprintf "%%s\\n" "$PF_ASKPASS_VALUE"\n' >"$helper"
+  printf '#!/bin/sh\nprintf "%%s\\n" "$PRIMARY_FACILITATOR_ASKPASS_VALUE"\n' >"$helper"
   chmod 700 "$helper"
 
   while read -r name addr user role _c _m <&3; do
-    if pf_ssh "$name" true </dev/null 2>/dev/null; then
+    if node_ssh "$name" true </dev/null 2>/dev/null; then
       say "$name: key login already works"
     else
       need_password
       # ssh-copy-id treats any DRY_RUN in its environment as its own dry-run switch; the library
       # already stops exporting it, and this keeps the call safe on its own.
-      if ! env -u DRY_RUN PF_ASKPASS_VALUE="$PASSWORD" SSH_ASKPASS="$helper" SSH_ASKPASS_REQUIRE=force \
+      if ! env -u DRY_RUN PRIMARY_FACILITATOR_ASKPASS_VALUE="$PASSWORD" SSH_ASKPASS="$helper" SSH_ASKPASS_REQUIRE=force \
         ssh-copy-id -i "$KEY.pub" -o UserKnownHostsFile="$KNOWN" -o StrictHostKeyChecking=accept-new \
         -o IdentitiesOnly=yes -o NumberOfPasswordPrompts=1 -o ConnectTimeout=10 \
         "$user@$addr" </dev/null >"$log" 2>&1; then
@@ -116,7 +116,7 @@ cmd_node_enroll() {
         failed=1
         continue
       fi
-      if ! pf_ssh "$name" true </dev/null 2>"$log"; then
+      if ! node_ssh "$name" true </dev/null 2>"$log"; then
         warn "$name: key was copied but key-only login fails:"
         sed 's/^/    /' "$log" >&2
         failed=1
@@ -125,12 +125,12 @@ cmd_node_enroll() {
       say "$name: enrolled (host key $(ssh-keygen -l -F "$addr" -f "$KNOWN" 2>/dev/null | awk '/SHA256/ {print $3; exit}'))"
     fi
 
-    if pf_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then
+    if node_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then
       say "$name: sudo without a password already works"
     elif [ "$sudo_rule" = 1 ]; then
       need_password
-      if printf '%s\n' "$PASSWORD" | pf_ssh "$name" "$(sudo_rule_cmd)" >"$log" 2>&1 &&
-        pf_ssh "$name" 'sudo -n true' </dev/null 2>>"$log"; then
+      if printf '%s\n' "$PASSWORD" | node_ssh "$name" "$(sudo_rule_cmd)" >"$log" 2>&1 &&
+        node_ssh "$name" 'sudo -n true' </dev/null 2>>"$log"; then
         say "$name: installed $SUDOERS (passwordless sudo for $user; removed by node-forget)"
       else
         warn "$name: could not install the sudo rule:"
@@ -184,7 +184,7 @@ cmd_node_check() {
   printf '%-14s %-8s %-5s %-7s %-8s %4s %6s %7s %-6s %-6s %-7s %s\n' \
     NODE ROLE LOGIN OS ARCH CPU MEM_GB DISK_GB CGROUP DOCKER K3S VERDICT
   while read -r name addr user role _c _m <&3; do
-    if ! out=$(check_snippet | pf_ssh "$name" 'sh -s' 2>/dev/null); then
+    if ! out=$(check_snippet | node_ssh "$name" 'sh -s' 2>/dev/null); then
       printf '%-14s %-8s %-5s %s\n' "$name" "$role" no "not ready: key login to $user@$addr fails (make node-enroll)"
       bad=1
       continue
@@ -220,12 +220,12 @@ cmd_node_forget() {
   sel=$(nodes_selected)
   read -r name addr user _rest <<<"$sel"
   blob=$(awk '{print $2}' "$KEY.pub" 2>/dev/null || true)
-  if ! dry && pf_ssh "$name" "grep -qs '$MARKER' $K3S_CONFIG" </dev/null 2>/dev/null; then
+  if ! dry && node_ssh "$name" "grep -qs '$MARKER' $K3S_CONFIG" </dev/null 2>/dev/null; then
     die "$name is still set up as a cluster node; run make cluster-leave NODE=$name first"
   fi
   confirm "Remove this machine's access to $name ($user@$addr)?"
-  if dry || pf_ssh "$name" true </dev/null 2>/dev/null; then
-    on "$name" "sudo -n rm -f $SUDOERS 2>/dev/null; f=\$HOME/.ssh/authorized_keys; if [ -f \"\$f\" ]; then grep -vF '$blob' \"\$f\" > \"\$f.pf-tmp\" || true; cat \"\$f.pf-tmp\" > \"\$f\"; rm -f \"\$f.pf-tmp\"; fi" </dev/null
+  if dry || node_ssh "$name" true </dev/null 2>/dev/null; then
+    on "$name" "sudo -n rm -f $SUDOERS 2>/dev/null; f=\$HOME/.ssh/authorized_keys; if [ -f \"\$f\" ]; then grep -vF '$blob' \"\$f\" > \"\$f.primary-facilitator-tmp\" || true; cat \"\$f.primary-facilitator-tmp\" > \"\$f\"; rm -f \"\$f.primary-facilitator-tmp\"; fi" </dev/null
   else
     warn "$name is not reachable with the fleet key; removing the local record only"
   fi
@@ -276,13 +276,13 @@ power() {
   refuse_running_runs "$targets"
   confirm "$(printf '%s' "$action" | sed 's/poweroff/Power off/; s/reboot/Reboot/') $(printf '%s' "$targets" | tr '\n' ' ')? The primary is not touched."
   for name in $targets; do
-    if ! pf_ssh "$name" true </dev/null 2>/dev/null; then say "$name: not reachable (already off?)"; continue; fi
+    if ! node_ssh "$name" true </dev/null 2>/dev/null; then say "$name: not reachable (already off?)"; continue; fi
     if have_cluster && kc get "node/$name" >/dev/null 2>&1; then
       kc cordon "$name" >/dev/null
       kc annotate --overwrite "node/$name" "$POWER_NOTE=$action" >/dev/null
     fi
-    BOOT_IDS="$BOOT_IDS$name=$(pf_ssh "$name" 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null) "
-    pf_ssh "$name" "sudo -n sh -c '(sleep 1; systemctl $action) >/dev/null 2>&1 &'" </dev/null
+    BOOT_IDS="$BOOT_IDS$name=$(node_ssh "$name" 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null) "
+    node_ssh "$name" "sudo -n sh -c '(sleep 1; systemctl $action) >/dev/null 2>&1 &'" </dev/null
     say "$name: $action requested"
   done
 }
@@ -315,7 +315,7 @@ cmd_node_reboot() {
     before=$(printf '%s' "$BOOT_IDS" | tr ' ' '\n' | sed -n "s/^$name=//p")
     [ -n "$before" ] || continue
     i=0
-    until now=$(pf_ssh "$name" 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null) && [ -n "$now" ] && [ "$now" != "$before" ]; do
+    until now=$(node_ssh "$name" 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null) && [ -n "$now" ] && [ "$now" != "$before" ]; do
       i=$((i + 1))
       if [ "$i" -ge 60 ]; then warn "$name: did not come back within 5 minutes"; failed=1; continue 2; fi
       sleep 5

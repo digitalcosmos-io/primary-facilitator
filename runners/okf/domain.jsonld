@@ -12,11 +12,11 @@
    "relatesTo": [
     {
      "predicate": "isDirectoryOf",
-     "target": "pf:DirRunners"
+     "target": "primary-facilitator:DirRunners"
     },
     {
      "predicate": "partOfRepository",
-     "target": "pf:PrimaryFacilitator"
+     "target": "primary-facilitator:PrimaryFacilitator"
     }
    ],
    "schema:hasPart": [
@@ -54,11 +54,11 @@
    "relatesTo": [
     {
      "predicate": "builtBy",
-     "target": "pf:ScriptImage"
+     "target": "primary-facilitator:ScriptImage"
     },
     {
      "predicate": "governedBy",
-     "target": "pf:NoCredentialsInTreeOrImage"
+     "target": "primary-facilitator:NoCredentialsInTreeOrImage"
     }
    ]
   },
@@ -73,15 +73,15 @@
    "relatesTo": [
     {
      "predicate": "testedBy",
-     "target": "pf:TestImage"
+     "target": "primary-facilitator:TestImage"
     },
     {
      "predicate": "governedBy",
-     "target": "pf:InfrastructureIsNotAVerdict"
+     "target": "primary-facilitator:InfrastructureIsNotAVerdict"
     },
     {
      "predicate": "governedBy",
-     "target": "pf:SecretsNeverOnArgv"
+     "target": "primary-facilitator:SecretsNeverOnArgv"
     }
    ]
   },
@@ -96,7 +96,7 @@
    "relatesTo": [
     {
      "predicate": "appliedBy",
-     "target": "pf:CmdClusterServices"
+     "target": "primary-facilitator:CmdClusterServices"
     }
    ]
   },
@@ -111,7 +111,7 @@
    "relatesTo": [
     {
      "predicate": "appliedBy",
-     "target": "pf:CmdClusterRegistry"
+     "target": "primary-facilitator:CmdClusterRegistry"
     }
    ]
   },
@@ -126,15 +126,15 @@
    "relatesTo": [
     {
      "predicate": "generatedBy",
-     "target": "pf:ScriptTest"
+     "target": "primary-facilitator:ScriptTest"
     },
     {
      "predicate": "governedBy",
-     "target": "pf:SizeChosenFromFreeCapacity"
+     "target": "primary-facilitator:SizeChosenFromFreeCapacity"
     },
     {
      "predicate": "governedBy",
-     "target": "pf:StageContainerCanSignal"
+     "target": "primary-facilitator:StageContainerCanSignal"
     }
    ]
   },
@@ -149,7 +149,7 @@
    "relatesTo": [
     {
      "predicate": "generatedBy",
-     "target": "pf:ScriptProject"
+     "target": "primary-facilitator:ScriptProject"
     }
    ]
   },

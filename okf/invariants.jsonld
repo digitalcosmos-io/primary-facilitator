@@ -2,7 +2,7 @@
  "@context": "./context.jsonld",
  "@graph": [
   {
-   "@id": "pf:ProjectAgnosticTree",
+   "@id": "primary-facilitator:ProjectAgnosticTree",
    "@type": "okf:Invariant",
    "label": "No real project, person, host or address in the tree",
    "rule": "No tracked file, commit message, branch name or pull request names a real project, organisation, person, hostname, IP address, account, repository URL or board id, including the projects used to develop and test this one. Placeholders only. One exception: the maintainer credit in NOTICE, in the README's licence section and on the website under site/.",
@@ -12,20 +12,20 @@
    "source": "CLAUDE.md"
   },
   {
-   "@id": "pf:NoCredentialsInTreeOrImage",
+   "@id": "primary-facilitator:NoCredentialsInTreeOrImage",
    "@type": "okf:Invariant",
    "label": "No credentials in the tree or in an image",
    "rule": "No token, key, OAuth file or environment value is tracked or built into an image. Real values live under config/local/ and reach a job as mounted files or injected environment.",
    "rationale": "An image is copied to every node and a repository to every clone.",
    "mechanism": "code + none",
    "enforcedBy": [
-    "pf:ScriptImage",
-    "pf:ScriptProject"
+    "primary-facilitator:ScriptImage",
+    "primary-facilitator:ScriptProject"
    ],
    "source": "CLAUDE.md"
   },
   {
-   "@id": "pf:ProjectBehaviourFromProfile",
+   "@id": "primary-facilitator:ProjectBehaviourFromProfile",
    "@type": "okf:Invariant",
    "label": "Project behaviour comes from the profile",
    "rule": "How a project claims work, verifies and merges is a field in its profile or a command it ships; nothing here hard-codes a workflow, a stage or a pipeline.",
@@ -35,7 +35,7 @@
    "source": "docs/project-contract.md"
   },
   {
-   "@id": "pf:NeverWriteBacklog",
+   "@id": "primary-facilitator:NeverWriteBacklog",
    "@type": "okf:Invariant",
    "label": "Never write to a project's backlog directly",
    "rule": "Direction reaches a backlog only through an agent session using the project's own commands.",
@@ -45,73 +45,73 @@
    "source": "CLAUDE.md"
   },
   {
-   "@id": "pf:ChangedSettingsTakeEffect",
+   "@id": "primary-facilitator:ChangedSettingsTakeEffect",
    "@type": "okf:Invariant",
    "label": "A changed setting is applied, not only written",
    "rule": "A repeated cluster-init or cluster-join restarts k3s on a machine that already runs it, at the version the cluster already has; primary-check judges the disk floor by what the running kubelet reports, not by the configuration file.",
    "rationale": "The k3s installer does not restart an unchanged installation: a disk floor sat in the file while the registry stayed down, and the check read the file and said ok.",
    "mechanism": "code",
    "enforcedBy": [
-    "pf:ScriptCluster",
-    "pf:ScriptPrimary"
+    "primary-facilitator:ScriptCluster",
+    "primary-facilitator:ScriptPrimary"
    ],
    "source": "docs/findings/k3s-beside-docker.md"
   },
   {
-   "@id": "pf:SourceIsRepositoryOnly",
+   "@id": "primary-facilitator:SourceIsRepositoryOnly",
    "@type": "okf:Invariant",
    "label": "A job reads a project's repository, and only that",
    "rule": "The source service mounts the checkout's .git directory, never the working tree, and a network policy admits only pods of the project's own namespace.",
    "rationale": "A working tree holds gitignored credentials, and one project's jobs have no business reading another's source.",
    "mechanism": "code",
    "enforcedBy": [
-    "pf:ScriptProject"
+    "primary-facilitator:ScriptProject"
    ],
    "source": "docs/findings/first-test-jobs.md"
   },
   {
-   "@id": "pf:TouchOnlyOwnResources",
+   "@id": "primary-facilitator:TouchOnlyOwnResources",
    "@type": "okf:Invariant",
    "label": "Touch only what this tool created",
    "rule": "On a node and in the cluster, every operation is scoped to resources labelled primary-facilitator or written with its marker line; a k3s or a registry mapping this tool did not write is refused, not overwritten.",
    "rationale": "Lab machines run unrelated containers and services.",
    "mechanism": "code + test",
    "enforcedBy": [
-    "pf:ScriptCluster",
-    "pf:ScriptNode"
+    "primary-facilitator:ScriptCluster",
+    "primary-facilitator:ScriptNode"
    ],
    "source": "docs/cluster-bootstrap.md"
   },
   {
-   "@id": "pf:DryRunEverywhere",
+   "@id": "primary-facilitator:DryRunEverywhere",
    "@type": "okf:Invariant",
    "label": "Every command that changes something supports DRY_RUN",
    "rule": "With DRY_RUN=1 a command prints what it would run and where, and changes nothing; secrets are never part of that output.",
    "rationale": "The operator must be able to read a plan before it touches a machine.",
    "mechanism": "test",
    "enforcedBy": [
-    "pf:TestNodeEnrolment",
-    "pf:TestPrimaryInit",
-    "pf:TestProject",
-    "pf:TestTestRun",
-    "pf:TestImage"
+    "primary-facilitator:TestNodeEnrolment",
+    "primary-facilitator:TestPrimaryInit",
+    "primary-facilitator:TestProject",
+    "primary-facilitator:TestTestRun",
+    "primary-facilitator:TestImage"
    ],
    "source": "tests/lib.sh"
   },
   {
-   "@id": "pf:MakeTargetsGrouped",
+   "@id": "primary-facilitator:MakeTargetsGrouped",
    "@type": "okf:Invariant",
    "label": "Make targets are <group>-<action>, one file per group",
    "rule": "Every target is named <group>-<action>, lives in make/<group>.mk under a '#@ <group> <title>' line, and make help lists groups and targets alphabetically. No ungrouped target but help.",
    "rationale": "The command list is the interface; it has to stay readable as it grows.",
    "mechanism": "gate",
    "enforcedBy": [
-    "pf:ScriptCheckOkf"
+    "primary-facilitator:ScriptCheckOkf"
    ],
    "source": "Makefile"
   },
   {
-   "@id": "pf:OneLocalConfigFile",
+   "@id": "primary-facilitator:OneLocalConfigFile",
    "@type": "okf:Invariant",
    "label": "One local file holds the operator's settings",
    "rule": "A new operator setting is a key = value in config/cluster.example.conf read through setting(); never a new local file to edit.",
@@ -121,58 +121,58 @@
    "source": "config/cluster.example.conf"
   },
   {
-   "@id": "pf:SecretsNeverOnArgv",
+   "@id": "primary-facilitator:SecretsNeverOnArgv",
    "@type": "okf:Invariant",
    "label": "A secret is never an argument, a log line or dry-run output",
    "rule": "The enrolment password reaches ssh through an askpass helper; the join token is written over stdin to a root-only file; a code-host token reaches git through an askpass helper; secret files are read by kubectl from disk.",
    "rationale": "Arguments are visible to every process on a machine, logs are kept.",
    "mechanism": "test + code",
    "enforcedBy": [
-    "pf:TestNodeEnrolment",
-    "pf:TestImage",
-    "pf:TestProject"
+    "primary-facilitator:TestNodeEnrolment",
+    "primary-facilitator:TestImage",
+    "primary-facilitator:TestProject"
    ],
    "source": "scripts/node.sh"
   },
   {
-   "@id": "pf:SizeChosenFromFreeCapacity",
+   "@id": "primary-facilitator:SizeChosenFromFreeCapacity",
    "@type": "okf:Invariant",
    "label": "A run gets the largest size that fits what is free",
    "rule": "At submission a stage's size is the largest that fits one node's free capacity, else the smallest, queued. Requests are the size, memory is also the limit, CPU has no limit.",
    "rationale": "Memory cannot be shared out later; CPU can.",
    "mechanism": "test",
    "enforcedBy": [
-    "pf:TestTestRun",
-    "pf:TestProject"
+    "primary-facilitator:TestTestRun",
+    "primary-facilitator:TestProject"
    ],
    "source": "docs/findings/stack-sizing.md"
   },
   {
-   "@id": "pf:StageContainerCanSignal",
+   "@id": "primary-facilitator:StageContainerCanSignal",
    "@type": "okf:Invariant",
    "label": "A stage can signal its own children",
    "rule": "The stage container is not confined by the container runtime's default AppArmor profile, and still runs unprivileged without privilege escalation.",
    "rationale": "On some nodes that profile refuses a process a signal to its own child: timeout never fires and a test suite that stops a helper hangs for the whole deadline.",
    "mechanism": "test",
    "enforcedBy": [
-    "pf:TestTestRun"
+    "primary-facilitator:TestTestRun"
    ],
    "source": "docs/findings/first-test-jobs.md"
   },
   {
-   "@id": "pf:InfrastructureIsNotAVerdict",
+   "@id": "primary-facilitator:InfrastructureIsNotAVerdict",
    "@type": "okf:Invariant",
    "label": "An infrastructure failure is never a test verdict",
    "rule": "A commit that could not be fetched, bad input and a Docker daemon that never came up have their own exit codes (90, 91, 92; 93 for a run that ended without one) so a workflow never reads them as a failing test.",
    "rationale": "A false red sends an agent to fix code that is not broken.",
    "mechanism": "test + code",
    "enforcedBy": [
-    "pf:TestImage"
+    "primary-facilitator:TestImage"
    ],
    "source": "runners/image/run-stage.sh"
   },
   {
-   "@id": "pf:ProviderNotOrchestrator",
+   "@id": "primary-facilitator:ProviderNotOrchestrator",
    "@type": "okf:Invariant",
    "label": "The facilitator provides resources; the project orchestrates",
    "rule": "The facilitator answers what is free and runs what it is asked to. It does not choose work, read a backlog or open pull requests; a project's own workflow does.",
@@ -182,39 +182,51 @@
    "source": "docs/integration.md"
   },
   {
-   "@id": "pf:ConsumerWorksWithoutFacilitator",
+   "@id": "primary-facilitator:ConsumerWorksWithoutFacilitator",
    "@type": "okf:Invariant",
    "label": "A project works without a facilitator",
    "rule": "Integration is discovery plus a small interface. With no command on PATH, a failing discover (exit 3, with the reason) or an unknown contract number, the project runs locally exactly as before. Both halves are held by tests: the facilitator's answers, and the helper a project copies.",
    "rationale": "An optional accelerator must not become a dependency.",
    "mechanism": "test",
    "enforcedBy": [
-    "pf:TestPf",
-    "pf:TestConsumer"
+    "primary-facilitator:TestPf",
+    "primary-facilitator:TestConsumer"
    ],
    "source": "docs/integration.md"
   },
   {
-   "@id": "pf:VerifiedLocally",
+   "@id": "primary-facilitator:VerifiedLocally",
    "@type": "okf:Invariant",
    "label": "This repository is verified on the operator's machine, never on the code host",
    "rule": "make dev-verify runs lint, the graph gate and every test locally. No workflow exists under .github/workflows.",
    "rationale": "The operator's decision: pipelines run on machines the operator owns, which is also what this project is for.",
    "mechanism": "gate",
    "enforcedBy": [
-    "pf:ScriptCheckOkf"
+    "primary-facilitator:ScriptCheckOkf"
    ],
    "source": "make/dev.mk"
   },
   {
-   "@id": "pf:EveryThingHasANode",
+   "@id": "primary-facilitator:OneNameInFull",
+   "@type": "okf:Invariant",
+   "label": "Every identifier carries the full name",
+   "rule": "The command, the manifest folder, variables, namespaces, labels, image paths and the graph prefix are written primary-facilitator (PRIMARY_FACILITATOR_ for variables). The bare word facilitator and the abbreviation pf appear in no identifier; pf exists only as a link to the command for typing.",
+   "rationale": "A name read in another project's tree or in a cluster listing must say what it belongs to, and must be searchable.",
+   "mechanism": "gate",
+   "enforcedBy": [
+    "primary-facilitator:ScriptCheckOkf"
+   ],
+   "source": "docs/integration.md"
+  },
+  {
+   "@id": "primary-facilitator:EveryThingHasANode",
    "@type": "okf:Invariant",
    "label": "Every command, script, test and top-level directory has a node",
    "rule": "A make target, a script under scripts/, a test under tests/ and a top-level directory each have a node in this graph, and every path a node names exists. A node is added in the change that adds the thing.",
    "rationale": "A graph that is not kept in step with the tree is a second, wrong, documentation.",
    "mechanism": "gate",
    "enforcedBy": [
-    "pf:ScriptCheckOkf"
+    "primary-facilitator:ScriptCheckOkf"
    ],
    "source": "scripts/check-okf.py"
   }

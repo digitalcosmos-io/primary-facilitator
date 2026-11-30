@@ -163,34 +163,45 @@ cmd_primary_check() {
   say "ready. Next: make node-add / node-enroll, then make cluster-init"
 }
 
-# ---------------------------------------------------------------- the pf command
+# ---------------------------------------------------------------- the command on PATH
 
 # Where a project looks: the command on PATH, and a file that says where it is without running it.
 cli_paths() {
-  CLI_BIN=${BIN_DIR:-$HOME/.local/bin}/pf
+  CLI_BIN=${BIN_DIR:-$HOME/.local/bin}/primary-facilitator
+  CLI_ALIAS=${BIN_DIR:-$HOME/.local/bin}/pf
   CLI_ENDPOINT=${XDG_CONFIG_HOME:-$HOME/.config}/primary-facilitator/endpoint.json
 }
 
 cmd_primary_install_cli() {
+  local link
   cli_paths
-  if dry; then plan @local "ln -s $ROOT/bin/pf $CLI_BIN; write $CLI_ENDPOINT"; return; fi
-  if [ -e "$CLI_BIN" ] && [ "$(readlink "$CLI_BIN" 2>/dev/null || true)" != "$ROOT/bin/pf" ]; then
-    die "$CLI_BIN exists and is not this installation's; remove it first"
-  fi
+  if dry; then plan @local "ln -s $ROOT/bin/primary-facilitator $CLI_BIN; ln -s $CLI_BIN $CLI_ALIAS; write $CLI_ENDPOINT"; return; fi
+  for link in "$CLI_BIN" "$CLI_ALIAS"; do
+    if [ -e "$link" ] || [ -L "$link" ]; then
+      case $(readlink "$link" 2>/dev/null || true) in
+        "$ROOT"/bin/*) ;;
+        *) die "$link exists and is not this installation's; remove it first" ;;
+      esac
+    fi
+  done
   mkdir -p "${CLI_BIN%/*}" "${CLI_ENDPOINT%/*}"
-  ln -sfn "$ROOT/bin/pf" "$CLI_BIN"
+  ln -sfn "$ROOT/bin/primary-facilitator" "$CLI_BIN"
+  ln -sfn "$ROOT/bin/primary-facilitator" "$CLI_ALIAS"   # the short alias, for typing
   printf '{\n "command": "%s",\n "root": "%s",\n "contract": %s,\n "version": "%s"\n}\n' \
-    "$CLI_BIN" "$ROOT" "$(sed -n 's/^CONTRACT = //p' "$ROOT/bin/pf")" "$(cat "$ROOT/VERSION")" >"$CLI_ENDPOINT"
-  say "installed $CLI_BIN -> $ROOT/bin/pf; discovery file $CLI_ENDPOINT"
-  case ":$PATH:" in *":${CLI_BIN%/*}:"*) ;; *) warn "${CLI_BIN%/*} is not on PATH; add it so projects can find pf" ;; esac
+    "$CLI_BIN" "$ROOT" "$(sed -n 's/^CONTRACT = //p' "$ROOT/bin/primary-facilitator")" "$(cat "$ROOT/VERSION")" >"$CLI_ENDPOINT"
+  say "installed $CLI_BIN (alias: ${CLI_ALIAS##*/}) -> $ROOT/bin/primary-facilitator; discovery file $CLI_ENDPOINT"
+  case ":$PATH:" in *":${CLI_BIN%/*}:"*) ;; *) warn "${CLI_BIN%/*} is not on PATH; add it so projects can find the command" ;; esac
 }
 
 cmd_primary_uninstall_cli() {
+  local link
   cli_paths
-  if dry; then plan @local "rm $CLI_BIN $CLI_ENDPOINT"; return; fi
-  [ "$(readlink "$CLI_BIN" 2>/dev/null || true)" != "$ROOT/bin/pf" ] || rm -f "$CLI_BIN"
+  if dry; then plan @local "rm $CLI_BIN $CLI_ALIAS $CLI_ENDPOINT"; return; fi
+  for link in "$CLI_BIN" "$CLI_ALIAS"; do
+    case $(readlink "$link" 2>/dev/null || true) in "$ROOT"/bin/*) rm -f "$link" ;; esac
+  done
   rm -f "$CLI_ENDPOINT"
-  say "removed the pf link and the discovery file"
+  say "removed the command links and the discovery file"
 }
 
 case ${1:-} in

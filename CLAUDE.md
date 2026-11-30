@@ -57,7 +57,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
 | `runners/docker/` | Docker runner (planned) |
 | `consumer/` | the kit a project copies: helper, make fragment, agent instructions, graph node |
-| `bin/pf` | the command a project's workflow uses (contract 1); Python, standard library only |
+| `bin/primary-facilitator` | the command a project's workflow uses (contract 1); Python, standard library only |
 | `Makefile`, `make/<group>.mk` | operator commands, one file per group; `make help` lists them |
 | `config/project.example.conf` | template of a project profile (`config/local/projects/<name>.conf`) |
 | `scripts/<group>.sh`, `scripts/lib/` | what the targets run; shared code in `lib/common.sh` |
@@ -71,6 +71,10 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
   (macOS) can still be enrolled with `ROLE=ssh-only`, so anything run on a node over SSH must
   not assume GNU-only tools without checking.
 - Every command that changes something supports `DRY_RUN=1` and prints what it would run and where.
+- **One name, in full**: `primary-facilitator` in every identifier a project, a machine or the
+  cluster sees (command, `.primary-facilitator/`, `PRIMARY_FACILITATOR_*`, namespaces, labels,
+  image paths, the graph prefix). Never the bare word `facilitator` and never `pf` in an
+  identifier; `pf` exists only as a typing alias of the command. Prose may say "the facilitator".
 - Make targets are named `<group>-<action>` (`node-add`, `cluster-join`, `dev-lint`). `make help`
   prints them per group, groups and targets in alphabetical order. A group is one file,
   `make/<group>.mk`, starting with a `#@ <group> <title>` line, backed by `scripts/<group>.sh`.

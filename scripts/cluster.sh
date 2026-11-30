@@ -122,7 +122,7 @@ cmd_cluster_join() {
   while read -r name addr _user role rcpu rmem <&3; do
     if [ "$role" != agent ]; then say "$name: role $role, not joined"; continue; fi
     if ! dry; then
-      if ! pf_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then
+      if ! node_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then
         warn "$name: no key login or sudo asks for a password; run make node-enroll / node-check"
         failed=1
         continue
@@ -145,15 +145,15 @@ cmd_cluster_join() {
       plan @local "kubectl wait --for=condition=Ready node/$name"
       continue
     fi
-    was_joined=$(pf_ssh "$name" "systemctl is-active -q k3s-agent && echo 1 || echo 0" </dev/null 2>/dev/null || echo 0)
-    if ! pf_ssh "$name" "sudo -n env INSTALL_K3S_VERSION='$ver' sh -s - agent" <"$INSTALLER"; then
+    was_joined=$(node_ssh "$name" "systemctl is-active -q k3s-agent && echo 1 || echo 0" </dev/null 2>/dev/null || echo 0)
+    if ! node_ssh "$name" "sudo -n env INSTALL_K3S_VERSION='$ver' sh -s - agent" <"$INSTALLER"; then
       warn "$name: the k3s installer failed"
       failed=1
       continue
     fi
     # As on the primary: an unchanged installation is not restarted by the installer, so a
     # changed reserve or registry mapping would not take effect.
-    [ "$was_joined" != 1 ] || pf_ssh "$name" "sudo -n systemctl restart k3s-agent" </dev/null
+    [ "$was_joined" != 1 ] || node_ssh "$name" "sudo -n systemctl restart k3s-agent" </dev/null
     local i=0
     until kc wait --for=condition=Ready "node/$name" --timeout=10s >/dev/null 2>&1; do
       i=$((i + 1))
@@ -188,7 +188,7 @@ node_registry() {
   local name=$1 want have
   want=$(registries_yaml "$2")
   if ! dry; then
-    have=$(pf_ssh "$name" "cat $K3S_REGISTRIES 2>/dev/null || true" </dev/null)
+    have=$(node_ssh "$name" "cat $K3S_REGISTRIES 2>/dev/null || true" </dev/null)
     if [ "$have" = "$want" ]; then say "$name: registry mapping already in place"; return 0; fi
     if [ -n "$have" ] && ! printf '%s' "$have" | grep -q "$MARKER"; then
       warn "$name: $K3S_REGISTRIES exists and was not written by this tool; not touching it"
@@ -222,7 +222,7 @@ cmd_cluster_registry() {
     while read -r name _a _u role _rest <&3; do
       [ "$role" = agent ] || continue
       node_registry "$name" "$primary" || failed=1
-      if ! dry && ! pf_ssh "$name" "curl -sf -m 5 -o /dev/null http://$primary:$port/v2/" </dev/null; then
+      if ! dry && ! node_ssh "$name" "curl -sf -m 5 -o /dev/null http://$primary:$port/v2/" </dev/null; then
         warn "$name: cannot reach the registry at http://$primary:$port"
         failed=1
       fi

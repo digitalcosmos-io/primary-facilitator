@@ -2,7 +2,7 @@
 .PHONY: dev-lint dev-okf dev-test dev-verify
 
 dev-lint: ## Run shellcheck (warnings and errors) over every script and parse the Python files
-	@if command -v shellcheck >/dev/null; then shellcheck --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh runners/image/*.sh consumer/*.sh && python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' bin/pf scripts/check-okf.py; \
+	@if command -v shellcheck >/dev/null; then shellcheck --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh runners/image/*.sh consumer/*.sh && python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' bin/primary-facilitator scripts/check-okf.py; \
 	else docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt koalaman/shellcheck:stable --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh; fi
 
 dev-okf: ## Check the knowledge graph: references and paths resolve, every command, script and directory has a node
@@ -14,7 +14,7 @@ dev-test: ## Run the tests: primary-* in a temporary directory, node-* against d
 	@tests/primary-init.sh
 	@tests/project.sh
 	@tests/test-run.sh
-	@tests/pf.sh
+	@tests/cli.sh
 	@tests/consumer.sh
 	@tests/image.sh
 	@tests/node-enrolment.sh

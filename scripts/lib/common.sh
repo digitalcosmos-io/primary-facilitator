@@ -7,7 +7,7 @@
 # environment wins over the file; the file wins over the built-in default.
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-LOCAL=${PF_LOCAL_DIR:-$ROOT/config/local}
+LOCAL=${PRIMARY_FACILITATOR_LOCAL_DIR:-$ROOT/config/local}
 CONF=$LOCAL/cluster.conf
 CONF_EXAMPLE=$ROOT/config/cluster.example.conf
 SSH_DIR=$LOCAL/ssh
@@ -23,7 +23,7 @@ SUDOERS=/etc/sudoers.d/primary-facilitator
 K3S_CONFIG=/etc/rancher/k3s/config.yaml
 K3S_TOKEN=/etc/rancher/k3s/primary-facilitator-token
 K3S_REGISTRIES=/etc/rancher/k3s/registries.yaml
-REGISTRY_NAME=registry.pf.internal
+REGISTRY_NAME=registry.primary-facilitator.internal
 REGISTRY_DATA=/var/lib/primary-facilitator
 LABEL='primary-facilitator'
 
@@ -135,12 +135,12 @@ registry_port() {
 
 # ---------------------------------------------------------------- transport
 
-pf_ssh() { ssh -F "$SSH_CONFIG" "$@"; }
+node_ssh() { ssh -F "$SSH_CONFIG" "$@"; }
 
 # run_at NODE CMD — run CMD on a node, or on this machine for @local. Stdin is passed through.
 run_at() {
   local node=$1; shift
-  if [ "$node" = @local ]; then sh -c "$*"; else pf_ssh "$node" "$*"; fi
+  if [ "$node" = @local ]; then sh -c "$*"; else node_ssh "$node" "$*"; fi
 }
 
 # on NODE CMD — like run_at, but only prints under DRY_RUN.

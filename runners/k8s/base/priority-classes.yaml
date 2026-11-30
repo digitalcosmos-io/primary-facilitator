@@ -4,7 +4,7 @@
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
-  name: pf-land
+  name: primary-facilitator-land
   labels: {primary-facilitator/part: base}
 value: 3000
 preemptionPolicy: Never
@@ -13,7 +13,7 @@ description: "Runs that gate a merge: a pull request about to land."
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
-  name: pf-fix
+  name: primary-facilitator-fix
   labels: {primary-facilitator/part: base}
 value: 2000
 preemptionPolicy: Never
@@ -22,7 +22,7 @@ description: "Runs for an open pull request being fixed."
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
-  name: pf-new
+  name: primary-facilitator-new
   labels: {primary-facilitator/part: base}
 value: 1000
 preemptionPolicy: Never

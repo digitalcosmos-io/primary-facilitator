@@ -2,7 +2,7 @@
  "@context": "./context.jsonld",
  "@graph": [
   {
-   "@id": "pf:PrimarySetup",
+   "@id": "primary-facilitator:PrimarySetup",
    "@type": "okf:Subsystem",
    "label": "Preparing the primary",
    "status": "done",
@@ -10,7 +10,7 @@
    "source": "docs/implementation-plan.md"
   },
   {
-   "@id": "pf:NodeLifecycle",
+   "@id": "primary-facilitator:NodeLifecycle",
    "@type": "okf:Subsystem",
    "label": "Lab machines: enrol, check, power, forget",
    "status": "done",
@@ -18,7 +18,7 @@
    "source": "docs/cluster-bootstrap.md"
   },
   {
-   "@id": "pf:ClusterBootstrap",
+   "@id": "primary-facilitator:ClusterBootstrap",
    "@type": "okf:Subsystem",
    "label": "Forming and removing the k3s cluster",
    "status": "done",
@@ -26,7 +26,7 @@
    "source": "docs/cluster-bootstrap.md"
   },
   {
-   "@id": "pf:ClusterServices",
+   "@id": "primary-facilitator:ClusterServices",
    "@type": "okf:Subsystem",
    "label": "Cluster services",
    "status": "done",
@@ -34,7 +34,7 @@
    "source": "docs/implementation-plan.md"
   },
   {
-   "@id": "pf:ProjectRegistration",
+   "@id": "primary-facilitator:ProjectRegistration",
    "@type": "okf:Subsystem",
    "label": "Registering a project",
    "status": "done",
@@ -42,7 +42,7 @@
    "source": "docs/project-contract.md"
   },
   {
-   "@id": "pf:RunnerImage",
+   "@id": "primary-facilitator:RunnerImage",
    "@type": "okf:Subsystem",
    "label": "The runner image",
    "status": "done",
@@ -50,7 +50,7 @@
    "source": "docs/implementation-plan.md"
   },
   {
-   "@id": "pf:TestJobs",
+   "@id": "primary-facilitator:TestJobs",
    "@type": "okf:Subsystem",
    "label": "Verification as jobs",
    "status": "done",
@@ -58,7 +58,7 @@
    "source": "docs/findings/first-test-jobs.md"
   },
   {
-   "@id": "pf:StageSizing",
+   "@id": "primary-facilitator:StageSizing",
    "@type": "okf:Subsystem",
    "label": "Sizes chosen from free capacity",
    "status": "done",
@@ -66,7 +66,7 @@
    "source": "docs/findings/stack-sizing.md"
   },
   {
-   "@id": "pf:LocalConfiguration",
+   "@id": "primary-facilitator:LocalConfiguration",
    "@type": "okf:Subsystem",
    "label": "Local configuration",
    "status": "done",
@@ -74,15 +74,15 @@
    "source": "config/cluster.example.conf"
   },
   {
-   "@id": "pf:ConsumerInterface",
+   "@id": "primary-facilitator:ConsumerInterface",
    "@type": "okf:Subsystem",
    "label": "The interface a project's workflow uses",
    "status": "done",
-   "description": "Discovery (the pf command on PATH, pf discover, a well-known file), a versioned machine-readable interface, the manifest in the project. Run from a real project's directory for discovery, capacity and runs; the manifest and the consumer kit are tested against throwaway projects. A first project carrying a manifest is planned.",
+   "description": "Discovery (the primary-facilitator command on PATH, primary-facilitator discover, a well-known file), a versioned machine-readable interface, the manifest in the project. Run from a real project's directory for discovery, capacity and runs; the manifest and the consumer kit are tested against throwaway projects. A first project carrying a manifest is planned.",
    "source": "docs/integration.md"
   },
   {
-   "@id": "pf:Supervisor",
+   "@id": "primary-facilitator:Supervisor",
    "@type": "okf:Subsystem",
    "label": "Supervisor",
    "status": "planned",
@@ -90,7 +90,7 @@
    "source": "docs/earlier-design/dispatch-model.md"
   },
   {
-   "@id": "pf:DevGates",
+   "@id": "primary-facilitator:DevGates",
    "@type": "okf:Subsystem",
    "label": "This repository's own checks",
    "status": "done",
@@ -98,7 +98,7 @@
    "source": "make/dev.mk"
   },
   {
-   "@id": "pf:KnowledgeGraph",
+   "@id": "primary-facilitator:KnowledgeGraph",
    "@type": "okf:Subsystem",
    "label": "This graph",
    "status": "done",

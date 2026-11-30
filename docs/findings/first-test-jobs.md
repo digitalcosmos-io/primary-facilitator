@@ -70,7 +70,7 @@ policy that is contacted by freshly started pods needs the same patience.
 
 ## Through the consumer interface
 
-The same stages, started with `pf run` from the project's own directory instead of `make` here:
+The same stages, started with `primary-facilitator run` from the project's own directory instead of `make` here:
 
 - **A passing stage**: verdict `passed`, 11 seconds including the retried fetch.
 - **A failing stage**: verdict `failed` with the stage's own exit code.
@@ -78,7 +78,7 @@ The same stages, started with `pf run` from the project's own directory instead 
   Nothing about it looked like a failing test.
 - **The source pod holds the repository and nothing else**: listing it shows the contents of
   `.git`; a directory of the working tree is not there.
-- **`pf` did not rebuild the runner image when only the runner changed**, because it compared
+- **`primary-facilitator` did not rebuild the runner image when only the runner changed**, because it compared
   the profile alone. The fix above therefore did not reach the jobs at first. The image is now
   checked before every run.
 
