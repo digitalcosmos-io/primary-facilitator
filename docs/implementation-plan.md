@@ -210,8 +210,11 @@ Added since the first runs, each from something that went wrong for real:
 - **The source service mounts only the repository's `.git` directory**, and a network policy
   admits only its own namespace. Both verified on the cluster.
 
-Still to build: (0) other refs in a job (the trunk, not only the commit and its history), and
-the project's stack images in the cluster registry so a job pulls instead of building;
+- **Other branches reach a job** (`fetch_refs`: each becomes `origin/<branch>`), and a job has a
+  neutral git identity. Tested in the image; not yet run on the cluster.
+
+Still to build: (0) the project's stack images in the cluster registry so a job pulls instead
+of building;
 (a) independent stages side by side, and `exclusive`; (b) retry of a run lost
 with its node, and at the next size after running out of memory; (c) a pull-through image
 cache; (d) storage limits on a job's inner Docker data; (e) one job per changed segment, from
@@ -266,10 +269,10 @@ and none of them stops the supervisor: it re-reads capacity each round.
 |---|---|---|
 | Add a machine later | `node-add` → `node-enroll NODE=…` → `node-prepare NODE=…` → `node-check NODE=…` → `cluster-join NODE=…`. Other nodes are not contacted. The new capacity is used from the next round. | written (`node-prepare` planned) |
 | Take a machine out for a while | `cluster-drain NODE=…`: no new test runs land there, running ones finish (or are moved after `TIMEOUT=`). `cluster-resume NODE=…` brings it back. k3s stays installed. | planned |
-| Switch the lab off, or restart it | `node-poweroff` / `node-reboot` (all cluster nodes, or `NODE=…`; the primary is never included). Both refuse while runs execute on a target and take the node out of scheduling first. A reboot waits for the machine to come back and resumes it; after a power-off, `node-resume` once the machines are on again. Switching machines on is by hand (wake-on-LAN is not implemented). | written; exercised with `DRY_RUN=1` and against disposable hosts only |
+| Switch the lab off, or restart it | `node-poweroff` / `node-reboot` (all cluster nodes, or `NODE=…`; the primary is never included). Both refuse while runs execute on a target and take the node out of scheduling first. A reboot waits for the machine to come back and resumes it; after a power-off, `node-resume` once the machines are on again. `node-wake` switches them on with wake-on-LAN, using the hardware address `node-check` recorded, and resumes them. | `node-poweroff` done; `node-wake`, `node-reboot` written, not yet run for real |
 | Remove a machine from the cluster | `cluster-leave NODE=…`: drain, delete it from the cluster, uninstall k3s there. The machine stays enrolled and can re-join. | written |
 | Remove a machine entirely | `cluster-leave NODE=…` → `node-forget NODE=…`: also removes the fleet key, the sudo rule and whatever `node-prepare` changed. | written (undo of `node-prepare` planned) |
-| A machine died or is unreachable | `cluster-leave NODE=… FORCE=1`: delete it from the cluster without contacting it; runs that were on it are reported as lost and re-queued. When it comes back, `cluster-leave` once more cleans it, or `cluster-join` re-adds it. | planned |
+| A machine died or is unreachable | `cluster-leave NODE=… FORCE=1`: delete it from the cluster without contacting it. When it comes back, `cluster-leave` once more cleans it, or `cluster-join` re-adds it. Re-queuing the runs that were on it is not built. | written, tested against a stopped host |
 | Replace a machine, same name | `cluster-leave FORCE=1` → `node-forget` → `node-add` with the new address → enrol → join. The old host key is dropped by `node-forget`, so the new one is not mistaken for it. | planned |
 | A machine changed address | `node-readdress NODE=… ADDR=…`: update the record, the SSH config and the node's k3s setting, restart its agent. | planned |
 | A removed machine must not be able to re-join | `cluster-rotate-token`: issue a new join token and hand it to the remaining nodes. Run after removing a machine you no longer control. | planned |

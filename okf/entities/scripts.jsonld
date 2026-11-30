@@ -135,6 +135,19 @@
    "relatesTo": []
   },
   {
+   "@id": "primary-facilitator:ScriptWake",
+   "@type": "okf:Entity",
+   "label": "wake.py",
+   "kind": "script",
+   "path": "scripts/wake.py",
+   "description": "Sends a wake-on-LAN magic packet to a hardware address; used by node-wake. Standard library only.",
+   "subsystem": "primary-facilitator:NodeLifecycle",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/wake.py",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
    "@id": "primary-facilitator:LibCommon",
    "@type": "okf:Entity",
    "label": "common.sh",

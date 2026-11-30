@@ -9,7 +9,7 @@ By symptom. Each entry was met for real unless marked otherwise; the story behin
 |---|---|
 | `no cluster has been set up on this machine` | Runbook 1 |
 | `the cluster does not answer` | `systemctl status k3s` on the primary; `sudo systemctl restart k3s` |
-| `no test node is ready` | `make cluster-status`. Machines off: power them on, then `make node-resume`. `SchedulingDisabled`: `make node-resume` |
+| `no test node is ready` | `make cluster-status`. Machines off: `make node-wake`, or power them on and `make node-resume`. `SchedulingDisabled`: `make node-resume` |
 | `the image registry on this machine is not answering` | Next section |
 | `this project has no .primary-facilitator/project.conf and no local profile` | Runbook 3, stage A |
 | `the project's manifest turns the facilitator off` | `enabled = 0` in the manifest: intended |
@@ -66,7 +66,7 @@ carries `appArmorProfile: Unconfined` (`primary-facilitator run <stage> --dry-ru
 ## A check passes locally and fails in a job
 
 Almost always something a fresh clone does not have: history (`fetch_depth = 0`), other
-branches, a git identity, a signed-in code-host command, a gitignored input. Runbook 3,
+branches (`fetch_refs`), a signed-in code-host command, a gitignored input. Runbook 3,
 stage A, "Expect some checks to fail".
 
 ## A new image does not reach the jobs
@@ -77,7 +77,7 @@ stage A, "Expect some checks to fail".
 ## A machine shows `NotReady`
 
 `make node-check NODE=<name>`. If it answers: on the machine, `sudo systemctl restart k3s-agent`
-and `sudo journalctl -u k3s-agent`. If it does not: runbook 2, "A machine is dead".
+and `sudo journalctl -u k3s-agent`. If it does not: runbook 2, "A machine is dead or unreachable".
 
 ## A command printed nothing useful
 

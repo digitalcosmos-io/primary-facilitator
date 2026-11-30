@@ -81,6 +81,7 @@ one machine instead of all.
 | `make cluster-destroy` | `cluster-leave` for all, then uninstall the server. Asks to confirm. |
 | `make node-poweroff` | Power off every cluster node, never the primary. Refuses while test runs execute there (`FORCE=1` overrides), asks to confirm, takes each node out of scheduling first. |
 | `make node-reboot` | Reboot every cluster node, never the primary; waits until each has really restarted and is Ready, then puts it back into scheduling. |
+| `make node-wake` | Switch cluster nodes on with wake-on-LAN (the hardware address is recorded by `node-check`), wait for them and put them back into scheduling. |
 | `make node-resume` | After powered-off machines were switched on again: wait for Ready, put them back into scheduling. |
 | `make node-forget NODE=…` | Remove the fleet key from the node's `authorized_keys`, the sudo rule, and the local entry. |
 
@@ -160,7 +161,8 @@ the cluster; it stays reachable over SSH as today.
 | `node-add`, `node-enroll`, `node-check`, `node-list`, `node-forget` | run for real (`node-forget` against disposable hosts) |
 | `cluster-init`, `cluster-join`, `cluster-services`, `cluster-registry`, `cluster-status` | run for real on a primary and four machines |
 | A repeated `cluster-init` / `cluster-join` restarting k3s | written after the fact; the restart was done by hand the one time it was needed |
-| `cluster-leave`, `cluster-destroy`, `node-poweroff`, `node-reboot`, `node-resume` | written; exercised with `DRY_RUN=1` and against disposable hosts only |
+| `node-poweroff` | run for real: the four machines were shut down and left out of scheduling |
+| `cluster-leave` (also with `FORCE=1`), `cluster-destroy`, `node-reboot`, `node-resume`, `node-wake` | written; exercised with `DRY_RUN=1` and against disposable hosts only |
 
 What real runs showed: `docs/findings/k3s-beside-docker.md`. The procedures, step by step:
 `docs/runbooks/`.

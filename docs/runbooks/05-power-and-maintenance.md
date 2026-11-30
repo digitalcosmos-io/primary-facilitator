@@ -1,6 +1,6 @@
 # Runbook 5 — Power and maintenance
 
-## Switch the lab off — written, not yet run for real
+## Switch the lab off — proven
 
 ```sh
 make test-queue                 # nothing should be running
@@ -12,15 +12,23 @@ is taken out of scheduling first.
 
 ## Switch it on again
 
-Power the machines on by hand (there is no wake-on-LAN command). When they are up:
-
 ```sh
-make node-resume                # waits for Ready, puts each back into scheduling
+make node-wake                  # wake-on-LAN, waits for each machine, puts it back into scheduling
 make cluster-status
 ```
 
-**Do not skip `node-resume`**: a machine that was powered off stays `SchedulingDisabled` and
-gets no runs until then.
+`node-wake` is **written, not yet run for real**. It needs two things: the machine's hardware
+address, which `make node-check` records while the machine is on (so run that once before you
+first switch the lab off), and wake-on-LAN enabled in the machine's firmware and for its
+network card. A machine that does not answer within three minutes is named; switch it on by
+hand, then:
+
+```sh
+make node-resume                # waits for Ready, puts each back into scheduling
+```
+
+**Do not skip the resume**: a machine that was powered off stays `SchedulingDisabled` and gets
+no runs until `node-wake` or `node-resume` has put it back.
 
 ## Restart every machine — written, not yet run for real
 

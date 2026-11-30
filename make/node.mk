@@ -1,5 +1,5 @@
 #@ node Lab machines: record, enrol over SSH, check, forget
-.PHONY: node-add node-check node-enroll node-forget node-list node-poweroff node-reboot node-resume
+.PHONY: node-add node-check node-enroll node-forget node-list node-poweroff node-reboot node-resume node-wake
 
 node-add: ## Record a machine: NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent [ROLE=agent|ssh-only] [RESERVE_CPU=1 RESERVE_MEM=2Gi]
 	@scripts/node.sh add
@@ -24,3 +24,6 @@ node-reboot: ## Reboot every cluster node, never the primary, and wait until eac
 
 node-resume: ## Put machines back into scheduling after they were powered off and switched on again [NODE=…]
 	@scripts/node.sh resume
+
+node-wake: ## Switch cluster nodes on with wake-on-LAN, wait for them and put them back into scheduling [NODE=…]
+	@scripts/node.sh wake

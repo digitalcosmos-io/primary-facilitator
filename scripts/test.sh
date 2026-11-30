@@ -109,6 +109,7 @@ fi)
             - {name: PRIMARY_FACILITATOR_REF, value: "$ref"}
             - {name: PRIMARY_FACILITATOR_STAGE, value: "$stage"}
             - {name: PRIMARY_FACILITATOR_FETCH_DEPTH, value: "$(v=$(pget fetch_depth); printf '%s' "${v:-1}")"}
+            - {name: PRIMARY_FACILITATOR_FETCH_REFS, value: "$(pget fetch_refs)"}
             - {name: PRIMARY_FACILITATOR_COMMAND, valueFrom: {fieldRef: {fieldPath: "metadata.annotations['$LABEL/command']"}}}
             - {name: PRIMARY_FACILITATOR_SECRET_FILES, value: "${secret_files% }"}
             - {name: PRIMARY_FACILITATOR_PROJECT, value: "$PROJECT"}

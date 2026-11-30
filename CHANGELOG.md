@@ -22,6 +22,10 @@ First usable shape, exercised on one lab of a primary and four machines.
   hosts and repositories, a website under `site/`. Verified locally with `make dev-verify`;
   no pipeline runs on the code host.
 
+- **Since the first cluster**: `node-wake` (wake-on-LAN, with the hardware address recorded by
+  `node-check`); `cluster-leave FORCE=1` for a machine that no longer answers; `fetch_refs`
+  brings other branches into a job as `origin/<branch>`; a job has a neutral git identity.
+
 **Naming, before anything is released**: every identifier now carries the full name —
 the command `primary-facilitator` (`pf` remains as a typing alias), `.primary-facilitator/`,
 `PRIMARY_FACILITATOR_*` (was `FACILITATOR_*` and `PF_*`), `PRIMARY_FACILITATOR_MODE` with

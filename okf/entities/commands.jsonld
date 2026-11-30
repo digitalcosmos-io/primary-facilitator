@@ -352,7 +352,7 @@
    "label": "make node-poweroff",
    "kind": "command",
    "group": "node",
-   "status": "written",
+   "status": "done",
    "description": "Power off every cluster node, never the primary (asks to confirm) [NODE=… FORCE=1 CONFIRM=yes]",
    "path": "make/node.mk",
    "subsystem": "primary-facilitator:NodeLifecycle",
@@ -390,6 +390,24 @@
    "group": "node",
    "status": "written",
    "description": "Put machines back into scheduling after they were powered off and switched on again [NODE=…]",
+   "path": "make/node.mk",
+   "subsystem": "primary-facilitator:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdNodeWake",
+   "@type": "okf:Entity",
+   "label": "make node-wake",
+   "kind": "command",
+   "group": "node",
+   "status": "written",
+   "description": "Switch cluster nodes on with wake-on-LAN, wait for them and put them back into scheduling [NODE=…]",
    "path": "make/node.mk",
    "subsystem": "primary-facilitator:NodeLifecycle",
    "source": "make/node.mk",

@@ -261,12 +261,23 @@ cmd_cluster_status() {
 }
 
 leave_one() { # NAME
-  local name=$1
+  local name=$1 reachable=1
+  dry || node_ssh "$name" true </dev/null 2>/dev/null || reachable=0
+  if [ "$reachable" = 0 ] && [ "${FORCE:-0}" != 1 ]; then
+    die "$name does not answer over SSH, so k3s cannot be uninstalled there. To remove it from the cluster anyway: add FORCE=1"
+  fi
   if dry; then
     plan @local "kubectl drain $name --ignore-daemonsets --delete-emptydir-data; kubectl delete node $name"
   elif [ -f "$KUBECONFIG_FILE" ] && kc get "node/$name" >/dev/null 2>&1; then
-    kc drain "$name" --ignore-daemonsets --delete-emptydir-data --timeout=120s || warn "$name: drain did not finish cleanly"
+    if [ "$reachable" = 1 ]; then
+      kc drain "$name" --ignore-daemonsets --delete-emptydir-data --timeout=120s || warn "$name: drain did not finish cleanly"
+    fi
     kc delete "node/$name"
+  fi
+  if [ "$reachable" = 0 ]; then
+    say "$name: removed from the cluster without contacting it. k3s is still installed there; when it is"
+    say "    reachable again, run make cluster-leave NODE=$name once more to uninstall it, or make cluster-join to bring it back"
+    return 0
   fi
   on "$name" "if grep -qs '$MARKER' $K3S_CONFIG; then if [ -x /usr/local/bin/k3s-agent-uninstall.sh ]; then sudo -n /usr/local/bin/k3s-agent-uninstall.sh; fi; sudo -n rm -f $K3S_CONFIG $K3S_TOKEN; if grep -qs '$MARKER' $K3S_REGISTRIES; then sudo -n rm -f $K3S_REGISTRIES; fi; else echo 'no k3s installed by this tool here'; fi" </dev/null
   dry || say "$name: left the cluster"

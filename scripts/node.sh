@@ -168,6 +168,8 @@ if command -v docker >/dev/null 2>&1; then echo docker=yes; else echo docker=no;
 if command -v k3s >/dev/null 2>&1 || [ -e /etc/rancher/k3s ]; then
   if grep -qs 'managed by primary-facilitator' /etc/rancher/k3s/config.yaml; then echo k3s=ours; else echo k3s=foreign; fi
 else echo k3s=none; fi
+dev=$( (ip -o -4 route get 192.0.2.1 2>/dev/null || true) | sed -n 's/.* dev \([^ ]*\).*/\1/p')
+[ -z "$dev" ] || echo "mac=$(cat "/sys/class/net/$dev/address" 2>/dev/null)"
 echo "now=$(date +%s)"
 EOS
 }
@@ -189,6 +191,8 @@ cmd_node_check() {
       bad=1
       continue
     fi
+    # Remembered for node-wake, which has to find the machine while it is switched off.
+    if [ -n "$(get mac)" ]; then mkdir -p "$STATE/nodes" && get mac >"$STATE/nodes/$name.mac"; fi
     verdict=ready notes=
     if [ "$role" = agent ]; then
       [ "$(get os)" = linux ] || { verdict='not ready'; notes="$notes k3s needs Linux (use ROLE=ssh-only);"; }
@@ -290,7 +294,7 @@ power() {
 cmd_node_poweroff() {
   BOOT_IDS=''
   power poweroff
-  dry || say "Powered-off machines stay out of scheduling. After switching them on: make node-resume"
+  dry || say "Powered-off machines stay out of scheduling. To switch them on and resume them: make node-wake (or by hand, then make node-resume)"
 }
 
 # resume_one NAME — once the node is Ready again, let the scheduler use it.
@@ -326,6 +330,46 @@ cmd_node_reboot() {
   [ "$failed" = 0 ] || die "not every machine came back; see above"
 }
 
+# Switch machines on with a wake-on-LAN packet, wait until they answer, and put them back into
+# scheduling. Needs the hardware address node-check recorded while the machine was on, and
+# wake-on-LAN enabled in the machine's firmware.
+cmd_node_wake() {
+  local name addr mac i failed=0 broadcast
+  for name in $(power_targets); do
+    addr=$(nodes_selected | awk -v n="$name" '$1 == n { print $2 }')
+    mac=$(cat "$STATE/nodes/$name.mac" 2>/dev/null || true)
+    if [ -z "$mac" ]; then
+      warn "$name: no hardware address recorded; run make node-check while it is switched on"
+      failed=1
+      continue
+    fi
+    broadcast=$(printf '%s' "$addr" | sed -n 's/^\([0-9]*\.[0-9]*\.[0-9]*\)\.[0-9]*$/\1.255/p')
+    if dry; then plan @local "scripts/wake.py $mac $broadcast   (wake $name), then wait for it and resume it"; continue; fi
+    if node_ssh "$name" true </dev/null 2>/dev/null; then say "$name: already on"
+    else
+      "$ROOT/scripts/wake.py" "$mac" $broadcast
+      say "$name: wake packet sent to $mac"
+    fi
+  done
+  dry && return
+  for name in $(power_targets); do
+    [ -f "$STATE/nodes/$name.mac" ] || continue
+    i=0
+    until node_ssh "$name" true </dev/null 2>/dev/null; do
+      i=$((i + 1))
+      if [ "$i" -ge 36 ]; then
+        warn "$name: did not answer within 3 minutes. Is wake-on-LAN enabled in its firmware? Switch it on by hand, then make node-resume"
+        failed=1
+        continue 2
+      fi
+      sleep 5
+    done
+    say "$name: up"
+    resume_one "$name" || failed=1
+  done
+  [ "$failed" = 0 ] || die "not every machine came up; see above"
+}
+
 # Machines this tool took out of scheduling (node-poweroff, or a reboot that was not waited out).
 cmd_node_resume() {
   local name note failed=0 any=0
@@ -350,5 +394,6 @@ case ${1:-} in
   poweroff) cmd_node_poweroff ;;
   reboot) cmd_node_reboot ;;
   resume) cmd_node_resume ;;
-  *) die "usage: $0 add|enroll|check|list|forget|poweroff|reboot|resume" ;;
+  wake) cmd_node_wake ;;
+  *) die "usage: $0 add|enroll|check|list|forget|poweroff|reboot|resume|wake" ;;
 esac

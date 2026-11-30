@@ -23,14 +23,18 @@ project's own gate scripts.
 | A6 | Add `consumer/agent-instructions.md` to the project's agent guidance. If the project blocks commands by a hook, allow the wrapped command | an agent session runs the verify command and reads the verdict as usual |
 
 **Expect some checks to fail in a job that pass on your machine.** A job has one commit of the
-repository (more with `fetch_depth`), no other branches, no git identity and no signed-in
-code-host command. Checks that compare with the trunk, read commit authors or call the code
+repository (more with `fetch_depth`), only the other branches you name in `fetch_refs`, and no
+signed-in code-host command. Checks that compare with the trunk, read commit authors or call the code
 host belong in a stage that stays local. Split the stage rather than weaken the check:
 
 ```
 stage.gates.command = make verify-offline      # everything a fresh clone can judge
 fetch_depth = 0                                 # when a stage reads history
+fetch_refs = main                               # when a stage compares with the trunk: origin/main
 ```
+
+A job also has a neutral git identity (`primary-facilitator job`), so commands that commit or
+tag inside a test fixture work; it is not the author of anything real.
 
 Measured on a first project: of 122 gate checks, 112 passed in a job with full history; the
 other 10 needed refs, identity or the code host, or were not yet explained.
@@ -68,7 +72,6 @@ here (`../implementation-plan.md`, stage 7).
 
 ## What is still missing on the facilitator's side
 
-- Fetching other refs (the trunk) into a job, not only the commit and its history.
 - The project's stack images in the cluster registry, so a job pulls instead of building.
 - A cache for images the job's Docker daemon pulls from the public registry.
 - One job per changed part, and independent stages side by side.

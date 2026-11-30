@@ -32,17 +32,19 @@ make cluster-leave NODE=lab-host-e       # drains, deletes the node, uninstalls 
 The machine stays enrolled and can join again. To remove access too:
 `make node-forget NODE=lab-host-e` (removes the key and the sudo rule; asks to confirm).
 
-## A machine is dead or unreachable — partly possible today
+## A machine is dead or unreachable — written, tested against a stopped host
 
-`make cluster-leave` contacts the machine and stops if it cannot. Until the planned `FORCE=1`
-exists, remove it from the cluster by hand and clean the record:
+`make cluster-leave` refuses a machine it cannot reach, because it could not uninstall k3s
+there. To take it out of the cluster anyway:
 
 ```sh
-kubectl --kubeconfig config/local/state/kubeconfig delete node lab-host-e
+make cluster-leave NODE=lab-host-e FORCE=1    # deletes the node from the cluster, contacts nothing
 ```
 
-then delete its `node` line from `config/local/cluster.conf`. Runs that were on it end without
-a verdict (exit 93): submit them again.
+Runs that were on it end without a verdict (exit 93): submit them again. If the machine comes
+back, `make cluster-leave NODE=lab-host-e` once more uninstalls k3s there, or
+`make cluster-join NODE=lab-host-e` brings it back. If it is gone for good, also remove its
+`node` line from `config/local/cluster.conf`.
 
 ## Replace a machine under the same name
 

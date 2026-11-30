@@ -78,6 +78,12 @@ REF=$(git -C "$CO" rev-parse HEAD)
 expect 0 '^count=1$' 'by default a job fetches the commit alone' run 'echo count=$(git rev-list --count HEAD)'
 expect 0 '^count=2$' 'PRIMARY_FACILITATOR_FETCH_DEPTH=0 fetches the history too' run 'echo count=$(git rev-list --count HEAD)' -e PRIMARY_FACILITATOR_FETCH_DEPTH=0
 expect 91 'must be a number' 'a fetch depth that is not a number is bad input' run 'true' -e PRIMARY_FACILITATOR_FETCH_DEPTH=all
+git -C "$CO" branch release/next HEAD~1
+expect 0 '^trunk=1 next=1$' 'fetch_refs brings other branches into the job as origin/<branch>' \
+  run 'echo trunk=$(git rev-list --count origin/main) next=$(git rev-list --count origin/release/next)' -e 'PRIMARY_FACILITATOR_FETCH_REFS=main release/next'
+expect 90 'could not fetch branch nope' 'a branch that does not exist is a fetch failure' run 'true' -e PRIMARY_FACILITATOR_FETCH_REFS=nope
+expect 91 'not a branch name' 'a branch name with odd characters is bad input' run 'true' -e 'PRIMARY_FACILITATOR_FETCH_REFS=main;id'
+expect 0 'primary-facilitator job <job@primary-facilitator.invalid>' 'a job has a neutral git identity' run 'git var GIT_AUTHOR_IDENT'
 expect 0 'Compose' 'the image carries the Docker client with compose' \
   docker run --rm --entrypoint docker "$IMG" compose version
 printf 'all %d checks passed\n' "$n"

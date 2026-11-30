@@ -36,6 +36,8 @@ grep -q 'name: PRIMARY_FACILITATOR_FETCH_DEPTH, value: "1"' "$OUT" || fail "the 
 ok 'the job is told how much history to fetch'
 [ "$(grep -c '^    | kind: Job$' "$OUT")" = 2 ] || fail "expected two jobs"
 ok 'one job per stage'
+sed -i.bak 's|^fetch_refs =.*|fetch_refs = main|' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect 0 'name: PRIMARY_FACILITATOR_FETCH_REFS, value: "main"' 'the job is told which other branches to fetch' make -s test-run DRY_RUN=1 STAGE=unit
 printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"
 expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large

@@ -4,6 +4,8 @@
 # Inputs (environment, set by the job):
 #   PRIMARY_FACILITATOR_REPOSITORY   where to fetch from            PRIMARY_FACILITATOR_REF       the commit (or ref) under test
 #   PRIMARY_FACILITATOR_COMMAND      the stage command               PRIMARY_FACILITATOR_STAGE     its name, for the log
+#   PRIMARY_FACILITATOR_FETCH_REFS   branches to fetch as well, space-separated; each becomes
+#                   origin/<branch> in the job, for stages that compare with the trunk
 #   PRIMARY_FACILITATOR_FETCH_DEPTH  how much history to fetch: 1 (default) the commit alone, N that many
 #                   commits back, 0 everything reachable from it
 #   PRIMARY_FACILITATOR_SECRET_FILES "id=target id=target …": files mounted at /primary-facilitator/secret-files/<id>, and where
@@ -55,6 +57,26 @@ until git -C "$CHECKOUT" fetch -q $depth origin "$PRIMARY_FACILITATOR_REF" 2>/tm
   sleep 3
 done
 [ "$attempt" = 1 ] || log "fetched on attempt $attempt"
+
+# Other branches the stage reads. The source may hold a branch as its own (refs/heads) or as a
+# copy of the code host's (refs/remotes/origin): the copy is the trunk as last fetched, so it wins.
+for branch in ${PRIMARY_FACILITATOR_FETCH_REFS:-}; do
+  case $branch in *..* | -* | *[!A-Za-z0-9._/-]*) log "not a branch name: $branch"; exit 91 ;; esac
+  # shellcheck disable=SC2086
+  if git -C "$CHECKOUT" fetch -q $depth origin "+refs/remotes/origin/$branch:refs/remotes/origin/$branch" 2>/dev/null ||
+    git -C "$CHECKOUT" fetch -q $depth origin "+refs/heads/$branch:refs/remotes/origin/$branch" 2>/tmp/fetch.err; then
+    log "fetched origin/$branch"
+  else
+    cat /tmp/fetch.err >&2
+    log "could not fetch branch $branch from the repository"
+    exit 90
+  fi
+done
+
+# Commands that need to know who they are (a merge, a tag, a test fixture that commits) get a
+# neutral identity through the environment, unless the job or the image already set one.
+export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-primary-facilitator job}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-job@primary-facilitator.invalid}"
+export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-$GIT_AUTHOR_NAME}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
 git -C "$CHECKOUT" -c advice.detachedHead=false checkout -q FETCH_HEAD
 log "checked out $(git -C "$CHECKOUT" rev-parse --short HEAD)"
 

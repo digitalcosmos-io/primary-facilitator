@@ -63,10 +63,19 @@ expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reb
 ! grep -q 'lab-host-b' "$OUT" || fail 'NODE= did not limit the reboot'
 ok 'NODE= limits the reboot to one machine'
 expect fail 'cancelled\|no terminal\|tty' 'node-poweroff does nothing without a confirmation' make -s node-poweroff
+MAC=$(docker inspect -f '{{range .NetworkSettings.Networks}}{{.MacAddress}}{{end}}' primary-facilitator-test-b)
+[ "$(cat "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes/lab-host-b.mac")" = "$MAC" ] || fail "node-check did not record the hardware address"
+ok 'node-check records the hardware address of a machine'
+expect 0 "wake.py $MAC" 'node-wake DRY_RUN plans a wake packet for the recorded address' make -s node-wake DRY_RUN=1 NODE=lab-host-b
+[ "$(scripts/wake.py --hex 00:11:22:33:44:55)" = "ffffffffffff$(printf '001122334455%.0s' 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16)" ] || fail "the wake packet is malformed"
+ok 'a wake packet is six 0xFF bytes and the address sixteen times'
 expect 0 'forgotten' 'node-forget removes access' env CONFIRM=yes make -s node-forget NODE=lab-host-a
 [ -z "$(docker exec primary-facilitator-test-a sh -c 'ls /etc/sudoers.d | grep primary || true; cat /home/agent/.ssh/authorized_keys')" ] ||
   fail "node-forget left the sudo rule or the key behind"
 ok 'node-forget leaves no key and no sudo rule on the node'
 expect fail 'no matching node' 'a forgotten node is gone from the configuration' make -s node-check NODE=lab-host-a
 expect 0 'lab-host-b .* ready' 'the other node still works' make -s node-check
+docker stop -t 1 primary-facilitator-test-b >/dev/null
+expect fail 'add FORCE=1' 'cluster-leave refuses a machine it cannot reach' make -s cluster-leave NODE=lab-host-b
+expect 0 'removed from the cluster without contacting it' 'cluster-leave FORCE=1 removes an unreachable machine from the cluster' make -s cluster-leave NODE=lab-host-b FORCE=1
 printf 'all %d checks passed\n' "$n"
