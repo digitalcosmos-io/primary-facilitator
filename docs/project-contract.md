@@ -50,6 +50,25 @@ See `docs/findings/stack-sizing.md`.
 - **A listing of what a commit touches**, as stage names: the profile's `changed_stages`
   command. `primary-facilitator run --changed` then runs only those.
 
+## Needed for a stack divided among machines
+
+Only for a project whose test stack does not fit on one machine
+([finding](findings/pipelines-across-nodes.md), [runbook 7](runbooks/07-pipelines.md)).
+
+- **The test stack as cluster manifests**: a directory with a `kustomization.yaml`
+  (`pipeline_stack`), one Deployment or StatefulSet per service. The facilitator does not
+  translate Compose files.
+- **Each service's needs**: `service.<name>.cpus` and `.memory`, named like its workload, and
+  `service.<name>.with` where two must share a node.
+- **Images that hold the commit's code**, since a cluster has no shared checkout to mount.
+
+- **For a run**: `pipeline_build` (builds and pushes the commit's images), `pipeline_image.<key>`
+  (the image names its manifests use), `pipeline_stages` (the stages that test against the
+  stack). A stage reads `PRIMARY_FACILITATOR_PIPELINE_NAMESPACE` to find the services, and
+  `PRIMARY_FACILITATOR_SHARD` / `PRIMARY_FACILITATOR_SHARDS` when it is cut into shards.
+
+The division among nodes is not the project's: the operator makes it per lab.
+
 ## Being a consumer of an installed facilitator
 
 How a project finds the facilitator, what it may call and what it adds to its own tree (a
@@ -79,6 +98,8 @@ project must keep working, unchanged, where no facilitator is installed.
 | `PRIMARY_FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
 | `PRIMARY_FACILITATOR_MEMORY_MB` | memory it may plan for |
 | `PRIMARY_FACILITATOR_REGISTRY` | in a job: the address of the cluster registry, for the job's own Docker daemon to pull images the project mirrored there |
+| `PRIMARY_FACILITATOR_SHARD`, `PRIMARY_FACILITATOR_SHARDS` | in a job: which part of a stage cut into shards this job is, and of how many (1 and 1 otherwise) |
+| `PRIMARY_FACILITATOR_PIPELINE`, `PRIMARY_FACILITATOR_PIPELINE_NAMESPACE` | in a job of a pipeline run: the pipeline, and the namespace its services are in (`<service>.<namespace>`) |
 
 The names are fixed (`docs/integration.md` → "Names"). `PRIMARY_FACILITATOR_SIZE`, `_CPUS` and
 `_MEMORY_MB` are what a stage's command reads to choose its worker count.

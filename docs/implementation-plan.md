@@ -228,13 +228,34 @@ Added since the first runs, each from something that went wrong for real:
 - **With a private Docker daemon the runner keeps at least 512Mi** of the size: a fifth of a
   small size was not enough to hold the clone.
 
-Still to build: (0) a cache for images a job's Docker daemon pulls from the public registry;
-(a) `exclusive` stages; (b) retry of a run lost
+- **A cache of the public image registry**, optional: `image_cache_port` in the cluster
+  configuration makes `cluster-registry` run it on the primary; a job's Docker daemon and each
+  node's runtime ask it first and fall back to the public registry. Tested as a plan.
+- **A primary that changed network says so**: `discover`, the other commands and
+  `cluster-status` name the lost address instead of "the cluster does not answer". Met for real.
+
+Still to build: (a) `exclusive` stages; (b) retry of a run lost
 with its node, and at the next size after running out of memory; (c) storage limits on a job's inner Docker data.
 
 Done when: an agent session on the primary runs its full gate through `test-run`, the primary's
 load stays flat, and two runs execute at once on different nodes. The second half is met; the
 first waits for the project's test composition.
+
+## 7b. Pipelines: a stack divided among nodes — first half written
+
+For a test stack larger than one machine ([finding](findings/pipelines-across-nodes.md)).
+
+| Command | State |
+|---|---|
+| `make pipeline-plan NAME=…` | written: the dialog that divides the project's services among the nodes |
+| `make pipeline-apply NAME=…` | written, not yet run against a cluster: Terraform creates namespace, quota, division, node marks |
+| `make pipeline-list`, `pipeline-render`, `pipeline-remove` | written |
+| `make pipeline-run NAME=… [REF=…]` | written, not yet run against a cluster: one commit's images, stack, test stages, verdict, removal |
+
+Terraform is used for this and nothing else (`terraform/pipeline`); its state is kept under
+`config/local/pipelines/`. A stage may be cut into shards (`stage.<name>.shards`), in a
+pipeline or not. Still to build: secrets for the stack, and asking for a pipeline run through
+the `primary-facilitator` command.
 
 ## 8. Supervisor
 

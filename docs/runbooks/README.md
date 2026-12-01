@@ -12,6 +12,7 @@ documents each runbook links to.
 | 4 | [Run and read a verification](04-run-a-verification.md) | Day to day: start a run, read its verdict, find its log |
 | 5 | [Power and maintenance](05-power-and-maintenance.md) | Switching the lab off or on, changing a setting, freeing disk |
 | 6 | [When something is wrong](06-troubleshooting.md) | A symptom you can name: "not usable", a run that waits, exit 90 |
+| 7 | [Divide a test stack among the machines](07-pipelines.md) | A project's test stack needs more than one machine has |
 
 Conventions used in all of them:
 

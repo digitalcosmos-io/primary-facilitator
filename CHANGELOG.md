@@ -22,6 +22,16 @@ First usable shape, exercised on one lab of a primary and four machines.
   hosts and repositories, a website under `site/`. Verified locally with `make dev-verify`;
   no pipeline runs on the code host.
 
+- **Image cache and a moved primary**: `image_cache_port` runs an optional cache of the public
+  image registry on the primary for jobs and nodes (not yet used by a real job). When the primary
+  loses the address the cluster was formed on, every command says so and names the address.
+
+- **Pipelines**: for a test stack larger than one machine, `pipeline-plan` divides the project's
+  declared services among unequal nodes in a dialog with the operator, `pipeline-apply` creates
+  the standing part with Terraform, and `pipeline-run` takes one commit through: its images,
+  its stack on those nodes, the test stages against it, one verdict, the stack removed. A stage
+  can be cut into shards (`stage.<name>.shards`). None of this has run on a lab yet.
+
 - **Since the first cluster**: `node-wake` (wake-on-LAN, with the hardware address recorded by
   `node-check`); `cluster-leave FORCE=1` for a machine that no longer answers; `fetch_refs`
   brings other branches into a job as `origin/<branch>`; a job has a neutral git identity;

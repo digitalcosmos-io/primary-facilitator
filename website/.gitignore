@@ -1,0 +1,14 @@
+# Source and configuration are committed; dependencies, build output and local state are not.
+node_modules/
+/dist
+.quasar
+/quasar.config.*.temporary.compiled*
+*.tsbuildinfo
+.eslintcache
+.vite/
+.firebase/
+.firebaserc
+*.log
+.env
+.env.*
+*.local

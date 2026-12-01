@@ -175,6 +175,17 @@ registries_yaml() {
   say "  $REGISTRY_NAME:"
   say "    endpoint:"
   say "      - \"http://$1:$(registry_port)\""
+  # With the cache on, a node asks it for public images first and the public registry after.
+  if [ -n "$(image_cache_port)" ]; then
+    say "  docker.io:"
+    say "    endpoint:"
+    say "      - \"http://$1:$(image_cache_port)\""
+  fi
+}
+
+# port_taken PORT — true when something on this machine already listens there.
+port_taken() {
+  (ss -Hltn 2>/dev/null || true) | awk '{n=split($4,a,":"); print a[n]}' | grep -qx "$1"
 }
 
 cmd_cluster_services() {
@@ -201,21 +212,32 @@ node_registry() {
 }
 
 cmd_cluster_registry() {
-  local sel name _a _u role _rest primary port failed=0
+  local sel name _a _u role _rest primary port cache failed=0
   port=$(registry_port)
+  cache=$(image_cache_port)
   primary=$(cat "$STATE/primary" 2>/dev/null || setting PRIMARY_ADDR primary_addr '')
   cmd_cluster_services
   if dry; then
     plan @local "kubectl apply   < $ROOT/runners/k8s/registry/registry.yaml (port $port, name $REGISTRY_NAME)"
+    if [ -n "$cache" ]; then plan @local "kubectl apply   < $ROOT/runners/k8s/registry/image-cache.yaml (port $cache, cache of the public registry)"
+    else plan @local "kubectl delete deployment image-cache   (if present: image_cache_port is not set)"; fi
   else
     [ -n "$primary" ] || die "run make cluster-init first"
-    if ! kc -n "$LABEL" get deployment registry >/dev/null 2>&1 &&
-      (ss -Hltn 2>/dev/null || true) | awk '{n=split($4,a,":"); print a[n]}' | grep -qx "$port"; then
+    if ! kc -n "$LABEL" get deployment registry >/dev/null 2>&1 && port_taken "$port"; then
       die "port $port is already in use on this machine; set registry_port in $CONF"
     fi
     sed -e "s/__REGISTRY_PORT__/$port/g" -e "s/__REGISTRY_NAME__/$REGISTRY_NAME/g" \
       "$ROOT/runners/k8s/registry/registry.yaml" | kc apply -f -
     kc -n "$LABEL" rollout status deployment/registry --timeout=180s
+    if [ -n "$cache" ]; then
+      if ! kc -n "$LABEL" get deployment image-cache >/dev/null 2>&1 && port_taken "$cache"; then
+        die "port $cache is already in use on this machine; set image_cache_port in $CONF"
+      fi
+      sed -e "s/__IMAGE_CACHE_PORT__/$cache/g" "$ROOT/runners/k8s/registry/image-cache.yaml" | kc apply -f -
+      kc -n "$LABEL" rollout status deployment/image-cache --timeout=180s
+    else
+      kc -n "$LABEL" delete deployment image-cache --ignore-not-found
+    fi
   fi
   if [ -f "$CONF" ] && grep -q '^node ' "$CONF"; then
     sel=$(nodes_selected)
@@ -231,6 +253,7 @@ cmd_cluster_registry() {
   dry && return
   [ "$failed" = 0 ] || die "the registry is not usable from every node"
   say "registry ready. Push from this machine to localhost:$port/<name>:<tag>; pods use $REGISTRY_NAME/<name>:<tag>"
+  [ -z "$cache" ] || say "image cache ready on port $cache: jobs and nodes ask it for public images first"
 }
 
 # cluster_nodes — one line per node of the cluster: name ready(True|False) scheduling(on|off)
@@ -251,7 +274,8 @@ machines_report() {
     for name in $recorded; do
       printf '%s\n' "$state" | awk -v n="$name" '
         $1 == n { found = 1
-          if ($4 == "poweroff") print n, "off", "powered off with node-poweroff: make node-wake, or switch it on and make node-resume"
+          if ($4 == "poweroff" && $2 == "True") print n, "held", "switched on again and still held back: make node-resume"
+          else if ($4 == "poweroff") print n, "off", "powered off with node-poweroff: make node-wake, or switch it on and make node-resume"
           else if ($2 != "True") print n, "down", "joined but not answering: make node-check NODE=" n
           else if ($3 == "off") print n, "held", "ready but out of scheduling: make node-resume NODE=" n
           else print n, "ready", "" }
@@ -274,6 +298,9 @@ machines_report() {
 
 cmd_cluster_status() {
   if dry; then plan @local "kubectl get nodes; per node: allocatable and requested CPU and memory"; return; fi
+  local lost
+  lost=$(address_lost)
+  [ -z "$lost" ] || die "this machine no longer has the address the cluster was formed on ($lost): its network cable is unplugged or it is on another network. The cluster answers again when the address is back; nothing needs re-installing"
   kc get nodes -o wide -L "$LABEL/role"
   say
   kc describe nodes | awk '
@@ -290,6 +317,8 @@ cmd_cluster_status() {
       for (i = 1; i <= n; i++) { k = order[i]; printf "%-16s %-10s %-16s %-14s %s\n", k, acpu[k], rcpu[k], amem[k], rmem[k] }
     }'
   machines_report
+  lost=$(overlay_lost)
+  [ -z "$lost" ] || warn "this machine has lost its route to $lost node(s) on the cluster's own network (its network interface went down at some point): pods on those nodes cannot reach the cluster's name service or a project's source. Fix: sudo systemctl restart k3s"
   kc get nodes -o jsonpath='{range .items[*]}{.metadata.name}{range .status.conditions[?(@.status=="True")]} {.type}{end}{"\n"}{end}' |
     awk '{ bad = ""; for (i = 2; i <= NF; i++) if ($i != "Ready") bad = bad " " $i; if (bad != "") printf "warning: %s reports%s — pods are being evicted or refused there\n", $1, bad }'
   say
@@ -298,6 +327,14 @@ cmd_cluster_status() {
       say "registry: up on port $(registry_port); pods use $REGISTRY_NAME/<name>:<tag>; holds $(curl -sf -m 5 "http://localhost:$(registry_port)/v2/_catalog")"
     else say "registry: deployed but not answering on port $(registry_port)"; fi
   else say "registry: not deployed (make cluster-registry)"; fi
+  local cache
+  if kc -n "$LABEL" get deployment image-cache >/dev/null 2>&1; then
+    cache=$(kc -n "$LABEL" get deployment image-cache -o jsonpath='{.spec.template.spec.containers[0].ports[0].containerPort}')
+    if curl -sf -m 5 -o /dev/null "http://localhost:$cache/v2/"; then
+      say "image cache: up on port $cache; jobs and nodes ask it for public images first"
+    else say "image cache: deployed but not answering on port $cache"; fi
+    [ "$cache" = "$(image_cache_port)" ] || say "image cache: runs on port $cache but image_cache_port says '$(image_cache_port)' — re-run make cluster-registry"
+  elif [ -n "$(image_cache_port)" ]; then say "image cache: image_cache_port is set but the cache is not deployed (make cluster-registry)"; fi
 }
 
 leave_one() { # NAME

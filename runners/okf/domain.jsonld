@@ -116,6 +116,21 @@
    ]
   },
   {
+   "@id": "run:ImageCacheManifest",
+   "@type": "okf:Entity",
+   "label": "Cache of the public image registry",
+   "kind": "manifest",
+   "path": "runners/k8s/registry/image-cache.yaml",
+   "description": "An optional pull-through cache of the public image registry on the primary, applied only when image_cache_port is set. A job's Docker daemon and each node's runtime ask it first and fall back to the public registry when it is down.",
+   "source": "runners/k8s/registry/image-cache.yaml",
+   "relatesTo": [
+    {
+     "predicate": "appliedBy",
+     "target": "primary-facilitator:CmdClusterRegistry"
+    }
+   ]
+  },
+  {
    "@id": "run:JobManifest",
    "@type": "okf:Entity",
    "label": "Test job (generated)",

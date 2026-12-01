@@ -1,0 +1,47 @@
+{
+  "name": "primaryfacilitator-com",
+  "version": "0.1.0",
+  "description": "primaryfacilitator.com — the website of the primary-facilitator project",
+  "productName": "Primary Facilitator",
+  "author": "Digital Cosmos",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "lint": "eslint -c ./eslint.config.js \"./src*/**/*.{ts,js,cjs,mjs,vue}\"",
+    "format": "prettier --write \"**/*.{js,ts,vue,scss,html,md,json}\" --ignore-path .gitignore",
+    "test": "echo \"No test specified\" && exit 0",
+    "dev": "quasar dev",
+    "build": "quasar build",
+    "deploy": "npm run check && npm run build && firebase deploy --only hosting:website",
+    "deploy:preview": "npm run build && firebase hosting:channel:deploy preview --only website --expires 7d",
+    "postinstall": "quasar prepare",
+    "typecheck": "vue-tsc --noEmit -p tsconfig.json",
+    "check": "npm run lint && npm run typecheck"
+  },
+  "dependencies": {
+    "@quasar/extras": "^2.1.0",
+    "quasar": "^2.36.0",
+    "vue": "^3.5.46",
+    "vue-router": "^5.6.0"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.14.0",
+    "@quasar/app-vite": "^3.10.4",
+    "@types/node": "^20.5.9",
+    "@vue/eslint-config-prettier": "^10.1.0",
+    "@vue/eslint-config-typescript": "^14.4.0",
+    "autoprefixer": "^10.4.2",
+    "eslint": "^9.14.0",
+    "eslint-plugin-vue": "^9.30.0",
+    "globals": "^15.12.0",
+    "prettier": "^3.3.3",
+    "typescript": "~5.9",
+    "vite": "^8.2.2",
+    "vite-plugin-checker": "^0.11.0",
+    "vue-tsc": "^3.3.11"
+  },
+  "engines": {
+    "node": "^28 || ^26 || ^24 || ^22.22.0",
+    "npm": ">= 10"
+  }
+}

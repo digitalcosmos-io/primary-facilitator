@@ -2,7 +2,7 @@
 .PHONY: dev-lint dev-okf dev-test dev-verify
 
 dev-lint: ## Run shellcheck (warnings and errors) over every script and parse the Python files
-	@if command -v shellcheck >/dev/null; then shellcheck --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh runners/image/*.sh consumer/*.sh && python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' bin/primary-facilitator scripts/check-okf.py scripts/wake.py; \
+	@if command -v shellcheck >/dev/null; then shellcheck --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh runners/image/*.sh consumer/*.sh && python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' bin/primary-facilitator scripts/check-okf.py scripts/wake.py scripts/pipeline-plan.py; \
 	else docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt koalaman/shellcheck:stable --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh; fi
 
 dev-okf: ## Check the knowledge graph: references and paths resolve, every command, script and directory has a node
@@ -18,6 +18,7 @@ dev-test: ## Run the tests: primary-* in a temporary directory, node-* against d
 	@tests/consumer.sh
 	@tests/image.sh
 	@tests/node-enrolment.sh
+	@tests/pipeline.sh
 
 dev-verify: ## The whole local pipeline, in order: lint, the knowledge graph, every test. Nothing runs on the code host
 	@$(MAKE) --no-print-directory dev-lint

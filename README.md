@@ -90,6 +90,8 @@ config/             templates: cluster.example.conf, project.example.conf
 config/local/       your real configuration, keys and state — gitignored, never committed
 runners/image/      the image a test job runs in, and the stage runner inside it
 runners/k8s/        cluster manifests: base services, image registry (jobs are generated per run)
+terraform/pipeline/ the standing part of a pipeline: a test stack divided among the nodes
+website/            the project's website as a single-page application (Quasar, Vue 3)
 tests/              end-to-end tests against throwaway hosts and repositories (`make dev-test`)
 docs/               the integration design, the plan, the project contract, findings from real runs
 okf/                this repository as a knowledge graph (JSON-LD); also runners/okf, config/okf

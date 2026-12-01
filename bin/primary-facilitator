@@ -31,6 +31,7 @@ local profile registered for the same checkout.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -156,6 +157,38 @@ def script(name, *args, env=None, capture=False):
                           capture_output=capture, stdin=subprocess.DEVNULL if capture else None)
 
 
+def address_lost():
+    """The address the cluster was formed on, when this machine no longer has it; else None."""
+    try:
+        addr = open(os.path.join(STATE, "primary")).read().strip()
+        have = subprocess.run(["ip", "-o", "-4", "addr", "show"], capture_output=True, text=True).stdout
+    except OSError:
+        return None
+    return addr if addr and have and not re.search(r"\s" + re.escape(addr) + "/", have) else None
+
+
+def routes_lost(nodes_ready):
+    """True when this machine has fewer routes on the cluster's own network than ready nodes: the
+    kernel drops them when the interface goes down, and jobs on the nodes then cannot reach the
+    name service or a project's source here."""
+    if os.environ.get("PRIMARY_FACILITATOR_NODES_FILE"):
+        return False
+    try:
+        if subprocess.run(["ip", "link", "show", "flannel.1"], capture_output=True).returncode != 0:
+            return False
+        routes = subprocess.run(["ip", "route", "show", "dev", "flannel.1"], capture_output=True, text=True).stdout
+    except OSError:
+        return False
+    return len([line for line in routes.splitlines() if line.strip()]) < nodes_ready
+
+
+def unreachable_reason(lost):
+    if lost:
+        return (f"this machine no longer has the address the cluster was formed on ({lost}): "
+                "network cable unplugged, or another network")
+    return "the cluster does not answer"
+
+
 def cluster():
     """State of the cluster as a consumer needs it: ready when at least one test node is Ready."""
     fake = os.environ.get("PRIMARY_FACILITATOR_NODES_FILE")
@@ -168,7 +201,7 @@ def cluster():
     done = subprocess.run(["kubectl", "--kubeconfig", kubeconfig, "--request-timeout=5s", "get", "nodes", "-l",
                            "primary-facilitator/role=test", "-o", "json"], capture_output=True, text=True)
     if done.returncode != 0:
-        return {"state": "unreachable", "nodes": 0, "nodes_ready": 0}
+        return {"state": "unreachable", "nodes": 0, "nodes_ready": 0, "address_lost": address_lost()}
     items = json.loads(done.stdout).get("items", [])
     ready = [n for n in items if not n["spec"].get("unschedulable")
              and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"]["conditions"])]
@@ -195,8 +228,11 @@ def discovery(project):
     answer["registry_up"] = registry_up
     if answer["cluster"]["state"] == "ready" and not registry_up:
         answer["reason"] = "the image registry on this machine is not answering (see make cluster-status)"
+    elif answer["cluster"]["state"] == "ready" and routes_lost(answer["cluster"]["nodes_ready"]):
+        answer["reason"] = ("this machine has lost its routes to the nodes on the cluster's own network "
+                            "(restart k3s on the primary; see make cluster-status)")
     elif answer["cluster"]["state"] != "ready":
-        answer["reason"] = {"absent": "no cluster has been set up on this machine", "unreachable": "the cluster does not answer",
+        answer["reason"] = {"absent": "no cluster has been set up on this machine", "unreachable": unreachable_reason(answer["cluster"].pop("address_lost", None)),
                             "no-nodes": "no test node is ready (powered off, or not joined)"}[answer["cluster"]["state"]]
     elif project.tree and not project.profile:
         answer["reason"] = f"this project has no {MANIFEST} and no local profile"
@@ -389,9 +425,11 @@ def need_cluster(project):
     if not project.profile:
         print(f"primary-facilitator: not usable: this project has no {MANIFEST} and no local profile", file=sys.stderr)
         sys.exit(NOT_USABLE)
-    state = cluster()["state"]
+    found = cluster()
+    state = found["state"]
     if state in ("absent", "unreachable"):
-        print(f"primary-facilitator: not usable: the cluster is {state}", file=sys.stderr)
+        why = unreachable_reason(found.get("address_lost")) if state == "unreachable" else "no cluster has been set up on this machine"
+        print(f"primary-facilitator: not usable: {why}", file=sys.stderr)
         sys.exit(NOT_USABLE)
 
 

@@ -62,7 +62,7 @@ setting() {
 # stop exporting them.
 export -n NAME ADDR SSH_USER ROLE RESERVE_CPU RESERVE_MEM NODE DRY_RUN SUDO_RULE PRIMARY_ADDR \
   PRIMARY_SCHEDULABLE K3S_VERSION K3S_CHANNEL CLUSTER_CIDR SERVICE_CIDR CONFIRM AGENT_CLI CODE_HOST_CLI \
-  REGISTRY_PORT PRIMARY_MIN_FREE_DISK BIN_DIR TO ON_PRIMARY STAGES IMAGE AS PROJECT CHECKOUT REPOSITORY FORCE REF STAGE SIZE PRIORITY \
+  REGISTRY_PORT IMAGE_CACHE_PORT PRIMARY_MIN_FREE_DISK BIN_DIR TO ON_PRIMARY STAGES IMAGE AS NODES ACCEPT KEEP PROJECT CHECKOUT REPOSITORY FORCE REF STAGE SIZE PRIORITY \
   WAIT RUN RUN_TTL_HOURS 2>/dev/null || true
 
 DRY_RUN=${DRY_RUN:-0}
@@ -130,6 +130,37 @@ registry_port() {
   local port
   port=$(setting REGISTRY_PORT registry_port 5000)
   [[ $port =~ ^[0-9]+$ ]] || die "registry_port must be a number: $port"
+  printf '%s' "$port"
+}
+
+# address_lost — prints the address the cluster was formed on when this machine no longer has
+# it (cable unplugged, another network). Nothing is printed when all is well or nothing is formed.
+address_lost() {
+  local addr
+  addr=$(cat "$STATE/primary" 2>/dev/null || true)
+  [ -n "$addr" ] && have ip || return 0
+  ip -o -4 addr show | awk '{print $4}' | grep -q "^$addr/" || printf '%s' "$addr"
+}
+
+# overlay_lost — prints how many nodes this machine has no route to on the cluster's own network.
+# The kernel drops those routes when the network interface they use goes down, and k3s does not
+# put them back until it is restarted; pods on other nodes then cannot reach pods here (the
+# cluster's name service among them). Prints nothing when all is well.
+overlay_lost() {
+  have ip && ip link show flannel.1 >/dev/null 2>&1 || return 0
+  local others routes
+  others=$(kc get nodes --no-headers 2>/dev/null | awk '$2 ~ /^Ready/' | wc -l)
+  routes=$(ip route show dev flannel.1 2>/dev/null | wc -l)
+  [ "$others" -le 1 ] || [ "$routes" -ge $((others - 1)) ] || printf '%s' "$((others - 1 - routes))"
+}
+
+# image_cache_port — the port of the cache of the public image registry; empty when it is off.
+image_cache_port() {
+  local port
+  port=$(setting IMAGE_CACHE_PORT image_cache_port '')
+  [ -n "$port" ] || return 0
+  [[ $port =~ ^[0-9]+$ ]] || die "image_cache_port must be a number: $port"
+  [ "$port" != "$(registry_port)" ] || die "image_cache_port must differ from registry_port ($port)"
   printf '%s' "$port"
 }
 

@@ -391,7 +391,14 @@ cmd_node_wake() {
 cmd_node_resume() {
   local name note failed=0 any=0
   have_cluster || die "no cluster to resume nodes in"
-  for name in $(power_targets); do
+  local ready targets
+  targets=$(power_targets)
+  # Machines that are already up first: one that is still off must not keep the others waiting.
+  if ! dry; then
+    ready=$(kc get nodes --no-headers 2>/dev/null | awk '$2 ~ /^Ready/ { print $1 }')
+    targets=$( { printf '%s\n' $targets | grep -xF "$ready" || true; printf '%s\n' $targets | grep -vxF "$ready" || true; } )
+  fi
+  for name in $targets; do
     note=$(kc get "node/$name" -o jsonpath="{.metadata.annotations.primary-facilitator/power}" 2>/dev/null || true)
     [ -n "$note" ] || continue
     any=1

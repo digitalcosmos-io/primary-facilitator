@@ -13,7 +13,7 @@ cluster-join: ## Install the k3s agent on every checked node and join it
 cluster-leave: ## Drain NODE=<name>, remove it from the cluster and uninstall k3s there
 	@scripts/cluster.sh leave
 
-cluster-registry: ## Run the image registry on this machine and point every node at it [REGISTRY_PORT=5000]
+cluster-registry: ## Run the image registry on this machine and point every node at it [REGISTRY_PORT=5000] [IMAGE_CACHE_PORT=]
 	@scripts/cluster.sh registry
 
 cluster-services: ## Apply the base manifests: namespace and priority classes for test runs

@@ -42,12 +42,17 @@ fetch_url() {
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
-  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry
+  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry cache
   image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
   [ -n "$image" ] || die "no runner image for $PROJECT: make image-build image-push"
   # Where the job's own Docker daemon finds images this project put in the cluster registry
   # (make image-mirror): the registry's real address, since that daemon knows no cluster names.
   registry=$(cat "$STATE/primary" 2>/dev/null || true)
+  # The cache of the public registry, when the operator runs one: the daemon asks it first and
+  # falls back to the public registry by itself.
+  cache=$(image_cache_port)
+  [ -z "$registry" ] || [ -z "$cache" ] || cache=$registry:$cache
+  [ -n "$registry" ] || cache=''
   [ -z "$registry" ] || registry=$registry:$(registry_port)
   command=$(pget "stage.$stage.command")
   inner=$(pget "stage.$stage.inner_docker")
@@ -101,7 +106,7 @@ $(if [ "$inner" = 1 ]; then cat <<DIND
         - name: docker
           image: $DIND_IMAGE
           restartPolicy: Always
-          command: ["dockerd", "--host=unix:///primary-facilitator/docker/docker.sock", "--group=10001"$([ -z "$registry" ] || printf ', "--insecure-registry=%s"' "$registry")]
+          command: ["dockerd", "--host=unix:///primary-facilitator/docker/docker.sock", "--group=10001"$([ -z "$registry" ] || printf ', "--insecure-registry=%s"' "$registry")$([ -z "$cache" ] || printf ', "--registry-mirror=http://%s", "--insecure-registry=%s"' "$cache" "$cache")]
           securityContext: {privileged: true}
           resources:
             requests: {cpu: ${dc}m, memory: ${dm}Mi}
@@ -136,6 +141,9 @@ fi)
             - {name: PRIMARY_FACILITATOR_CPUS, value: "$((mc / 1000 > 0 ? mc / 1000 : 1))"}
             - {name: PRIMARY_FACILITATOR_MEMORY_MB, value: "$mi"}
             - {name: PRIMARY_FACILITATOR_REGISTRY, value: "$registry"}
+            - {name: PRIMARY_FACILITATOR_SHARD, value: "${SHARD:-1}"}
+            - {name: PRIMARY_FACILITATOR_SHARDS, value: "$(v=$(pget "stage.$stage.shards"); printf '%s' "${v:-1}")"}
+$([ -z "${PRIMARY_FACILITATOR_PIPELINE_NAMESPACE:-}" ] || printf '            - {name: PRIMARY_FACILITATOR_PIPELINE, value: "%s"}\n            - {name: PRIMARY_FACILITATOR_PIPELINE_NAMESPACE, value: "%s"}\n' "${PRIMARY_FACILITATOR_PIPELINE:-}" "$PRIMARY_FACILITATOR_PIPELINE_NAMESPACE")
 $([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix:///primary-facilitator/docker/docker.sock"}\n')
           envFrom:
             - secretRef: {name: env, optional: true}
@@ -262,7 +270,7 @@ result() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger
+  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
   dir=$(expand_home "$(pget checkout)")
@@ -277,20 +285,25 @@ cmd_test_run() {
       picked=$(pick_size "$stage") || exit 1
       read -r label cpus mem <<<"$picked"
       { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
-      id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
-      if dry; then
-        plan @local "kubectl apply   (wave $wave of $waves, run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12) at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
-        manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
-        continue
-      fi
-      manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
-      say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
-      if [ "${WAIT:-1}" != 1 ]; then result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
-      submitted="$submitted$id $stage $label $cpus $mem
+      # A stage cut into shards runs as that many jobs side by side; each is told which it is.
+      shards=$(pget "stage.$stage.shards")
+      [[ ${shards:-1} =~ ^[1-9][0-9]*$ ]] || die "stage.$stage.shards must be a number: $shards"
+      for SHARD in $(seq 1 "${shards:-1}"); do
+        id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
+        if dry; then
+          plan @local "kubectl apply   (wave $wave of $waves, run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards") at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
+          manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
+          continue
+        fi
+        manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
+        say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards"), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
+        if [ "${WAIT:-1}" != 1 ]; then result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
+        submitted="$submitted$id $stage $label $cpus $mem $SHARD
 "
+      done
     done
     started=$(date +%s)
-    while read -r id stage label cpus mem; do
+    while read -r id stage label cpus mem SHARD; do
       [ -n "$id" ] || continue
       rc=0
       follow "$id" || rc=$?

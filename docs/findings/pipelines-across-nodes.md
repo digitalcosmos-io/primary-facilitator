@@ -1,0 +1,129 @@
+# Finding: a test stack too large for one machine, and the pipeline that divides it
+
+**Status: read from one real project's Compose files; the first half of the design is built and
+tested without a cluster; nothing has run on a lab yet.** Why "one stage, one pod, one node"
+stops being enough, what a pipeline is, and what is the tool's and what is the project's.
+
+## What was found
+
+- **A development stack can be larger than any one machine in the lab.** Read from one project:
+  the memory limits of the services that start by default added up to more than the memory of
+  the largest machine, and the CPU limits to twice its cores. Run on one host, it swaps.
+- **About half of that was development tooling**: hot-reload servers, a component browser, admin
+  pages, a documentation server. A test run needs the built application behind a web server.
+- **Almost every service mounted source from the checkout.** On a cluster there is no shared
+  checkout: a service gets the commit's code as an image built for that commit, or fetches it
+  at start.
+- **The machines of a lab are unequal.** A division that suits one lab is wrong for the next.
+- **The pressure is on one commit at a time.** A queue of pull requests waiting for a verdict
+  costs more in conflicts than the verification costs in machines; the cluster should make one
+  verification as fast as it can before it makes several at once.
+
+## What the job model cannot do
+
+A job is one pod on one node, with its stack inside a private Docker daemon. That gives many
+runs side by side and never more than one machine to any of them. A stack that needs more than
+one machine cannot run as a job at all.
+
+## A pipeline
+
+A **pipeline** is a standing place for one project's test stack, spread over nodes:
+
+| Part | What it is | Who creates it |
+|---|---|---|
+| Namespace, quota | `primary-facilitator-<project>-<pipeline>`, with a quota on requests equal to the capacity of its nodes | Terraform, `make pipeline-apply` |
+| Nodes | Each test node belongs to at most one pipeline; a mark on the node says which | Terraform |
+| Division | Which service runs on which node | The operator, in `make pipeline-plan`; stored by Terraform in the namespace |
+| The stack of one commit | The project's services, as cluster workloads, each on its node with the size the plan counted with | A run (to build), from the stack the project ships and the overlay of `make pipeline-render` |
+| Test runners | Pods that run the suites against the stack, on whatever the services left free | A run (to build) |
+
+One pipeline serves one commit at a time. A second pipeline needs nodes of its own, so a lab
+that grows gets `pipeline-2`; until then the remaining capacity stays with the jobs.
+
+## The division is a dialog
+
+The tool cannot know a lab, and the project cannot know it either. So:
+
+- **The project declares** each service of its test stack and what it needs:
+  `service.<name>.cpus`, `service.<name>.memory`, and `service.<name>.with` for a service that
+  must share a node with another (a cache beside the process that uses it).
+- **The tool proposes** a division: the largest service first, each on the node that keeps the
+  most memory free afterwards. The load ends up level across unequal machines and no node is
+  filled to the point where it swaps.
+- **The operator moves** what they know better (`m <service> <node>`) and accepts. A move that
+  does not fit is refused with the numbers. A service that fits nowhere stops the plan: make it
+  smaller, or add a machine.
+- **The result is a file** under `config/local/pipelines/`, readable and editable, kept when the
+  plan is run again.
+
+## Why Terraform, and only here
+
+The standing part of a pipeline is declarative state that should be created, compared and
+removed as a whole: Terraform does that and shows the difference before it acts. It is kept to
+this one module (`terraform/pipeline`), with its state beside the rest of the local
+configuration. Forming the cluster stays with the scripts: it is a sequence of steps over SSH
+with sudo, which a state file does not describe. The stack of one commit is not Terraform's
+either: it lives for one run.
+
+## What is the project's (hard rule 3)
+
+- The test stack **as cluster manifests**, in a directory with a `kustomization.yaml`, named by
+  `pipeline_stack` in the profile. A project that already deploys to a cluster has most of it.
+  This tool does not translate Compose files: bind mounts and profiles have no faithful
+  translation.
+- One workload (Deployment or StatefulSet) per declared service, with the same name.
+- Images that hold the commit's code.
+- What a test runner runs, and how it is cut into shards.
+
+## Costs to expect
+
+- Images are built for every commit before anything starts.
+- A service on another machine answers over the network: slower per call than on one host.
+- A fresh stack per commit pays its start-up every time; a stack that stays would be faster and
+  would let one run's leftovers fail the next. Fresh is the decision.
+
+## One commit through a pipeline
+
+`make pipeline-run NAME=<pipeline> [REF=…]`, on the primary:
+
+1. **Takes the pipeline.** One commit at a time; a second run is refused and told which commit
+   holds it.
+2. **Builds the images**, if the profile has `pipeline_build`: the project's own command, in a
+   clean checkout of the commit, told where to push and under which tag.
+3. **Starts the stack**: the manifests *of that commit*, through the overlay, into the
+   pipeline's namespace; every image the profile names comes from the cluster registry at the
+   commit's tag. Waits for each service to be ready and says on which node it is.
+4. **Runs the test stages** the profile names (`pipeline_stages`) as ordinary jobs at the landing
+   priority, on whatever the services left free. A job reaches a service as
+   `<service>.$PRIMARY_FACILITATOR_PIPELINE_NAMESPACE`. A stage with `shards = N` runs as N jobs
+   side by side, each told its number.
+5. **One verdict**: the exit code of the stages. A stack that cannot be built, applied or made
+   ready is exit 96 (could not prepare), never a test failure.
+6. **Removes the stack**, whatever happened, including after an interrupt. `KEEP=1` leaves it
+   up to look at.
+
+The test jobs are the jobs that already exist, so sizes, logs, the retry after running out of
+memory and the reserved exit codes are the same.
+
+## Built
+
+`make pipeline-plan`, `pipeline-apply`, `pipeline-list`, `pipeline-render`, `pipeline-run`,
+`pipeline-remove`; the Terraform module; shards for any stage; `tests/pipeline.sh`, which runs
+the dialog against made-up unequal nodes, builds generated overlays with kustomize, and checks
+a run as a plan.
+
+## Open
+
+- **Run once on a lab of three machines, with a two-service stack of public images**: the
+  dialog on the real nodes, `pipeline-apply` (six resources), the stack started with each
+  service on the node of the division, three shards on three machines, the stack removed. The
+  shards themselves failed with exit 90 for a reason outside pipelines (the primary had lost
+  its routes on the cluster's network after its interface went down; runbook 6), so a passing
+  verdict and a stack built from a project's own images are still unproven.
+- A node that is off or held back is not offered to the dialog (met on that run).
+- The stack gets no secrets: a service that needs a credential has no way to receive one yet.
+- A run started through the `primary-facilitator` command (so a project's workflow can ask for
+  it) is not built; today the operator starts it with make.
+- Only the first container of a workload is given the service's size.
+- Numbers: how long image builds and stack start-up take against the time the suites save.
+- Whether a node may be shared between a pipeline and ordinary jobs when the pipeline is idle.

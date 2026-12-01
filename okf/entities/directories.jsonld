@@ -54,6 +54,16 @@
    ]
   },
   {
+   "@id": "primary-facilitator:DirTerraform",
+   "@type": "okf:Entity",
+   "label": "terraform/",
+   "kind": "directory",
+   "path": "terraform",
+   "description": "The only Terraform in the repository: the standing part of a pipeline (namespace, quota, division, node marks). State is kept in the gitignored local configuration.",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "terraform"
+  },
+  {
    "@id": "primary-facilitator:DirTests",
    "@type": "okf:Entity",
    "label": "tests/",
@@ -112,6 +122,16 @@
    "description": "The project's website: static files with no build step, whose status section mirrors the README.",
    "subsystem": "primary-facilitator:KnowledgeGraph",
    "source": "site"
+  },
+  {
+   "@id": "primary-facilitator:DirWebsite",
+   "@type": "okf:Entity",
+   "label": "website/",
+   "kind": "directory",
+   "path": "website",
+   "description": "The project's website as a single-page application (Quasar, Vue 3, TypeScript), sharing the design system of the maintainer's other sites; built with npm, not part of make dev-verify.",
+   "subsystem": "primary-facilitator:KnowledgeGraph",
+   "source": "website"
   },
   {
    "@id": "primary-facilitator:DirControl",

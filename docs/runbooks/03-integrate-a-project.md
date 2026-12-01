@@ -101,5 +101,6 @@ decides what runs.
 
 ## What is still missing on the facilitator's side
 
-- A cache for images the job's Docker daemon pulls from the public registry.
+- The cache for images a job pulls from the public registry (`image_cache_port`, runbook 1) is
+  written and tested as a plan; it has not served a real job yet.
 - Stages side by side has only been checked as a plan; it has not run on several machines.

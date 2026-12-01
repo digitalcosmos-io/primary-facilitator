@@ -148,6 +148,59 @@
    "relatesTo": []
   },
   {
+   "@id": "primary-facilitator:ScriptPipeline",
+   "@type": "okf:Entity",
+   "label": "pipeline.sh",
+   "kind": "script",
+   "path": "scripts/pipeline.sh",
+   "description": "Pipelines: a project's test stack divided among the nodes of the cluster, service by service. Normally run through `make` (see `make help`). Design: docs/findings/pipelines-across-nodes.md.",
+   "subsystem": "primary-facilitator:Pipelines",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/pipeline.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "primary-facilitator:LibCommon"
+    },
+    {
+     "predicate": "sources",
+     "target": "primary-facilitator:LibProject"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:ScriptPipelinePlan",
+   "@type": "okf:Entity",
+   "label": "pipeline-plan.py",
+   "kind": "script",
+   "path": "scripts/pipeline-plan.py",
+   "description": "The division dialog: proposes which service goes on which node (largest first, onto the node left with the most memory), lets the operator move services, refuses what does not fit, prints the accepted division. Standard library only.",
+   "subsystem": "primary-facilitator:Pipelines",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/pipeline-plan.py",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
+   "@id": "primary-facilitator:TestPipeline",
+   "@type": "okf:Entity",
+   "label": "pipeline.sh",
+   "kind": "test",
+   "path": "tests/pipeline.sh",
+   "description": "Proves the pipeline commands against made-up unequal nodes: the dialog, refused moves, services that share a node, one pipeline per node, the Terraform plan, and an overlay that kustomize builds.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/pipeline.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:LibCommon",
    "@type": "okf:Entity",
    "label": "common.sh",

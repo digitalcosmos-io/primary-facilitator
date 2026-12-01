@@ -37,6 +37,9 @@
      "@id": "primary-facilitator:TestJobs"
     },
     {
+     "@id": "primary-facilitator:Pipelines"
+    },
+    {
      "@id": "primary-facilitator:StageSizing"
     },
     {

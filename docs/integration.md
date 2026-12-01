@@ -205,6 +205,15 @@ The agent's instructions do not change: it still runs the project's verify comma
 what "fully autonomous from the original project" means here — the workflow is the project's,
 and the cluster is where its commands happen to execute.
 
+## A stack larger than one machine
+
+A stage is one pod on one node. A project whose test stack needs more than a machine has
+declares its services in the profile and ships the stack as cluster manifests; the operator
+divides the services among the nodes of their lab as a **pipeline**
+([runbook 7](runbooks/07-pipelines.md)). The project still decides what the stack is and what
+the tests are; the facilitator decides nothing but where there is room. Running a commit
+through a pipeline is not part of contract 1 yet.
+
 ## What stays out
 
 - The facilitator does not read or write a backlog, open pull requests, or choose work.

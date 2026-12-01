@@ -1,0 +1,19 @@
+// Quasar SCSS variables — primaryfacilitator.com palette.
+// The full token set (surfaces, borders, gradients, radii, motion) lives in
+// `app.scss` as CSS custom properties so light/dark can swap without
+// recompiling Sass.
+
+$primary: #1d5fd6;
+$secondary: #0b8a7a;
+$accent: #6d3fd0;
+
+$dark: #141a25;
+$dark-page: #0a0e15;
+
+$positive: #22c55e;
+$negative: #e11d48;
+$info: #38bdf8;
+$warning: #f59e0b;
+
+$button-border-radius: 999px;
+$generic-border-radius: 18px;

@@ -62,6 +62,12 @@ expect 0 'registry.primary-facilitator.internal' 'cluster-join DRY_RUN maps the 
   make -s cluster-join DRY_RUN=1 NODE=lab-host-b PRIMARY_ADDR=192.0.2.1
 expect 0 'http://192.0.2.1:5001' 'cluster-registry DRY_RUN plans the registry and the node mapping' \
   make -s cluster-registry DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 REGISTRY_PORT=5001
+! grep -q 'docker.io' "$OUT" || fail "nodes were pointed at an image cache nobody asked for"
+ok 'without image_cache_port no node is pointed at a cache'
+expect 0 'image-cache.yaml (port 5002' 'cluster-registry DRY_RUN plans the image cache when a port is set' \
+  make -s cluster-registry DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 IMAGE_CACHE_PORT=5002
+grep -A3 'docker.io:' "$OUT" | grep -q 'http://192.0.2.1:5002' || fail "nodes are not pointed at the cache for public images"
+ok 'with image_cache_port every node asks the cache for public images first'
 expect 0 'lab-host-b: sudo -n systemctl poweroff' 'node-poweroff DRY_RUN plans every cluster node' make -s node-poweroff DRY_RUN=1
 expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reboot' make -s node-reboot DRY_RUN=1 NODE=lab-host-a
 ! grep -q 'lab-host-b' "$OUT" || fail 'NODE= did not limit the reboot'

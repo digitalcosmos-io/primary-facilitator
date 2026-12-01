@@ -132,6 +132,16 @@
    "source": "docs/runbooks/06-troubleshooting.md"
   },
   {
+   "@id": "primary-facilitator:RunbookPipelines",
+   "@type": "okf:Entity",
+   "label": "07-pipelines.md",
+   "kind": "document",
+   "path": "docs/runbooks/07-pipelines.md",
+   "description": "Dividing a project's test stack among the machines: the profile lines, the dialog, applying with Terraform, a second pipeline, removal.",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "docs/runbooks/07-pipelines.md"
+  },
+  {
    "@id": "primary-facilitator:DocIntegration",
    "@type": "okf:Entity",
    "label": "integration.md",
@@ -190,6 +200,16 @@
    "description": "Why a single-machine stack limits a cluster, and the size mechanism that follows.",
    "subsystem": "primary-facilitator:StageSizing",
    "source": "docs/findings/stack-sizing.md"
+  },
+  {
+   "@id": "primary-facilitator:FindingPipelinesAcrossNodes",
+   "@type": "okf:Entity",
+   "label": "pipelines-across-nodes.md",
+   "kind": "document",
+   "path": "docs/findings/pipelines-across-nodes.md",
+   "description": "A test stack larger than any one machine, and the pipeline that divides it among nodes with the operator.",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "docs/findings/pipelines-across-nodes.md"
   },
   {
    "@id": "primary-facilitator:FindingFirstTestJobs",

@@ -54,6 +54,11 @@ echo 192.0.2.1 >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/primary"
 expect 0 'name: PRIMARY_FACILITATOR_REGISTRY, value: "192.0.2.1:5000"' 'a job is told where the cluster registry is' make -s test-run DRY_RUN=1 STAGE=integration
 grep -q -- '--insecure-registry=192.0.2.1:5000' "$OUT" || fail "the job's Docker daemon is not allowed to pull from the cluster registry"
 ok "the job's own Docker daemon may pull from the cluster registry"
+! grep -q -- '--registry-mirror' "$OUT" || fail "a job was pointed at an image cache nobody asked for"
+ok 'without image_cache_port a job is given no cache'
+expect 0 '"--registry-mirror=http://192.0.2.1:5001", "--insecure-registry=192.0.2.1:5001"' 'with image_cache_port the job asks the cache for public images first' \
+  make -s test-run DRY_RUN=1 STAGE=integration IMAGE_CACHE_PORT=5001
+expect fail 'must differ from registry_port' 'the cache cannot share the port of the registry' make -s test-run DRY_RUN=1 STAGE=integration IMAGE_CACHE_PORT=5000
 expect 0 'primary-facilitator/role: primary' 'ON_PRIMARY=1 sends the run to the primary, past its taint' make -s test-run DRY_RUN=1 STAGE=integration ON_PRIMARY=1
 grep -q 'key: CriticalAddonsOnly' "$OUT" && grep -q 'image: localhost:5000/primary-facilitator/example-project-runner' "$OUT" && grep -q 'size small' "$OUT" ||
   fail "a run on the primary needs the toleration, the image from localhost and the smallest size"

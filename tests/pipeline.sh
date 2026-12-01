@@ -1,0 +1,130 @@
+#!/usr/bin/env bash
+# Test of the pipeline-* commands: the division dialog, the saved division, the Terraform plan
+# and the overlay, against made-up nodes of unequal size. No cluster is contacted.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+# shellcheck source=tests/lib.sh
+. tests/lib.sh
+L=$PRIMARY_FACILITATOR_LOCAL_DIR
+P=$L/projects/example-project.conf
+C=$L/pipelines/pipeline-1.conf
+CO=$L/checkout
+
+mkdir -p "$L/projects" "$CO/deploy/test-stack"
+git -C "$CO" init -q -b main
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
+sed "s|^checkout = .*|checkout = $CO|" config/project.example.conf >"$P"
+printf 'lab-host-a 4000 8000 4000 8000\nlab-host-b 8000 16000 8000 16000\nlab-host-c 2000 4000 2000 4000\n' >"$L/nodes"
+export PRIMARY_FACILITATOR_NODES_FILE=$L/nodes
+
+expect fail 'name the pipeline' 'pipeline-plan needs a name' make -s pipeline-plan ACCEPT=1
+expect fail 'declares no service' 'a profile without services cannot be divided' make -s pipeline-plan NAME=pipeline-1 ACCEPT=1
+cat >>"$P" <<'CONF'
+pipeline_stack = deploy/test-stack
+service.database.cpus = 2
+service.database.memory = 4Gi
+service.api.cpus = 2
+service.api.memory = 2Gi
+service.cache.cpus = 500m
+service.cache.memory = 512Mi
+service.cache.with = api
+service.web.cpus = 1
+service.web.memory = 6Gi
+CONF
+expect 0 'read-only until accepted' 'pipeline-plan DRY_RUN prints the plan' make -s pipeline-plan NAME=pipeline-1 DRY_RUN=1
+[ ! -e "$C" ] || fail "DRY_RUN saved a division"
+ok 'pipeline-plan DRY_RUN changes nothing'
+
+run_dialog() { printf "$1" | make -s pipeline-plan NAME=pipeline-1 >"$OUT" 2>&1; }
+run_dialog 'q\n' && fail "quitting the dialog should not succeed"
+[ ! -e "$C" ] || fail "quitting saved a division"
+ok 'quitting the dialog saves nothing'
+run_dialog 'm web lab-host-c\na\n' || fail "the dialog failed: $(cat "$OUT")"
+grep -q 'refused: web needs 1 CPU and 6144 Mi; lab-host-c has' "$OUT" || fail "a move that does not fit was not refused"
+ok 'a move onto a node that is too small is refused, with the numbers'
+[ "$(grep -c '^place ' "$C")" = 4 ] || fail "not every service was placed"
+ok 'accepting saves a node for every service'
+[ "$(awk '$2 == "api" { print $3 }' "$C")" = "$(awk '$2 == "cache" { print $3 }' "$C")" ] || fail "services that must share a node were separated"
+ok 'services declared to share a node stay together'
+while read -r node _cpu mem _; do
+  used=$(awk -v n="$node" '$1 == "place" && $3 == n { print $2 }' "$C" | while read -r s; do
+    case $s in database) echo 4096 ;; api) echo 2048 ;; cache) echo 512 ;; web) echo 6144 ;; esac; done | awk '{ t += $1 } END { print t + 0 }')
+  [ "$used" -le "$mem" ] || fail "$node holds $used Mi of services but has $mem"
+done <"$L/nodes"
+ok 'no node is given more memory than it has'
+
+run_dialog 'm api lab-host-b\nm database lab-host-a\na\n' || fail "the dialog failed: $(cat "$OUT")"
+[ "$(awk '$2 == "api" { print $3 }' "$C")$(awk '$2 == "cache" { print $3 }' "$C")" = lab-host-blab-host-b ] || fail "moving a service did not take its partner along"
+ok 'moving a service takes the one it shares a node with along'
+expect 0 'saved' 'pipeline-plan ACCEPT=1 keeps an earlier division' make -s pipeline-plan NAME=pipeline-1 ACCEPT=1
+[ "$(awk '$2 == "api" { print $3 }' "$C")" = lab-host-b ] || fail "re-planning threw away what the operator had moved"
+ok 'what the operator moved survives planning again'
+
+expect 0 'pipeline-1 .*example-project .* 3 .* 4 .*no' 'pipeline-list shows the pipeline, not yet applied' make -s pipeline-list
+expect 0 'terraform -chdir=.*terraform/pipeline apply' 'pipeline-apply DRY_RUN plans Terraform and names the namespace' make -s pipeline-apply NAME=pipeline-1 DRY_RUN=1
+grep -q 'namespace primary-facilitator-example-project-pipeline-1' "$OUT" || fail "the namespace was not named"
+[ ! -e "$L/pipelines/pipeline-1.tfvars.json" ] || fail "DRY_RUN wrote the variables"
+ok 'pipeline-apply DRY_RUN changes nothing'
+
+expect fail 'every node belongs to another pipeline' 'a second pipeline finds every node taken' make -s pipeline-plan NAME=pipeline-2 ACCEPT=1
+printf 'lab-host-d 8000 16000 8000 16000\n' >>"$L/nodes"
+expect 0 'saved' 'a new machine makes room for a second pipeline' make -s pipeline-plan NAME=pipeline-2 ACCEPT=1
+[ "$(grep -c '^node ' "$L/pipelines/pipeline-2.conf")" = 1 ] || fail "the second pipeline took a node of the first"
+ok 'a node carries one pipeline'
+
+expect fail 'no kustomization.yaml' 'pipeline-render needs the stack the project ships' make -s pipeline-render NAME=pipeline-1
+printf 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: []\n' >"$CO/deploy/test-stack/kustomization.yaml"
+expect 0 'overlay' 'pipeline-render writes the overlay' make -s pipeline-render NAME=pipeline-1
+K=$L/pipelines/pipeline-1/overlay/kustomization.yaml
+grep -q 'name: database}' "$K" && grep -q 'kubernetes.io/hostname: lab-host-a' "$K" || fail "the overlay does not pin a service to its node"
+ok 'the overlay pins each service to its node'
+grep -q 'requests: {cpu: 2000m, memory: 4096Mi}, limits: {memory: 4096Mi}' "$K" || fail "the overlay does not carry the sizes the plan counted with"
+ok 'the overlay gives each service the size the plan counted with'
+if command -v kubectl >/dev/null 2>&1; then
+  printf 'resources: [database.yaml]\n' >>"$CO/deploy/test-stack/kustomization.yaml"
+  sed -i.bak 's/^resources: \[\]$//' "$CO/deploy/test-stack/kustomization.yaml"
+  printf 'apiVersion: apps/v1\nkind: StatefulSet\nmetadata: {name: database}\nspec:\n  selector: {matchLabels: {app: database}}\n  template:\n    metadata: {labels: {app: database}}\n    spec:\n      containers:\n        - {name: database, image: example/database:1}\n' >"$CO/deploy/test-stack/database.yaml"
+  kubectl kustomize "$L/pipelines/pipeline-1/overlay" >"$OUT" 2>/dev/null || fail "kustomize cannot build the overlay"
+  grep -q 'kubernetes.io/hostname: lab-host-a' "$OUT" && grep -q 'memory: 4096Mi' "$OUT" && grep -q 'namespace: primary-facilitator-example-project-pipeline-1' "$OUT" ||
+    fail "the built stack is not pinned, sized and in the pipeline's namespace"
+  ok 'kustomize builds the overlay: the workload is pinned, sized and in the namespace of the pipeline'
+fi
+
+# one commit through the pipeline
+expect fail 'names no pipeline_stages' 'pipeline-run needs the stages that test against the stack' make -s pipeline-run NAME=pipeline-1 DRY_RUN=1
+printf 'pipeline_stages = integration\nstage.integration.shards = 3\npipeline_build = make images\npipeline_image.api = example/api\n' >>"$P"
+mkdir -p "$L/state/images"
+echo 'primary-facilitator/example-project-runner:abc123' >"$L/state/images/example-project"
+expect fail 'not a commit' 'pipeline-run refuses a ref that is not a commit' make -s pipeline-run NAME=pipeline-1 DRY_RUN=1 REF=nonsense
+expect 0 'one commit at a time' 'pipeline-run DRY_RUN prints the whole plan' make -s pipeline-run NAME=pipeline-1 DRY_RUN=1
+grep -q 'in a clean checkout of .*: make images' "$OUT" || fail "the project's image build is not planned"
+ok "the project's own command builds the images, from a clean checkout of the commit"
+[ "$(grep -c 'stage integration of .*, shard [123] of 3' "$OUT")" = 3 ] || fail "a stage with three shards did not become three jobs"
+ok 'a stage cut into shards becomes that many jobs side by side'
+grep -q 'PRIMARY_FACILITATOR_PIPELINE_NAMESPACE, value: "primary-facilitator-example-project-pipeline-1"' "$OUT" || fail "a test job is not told where the stack is"
+grep -q 'PRIMARY_FACILITATOR_SHARD, value: "2"' "$OUT" && grep -q 'PRIMARY_FACILITATOR_SHARDS, value: "3"' "$OUT" || fail "a job is not told which shard it is"
+ok 'each test job is told where the stack is and which shard it is'
+grep -q 'priority land' "$OUT" || fail "a pipeline run is not given the landing priority"
+ok 'a pipeline run goes ahead of other work'
+expect fail 'planned but not applied' 'pipeline-run refuses a pipeline Terraform has not created' make -s pipeline-run NAME=pipeline-1
+[ ! -e "$L/pipelines/pipeline-1.busy" ] || fail "a refused run left the pipeline taken"
+ok 'a refused run does not leave the pipeline taken'
+if command -v kubectl >/dev/null 2>&1; then
+  make -s pipeline-render NAME=pipeline-1 REF=HEAD >/dev/null
+  sed -i.bak 's|image: example/database:1|image: example/api:dev|' "$CO/deploy/test-stack/database.yaml"
+  kubectl kustomize "$L/pipelines/pipeline-1/overlay" >"$OUT" 2>/dev/null || fail "kustomize cannot build the overlay of a commit"
+  T=$(git -C "$CO" rev-parse HEAD | cut -c1-12)
+  grep -q "image: registry.primary-facilitator.internal/primary-facilitator/example-project/api:$T" "$OUT" || fail "the commit's image is not taken from the cluster registry"
+  grep -q "primary-facilitator/run: pipeline-1-$T" "$OUT" || fail "the stack is not labelled with its run"
+  ok "the overlay of a commit takes its images from the cluster registry at the commit's tag, labelled with the run"
+fi
+
+expect 0 'rm -rf' 'pipeline-remove DRY_RUN prints the plan' make -s pipeline-remove NAME=pipeline-2 DRY_RUN=1
+expect 0 'removed pipeline-2' 'pipeline-remove removes a pipeline that was never applied' make -s pipeline-remove NAME=pipeline-2 CONFIRM=yes
+[ ! -e "$L/pipelines/pipeline-2.conf" ] || fail "the division is still there"
+ok 'a removed pipeline frees its nodes'
+if command -v terraform >/dev/null 2>&1; then
+  terraform -chdir=terraform/pipeline fmt -check >/dev/null || fail "terraform/pipeline is not formatted (terraform fmt)"
+  ok 'the Terraform module is formatted'
+fi
+printf 'all %d checks passed\n' "$n"

@@ -16,7 +16,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
    one. Use neutral placeholders: `example-org/example-project`, `runner-01`, `lab-host-a`.
    Findings about a real project belong in the conversation with the operator, not in the tree.
    **One exception, and only this one:** the maintainer's name and site, as they appear in
-   `NOTICE`, in the README's licence section and in the website under `site/`. It credits who
+   `NOTICE`, in the README's licence section and in the website under `site/` and `website/`. It credits who
    builds this; it never appears in code, configuration, examples, findings or the graph.
 2. **No credentials in the tree or in an image.** No tokens, keys, OAuth files or `.env` values.
    Profiles with real values live under `config/local/` (gitignored). Images are built without
@@ -42,7 +42,8 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `docs/earlier-design/dispatch-model.md` | how the control node surveys, picks, assigns and lands work |
 | `docs/implementation-plan.md` | build order, stage by stage, with the make commands each stage adds and its state |
 | `docs/cluster-bootstrap.md` | plan for the `make` commands that enrol lab machines and form the k3s test cluster |
-| `site/` | the project's website: static files, no build step |
+| `site/` | the project's website, earlier single-file version: static files, no build step |
+| `website/` | the project's website as a single-page application (Quasar, Vue 3, TypeScript); `website/README.md` has its commands and content rule |
 | `make dev-verify` | the whole pipeline of this repository, run locally; there is no hosted one |
 | `SECURITY.md`, `CONTRIBUTING.md`, `LICENSE`, `NOTICE` | what the tool does to a machine, how to change it, the licence and the maintainer credit |
 | `docs/earlier-design/` | where the project came from; kept for the reasoning, read by nothing |
@@ -56,6 +57,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `docs/findings/` → `first-test-jobs.md`, `stack-sizing.md` | what real runs showed; read before changing how jobs are built or sized |
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
 | `runners/docker/` | Docker runner (planned) |
+| `terraform/pipeline/` | the only Terraform here: the standing part of a pipeline (namespace, quota, division, node marks); see `docs/findings/pipelines-across-nodes.md` |
 | `consumer/` | the kit a project copies: helper, make fragment, agent instructions, graph node |
 | `bin/primary-facilitator` | the command a project's workflow uses (contract 1); Python, standard library only |
 | `Makefile`, `make/<group>.mk` | operator commands, one file per group; `make help` lists them |

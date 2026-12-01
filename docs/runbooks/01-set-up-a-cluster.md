@@ -39,6 +39,11 @@ is what lets step 7 install k3s unattended. Without it, step 5 says the machine 
 - **Step 5, `not ready`**: the row says why (sudo asks for a password, a port in use, a k3s this
   tool did not install, an address inside the pod range).
 - **Step 6 or 7 stops half-way**: run it again; both are safe to repeat.
+- **Step 10, optional image cache**: set `image_cache_port = 5001` (any free port) in
+  `config/local/cluster.conf` before this step and it also runs a cache of the public image
+  registry on this machine. Jobs and nodes then download a public image once for the whole lab,
+  and fall back to the internet if the cache is down. It uses disk on this machine. Clearing the
+  setting and repeating the step removes the cache again.
 - **Step 11, `registry: deployed but not answering`**: runbook 6, "The registry does not answer".
 
 ## Undo

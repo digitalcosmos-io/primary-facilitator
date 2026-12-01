@@ -1,0 +1,7 @@
+# primaryfacilitator.com - crawler policy
+#
+# Everything on this site is public, static content about an open project.
+# Every crawler is welcome.
+
+User-agent: *
+Allow: /

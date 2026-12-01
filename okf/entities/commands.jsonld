@@ -80,7 +80,7 @@
    "kind": "command",
    "group": "cluster",
    "status": "done",
-   "description": "Run the image registry on this machine and point every node at it [REGISTRY_PORT=5000]",
+   "description": "Run the image registry on this machine and point every node at it [REGISTRY_PORT=5000] [IMAGE_CACHE_PORT=]",
    "path": "make/cluster.mk",
    "subsystem": "primary-facilitator:ClusterServices",
    "source": "make/cluster.mk",
@@ -451,6 +451,114 @@
     {
      "predicate": "runs",
      "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineApply",
+   "@type": "okf:Entity",
+   "label": "make pipeline-apply",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Create or update the standing part with Terraform: namespace, quota, division, node marks: NAME=pipeline-1",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineList",
+   "@type": "okf:Entity",
+   "label": "make pipeline-list",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "The pipelines: project, nodes, services, whether applied, which service is on which node",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelinePlan",
+   "@type": "okf:Entity",
+   "label": "make pipeline-plan",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Dialog: propose a division of the project's services among the nodes, move them, accept: NAME=pipeline-1 [PROJECT=…] [NODES=\"a b\"] [ACCEPT=1]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineRemove",
+   "@type": "okf:Entity",
+   "label": "make pipeline-remove",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Remove a pipeline, its namespace and everything running in it: NAME=pipeline-1 [CONFIRM=yes]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineRender",
+   "@type": "okf:Entity",
+   "label": "make pipeline-render",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Write the division as a kustomize overlay over the stack the project ships: NAME=pipeline-1 [REF=… for the form one commit's run applies]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineRun",
+   "@type": "okf:Entity",
+   "label": "make pipeline-run",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "One commit through the pipeline: images, the stack on its nodes, the test stages, one verdict, stack removed: NAME=pipeline-1 [REF=HEAD] [KEEP=1]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
     }
    ]
   },

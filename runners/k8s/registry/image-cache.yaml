@@ -1,0 +1,44 @@
+# A pull-through cache of the public image registry (docker.io), on the primary. Optional: applied
+# by `make cluster-registry` only when image_cache_port is set in the cluster configuration.
+#
+# The Docker daemon inside a job, and each node's own runtime, ask this cache first; it fetches
+# an image from the public registry once and serves it from disk afterwards. If the cache is
+# down, both fall back to the public registry, so a job never depends on it.
+#
+# Plain HTTP, no authentication, read-only towards its clients: it holds public images only.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: image-cache
+  namespace: primary-facilitator
+  labels: {primary-facilitator/part: image-cache}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {primary-facilitator/part: image-cache}
+  template:
+    metadata:
+      labels: {primary-facilitator/part: image-cache}
+    spec:
+      hostNetwork: true
+      nodeSelector: {primary-facilitator/role: primary}
+      tolerations:
+        - {key: CriticalAddonsOnly, operator: Exists}
+      containers:
+        - name: image-cache
+          image: registry:2.8.3
+          env:
+            - {name: REGISTRY_HTTP_ADDR, value: "0.0.0.0:__IMAGE_CACHE_PORT__"}
+            - {name: REGISTRY_PROXY_REMOTEURL, value: "https://registry-1.docker.io"}
+          ports:
+            - {containerPort: __IMAGE_CACHE_PORT__, hostPort: __IMAGE_CACHE_PORT__}
+          readinessProbe:
+            httpGet: {path: /v2/, port: __IMAGE_CACHE_PORT__}
+          resources:
+            requests: {cpu: 50m, memory: 64Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/registry}
+      volumes:
+        - name: data
+          hostPath: {path: /var/lib/primary-facilitator/image-cache, type: DirectoryOrCreate}

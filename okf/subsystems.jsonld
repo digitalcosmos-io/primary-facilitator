@@ -58,6 +58,14 @@
    "source": "docs/findings/first-test-jobs.md"
   },
   {
+   "@id": "primary-facilitator:Pipelines",
+   "@type": "okf:Subsystem",
+   "label": "A test stack divided among nodes",
+   "status": "written",
+   "description": "For a stack larger than one machine: the project declares its services, the operator divides them among unequal nodes in a dialog, Terraform keeps the standing part, an overlay pins each service to its node. Running a commit through a pipeline is not built.",
+   "source": "docs/findings/pipelines-across-nodes.md"
+  },
+  {
    "@id": "primary-facilitator:StageSizing",
    "@type": "okf:Subsystem",
    "label": "Sizes chosen from free capacity",
