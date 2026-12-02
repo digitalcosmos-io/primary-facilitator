@@ -28,7 +28,8 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | A cache of public images on the primary | written; optional, not yet used by a real job |
 | Measuring machines (survey, benchmark), used when dividing a stack | done; network speed between machines is not measured yet |
 | Fan control around work, and a table of real usage (`make cluster-usage`) | done; fans on Apple hardware only, raising them automatically around a run is written |
-| A first project running its full verification on the cluster | one stage runs on the cluster; not all of its checks pass there yet |
+| Operator machines as clients of the primary, sessions in tmux, moving the primary (`client-*`, `session-*`, `primary-restore`) | written and tested without a network; not yet run between two machines |
+| A first project running its full verification on the cluster | its first stage passes on the cluster; the full test stack does not run there yet |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).
 The repository as a graph: [okf/](okf/README.md).

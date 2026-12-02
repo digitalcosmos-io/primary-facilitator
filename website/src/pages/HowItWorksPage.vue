@@ -157,6 +157,14 @@ const parts = [
     text: 'Stages that do not need each other start together. A stage can be cut into shards: the same command as several jobs side by side, each told which part it is.',
   },
   {
+    title: 'An operator machine',
+    text: 'Any machine you work at, macOS included, can be a client: one restricted SSH key to the primary. Its commit travels with the request, so nothing has to be on a code host first.',
+  },
+  {
+    title: 'A primary that can move',
+    text: 'The primary can be a dedicated machine nobody sits at. Its configuration is backed up and restored elsewhere, and the cluster is formed again around the new address.',
+  },
+  {
     title: 'A measured machine',
     text: 'Each machine is surveyed and benchmarked with standard Linux tools: one core, all cores, memory, disk. The results stay on the primary and steer where a service is placed.',
   },

@@ -127,6 +127,9 @@ make node-prepare                    <span class="dc-code__mute"># measuring too
 make node-benchmark                  <span class="dc-code__mute"># how fast is each machine</span>
 make cluster-usage                   <span class="dc-code__mute"># reserved next to really used</span>
 
+make client-init PRIMARY=agent@192.0.2.10   <span class="dc-code__mute"># on another machine you work at</span>
+make session-start NAME=first        <span class="dc-code__mute"># an agent that outlives your terminal</span>
+
 make pipeline-plan NAME=pipeline-1   <span class="dc-code__mute"># divide a stack among the machines</span>
 make pipeline-apply NAME=pipeline-1
 make pipeline-run NAME=pipeline-1</pre>

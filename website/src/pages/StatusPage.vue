@@ -126,9 +126,14 @@ const parts = [
     note: 'Fans on Apple hardware only; raising them automatically around a run is written.',
   },
   {
+    part: 'Operator machines as clients, sessions that outlive a terminal, a primary that can move',
+    state: 'written',
+    note: 'Tested without a network; not yet run between two machines.',
+  },
+  {
     part: 'A first project running its full verification on the cluster',
     state: 'written',
-    note: 'One stage runs on the cluster; not all of its checks pass there yet.',
+    note: 'Its first stage passes on the cluster. The full test stack does not run there yet.',
   },
 ];
 
