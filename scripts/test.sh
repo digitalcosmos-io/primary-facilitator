@@ -76,7 +76,7 @@ kind: Job
 metadata:
   name: $id
   namespace: $ns
-  labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label"}
+  labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label", $LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}"}
   annotations: {$LABEL/ref: "$ref", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
 spec:
   backoffLimit: 0
@@ -346,17 +346,19 @@ cmd_test_status() {
   need_project
   ns=primary-facilitator-$PROJECT
   if dry; then plan @local "kubectl get jobs,pods -n $ns"; return; fi
-  local run stage phase node created finished detail waiting size image end state
-  printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %s\n' RUN STAGE SIZE STATE NODE SECONDS IMAGE DETAIL
+  local run stage phase node created finished detail waiting size image end state from
+  printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %s\n' RUN STAGE SIZE STATE NODE SECONDS IMAGE FROM DETAIL
   kc -n "$ns" get pods -l "$LABEL/part=run" --sort-by=.metadata.creationTimestamp -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{.status.phase}}|{{or .spec.nodeName "-"}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.finishedAt}}|exit {{.state.terminated.exitCode}}{{end}}{{end}}{{end}}|{{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message ""}}{{end}}{{end}}
 {{end}}' | while IFS='|' read -r run stage phase node created finished detail waiting; do
     [ -n "$run" ] || continue
-    read -r size image < <(kc -n "$ns" get job "$run" -o jsonpath="{.metadata.labels.primary-facilitator/size} {.spec.template.spec.containers[?(@.name=='runner')].image}" 2>/dev/null || true) || true
+    read -r size image < <(kc -n "$ns" get job "$run" -o jsonpath="{.metadata.labels.primary-facilitator/size} {.spec.template.spec.containers[?(@.name=='runner')].image} {.metadata.labels.primary-facilitator/client}" 2>/dev/null || true) || true
+    from=${image#* }; [ "$from" != "$image" ] || from=''
+    image=${image%% *}
     image=${image##*:}
     end=$( [ -n "$finished" ] && date -d "$finished" +%s 2>/dev/null || date +%s)
     case $phase in Succeeded) state=passed ;; Failed) state=FAILED ;; Pending) state=pending ;; *) state=running ;; esac
-    printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
-      "$((end - $(date -d "$created" +%s)))" "${image:--}" "${detail:-$waiting}"
+    printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
+      "$((end - $(date -d "$created" +%s)))" "${image:--}" "${from:-primary}" "${detail:-$waiting}"
   done
 }
 

@@ -66,6 +66,14 @@
    "source": "docs/findings/pipelines-across-nodes.md"
   },
   {
+   "@id": "primary-facilitator:OperatorMachines",
+   "@type": "okf:Subsystem",
+   "label": "Operator machines, sessions and a movable primary",
+   "status": "written",
+   "description": "Machines that use the cluster through the primary without being part of it: a restricted key, the commit travelling with the request, tmux sessions, restoring the configuration on a new primary. Tested without a network.",
+   "source": "docs/runbooks/08-operator-machines.md"
+  },
+  {
    "@id": "primary-facilitator:StageSizing",
    "@type": "okf:Subsystem",
    "label": "Sizes chosen from free capacity",

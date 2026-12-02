@@ -132,6 +132,16 @@
    "source": "docs/runbooks/06-troubleshooting.md"
   },
   {
+   "@id": "primary-facilitator:RunbookOperatorMachines",
+   "@type": "okf:Entity",
+   "label": "08-operator-machines.md",
+   "kind": "document",
+   "path": "docs/runbooks/08-operator-machines.md",
+   "description": "Operator machines as clients of the primary, agent sessions in tmux, and moving the primary to another machine.",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "docs/runbooks/08-operator-machines.md"
+  },
+  {
    "@id": "primary-facilitator:RunbookPipelines",
    "@type": "okf:Entity",
    "label": "07-pipelines.md",

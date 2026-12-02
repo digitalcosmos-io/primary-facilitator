@@ -3,6 +3,8 @@
 # local-configuration directory, never in config/local.
 PRIMARY_FACILITATOR_LOCAL_DIR=$(mktemp -d)
 export PRIMARY_FACILITATOR_LOCAL_DIR
+# No test may find this machine's own endpoint file: a client would send the test to its primary.
+export PRIMARY_FACILITATOR_ENDPOINT=$PRIMARY_FACILITATOR_LOCAL_DIR/no-endpoint.json
 OUT=$PRIMARY_FACILITATOR_LOCAL_DIR/out
 trap 'rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR"' EXIT
 

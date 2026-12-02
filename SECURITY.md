@@ -11,6 +11,14 @@ unit, marked as this tool's, that sets the processor governor and loads a fan dr
 `make node-fan LEVEL=…` writes one value, the fan's lowest speed, never below what the machine
 had. `make node-prepare UNDO=1` removes the unit.
 
+## What a client's key can do on the primary
+
+`make client-add` writes one line into the `authorized_keys` of the user it runs as, marked
+`primary-facilitator-client:<name>`, with `restrict` and a forced command. That key cannot open
+a shell or forward anything. It can push commits into the primary's copy of a project and ask
+for runs of them: so a client can make the lab **run code of its choosing**, as any operator
+can. Give a key only to a machine you would let run jobs. `make client-remove` deletes the line.
+
 ## What it does to your machines, and what that means
 
 | It does | So |

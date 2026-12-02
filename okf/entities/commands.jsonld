@@ -2,6 +2,114 @@
  "@context": "../context.jsonld",
  "@graph": [
   {
+   "@id": "primary-facilitator:CmdClientAdd",
+   "@type": "okf:Entity",
+   "label": "make client-add",
+   "kind": "command",
+   "group": "client",
+   "status": "written",
+   "description": "On the primary: let an operator machine use the cluster: NAME=<client> CLIENT_KEY='<its public key>'",
+   "path": "make/client.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/client.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdClientCheck",
+   "@type": "okf:Entity",
+   "label": "make client-check",
+   "kind": "command",
+   "group": "client",
+   "status": "written",
+   "description": "On the operator machine: does the primary answer this client",
+   "path": "make/client.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/client.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdClientInit",
+   "@type": "okf:Entity",
+   "label": "make client-init",
+   "kind": "command",
+   "group": "client",
+   "status": "written",
+   "description": "On the operator machine: become a client of a primary elsewhere: PRIMARY=<user>@<address> [NAME=… PORT=…]",
+   "path": "make/client.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/client.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdClientLeave",
+   "@type": "okf:Entity",
+   "label": "make client-leave",
+   "kind": "command",
+   "group": "client",
+   "status": "written",
+   "description": "On the operator machine: stop being a client; removes its key and settings",
+   "path": "make/client.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/client.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdClientList",
+   "@type": "okf:Entity",
+   "label": "make client-list",
+   "kind": "command",
+   "group": "client",
+   "status": "written",
+   "description": "On the primary: the clients, and the projects each has sent a commit of",
+   "path": "make/client.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/client.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdClientRemove",
+   "@type": "okf:Entity",
+   "label": "make client-remove",
+   "kind": "command",
+   "group": "client",
+   "status": "written",
+   "description": "On the primary: take away a client's access: NAME=<client>",
+   "path": "make/client.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/client.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdClusterDestroy",
    "@type": "okf:Entity",
    "label": "make cluster-destroy",
@@ -743,6 +851,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdPrimaryRestore",
+   "@type": "okf:Entity",
+   "label": "make primary-restore",
+   "kind": "command",
+   "group": "primary",
+   "status": "written",
+   "description": "Put an archive of primary-backup in place here; on a new machine without the old cluster's credentials: FROM=<archive> [SAME_MACHINE=1 FORCE=1]",
+   "path": "make/primary.mk",
+   "subsystem": "primary-facilitator:PrimarySetup",
+   "source": "make/primary.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPrimary"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdProjectAdd",
    "@type": "okf:Entity",
    "label": "make project-add",
@@ -829,6 +955,78 @@
     {
      "predicate": "runs",
      "target": "primary-facilitator:ScriptProject"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdSessionAttach",
+   "@type": "okf:Entity",
+   "label": "make session-attach",
+   "kind": "command",
+   "group": "session",
+   "status": "written",
+   "description": "Open a running session in this terminal: NAME=<session>   (leave it running with Ctrl-b d)",
+   "path": "make/session.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/session.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptSession"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdSessionList",
+   "@type": "okf:Entity",
+   "label": "make session-list",
+   "kind": "command",
+   "group": "session",
+   "status": "written",
+   "description": "The sessions this tool started: age, whether someone is attached, directory",
+   "path": "make/session.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/session.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptSession"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdSessionStart",
+   "@type": "okf:Entity",
+   "label": "make session-start",
+   "kind": "command",
+   "group": "session",
+   "status": "written",
+   "description": "Start the agent in a project's checkout, detached: NAME=<session> [PROJECT=… DIR=<worktree> PROMPT='…']",
+   "path": "make/session.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/session.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptSession"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdSessionStop",
+   "@type": "okf:Entity",
+   "label": "make session-stop",
+   "kind": "command",
+   "group": "session",
+   "status": "written",
+   "description": "Stop a session and what it is doing: NAME=<session> [CONFIRM=yes]",
+   "path": "make/session.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/session.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptSession"
     }
    ]
   },

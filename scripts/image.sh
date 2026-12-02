@@ -21,7 +21,10 @@ setup_script() {
   [ -n "$value" ] || return 0
   case $value in /* | *..*) die "image_setup must be a relative path without '..': $value" ;; esac
   dir=$(expand_home "$(pget checkout)")
-  if [ -f "$dir/$value" ]; then printf '%s' "$dir/$value"
+  # The tree a run was asked from holds the commit's own version of the script; the checkout is
+  # the fallback for a run started from the make targets.
+  if [ -n "${PRIMARY_FACILITATOR_TREE:-}" ] && [ -f "$PRIMARY_FACILITATOR_TREE/$value" ]; then printf '%s' "$PRIMARY_FACILITATOR_TREE/$value"
+  elif [ -f "$dir/$value" ]; then printf '%s' "$dir/$value"
   elif [ -f "$PROJECTS/$value" ]; then printf '%s' "$PROJECTS/$value"
   else die "image_setup = $value: no such file in the checkout or in $PROJECTS"; fi
 }

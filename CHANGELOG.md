@@ -15,6 +15,10 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **Jobs, from a first consumer's runs**: `status --json`; the image a run used is in its log and in
   `status`; the job's git identity is configuration, not exported variables, so a fixture's own wins;
   a refused first fetch is logged with its reason; the job's identity and locale are in the contract.
+- **Operator machines**: `client-*` let another machine (macOS included) use the cluster through the
+  primary over one restricted SSH key, its commit travelling with the request; `session-*` keep an
+  agent running in tmux; `primary-restore` moves the configuration to a new primary. `status` says
+  which machine started a run. Tested without a network, not yet run between two machines.
 - **Projects**: a `key = value` profile, a check against the project contract, a namespace with a
   quota on requests, secret files loaded by name, a read-only source service for unpushed commits.
 - **Runs**: a runner image built from the profile; one stage of one commit as one job, with a

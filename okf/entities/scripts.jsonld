@@ -201,6 +201,60 @@
    ]
   },
   {
+   "@id": "primary-facilitator:ScriptClient",
+   "@type": "okf:Entity",
+   "label": "client.sh",
+   "kind": "script",
+   "path": "scripts/client.sh",
+   "description": "Operator machines that use this primary's cluster without being part of it: let one in, list them, remove one (on the primary); become a client, check, leave (on the operator machine).",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/client.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "primary-facilitator:LibCommon"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:ScriptSession",
+   "@type": "okf:Entity",
+   "label": "session.sh",
+   "kind": "script",
+   "path": "scripts/session.sh",
+   "description": "Agent sessions on this machine that outlive the terminal they were started from: the operator logs in over SSH, starts one, detaches, and comes back to it later. Only tmux sessions this",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/session.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "sources",
+     "target": "primary-facilitator:LibCommon"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:TestClient",
+   "@type": "okf:Entity",
+   "label": "client.sh",
+   "kind": "test",
+   "path": "tests/client.sh",
+   "description": "Test of operator machines as clients: the key line on the primary, the client's settings, a command passed to the primary with its commit, what serve refuses, restore, sessions.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/client.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:LibCommon",
    "@type": "okf:Entity",
    "label": "common.sh",

@@ -1,5 +1,5 @@
 #@ primary This machine: the primary facilitator
-.PHONY: primary-backup primary-check primary-init primary-install-cli primary-uninstall-cli
+.PHONY: primary-backup primary-check primary-init primary-install-cli primary-restore primary-uninstall-cli
 
 primary-backup: ## Archive the local configuration (fleet key, cluster credentials, profiles, secrets) to TO=<directory>
 	@scripts/primary.sh backup
@@ -15,3 +15,6 @@ primary-install-cli: ## Put the primary-facilitator command, and its short alias
 
 primary-uninstall-cli: ## Remove the command links and the discovery file
 	@scripts/primary.sh uninstall-cli
+
+primary-restore: ## Put an archive of primary-backup in place here; on a new machine without the old cluster's credentials: FROM=<archive> [SAME_MACHINE=1 FORCE=1]
+	@scripts/primary.sh restore

@@ -225,11 +225,43 @@ cmd_primary_backup() {
   say "any project secrets: keep it as you would keep those. To restore: tar -xzf <file> -C ${LOCAL%/*}"
 }
 
+# The other half of primary-backup: put an archive's configuration in place on this machine.
+# On another machine than the one it came from, what belongs to the old cluster is left out:
+# a cluster is formed anew here (cluster-init, cluster-join), the configuration is what moves.
+cmd_primary_restore() {
+  local from=${FROM:-} top drop=''
+  [ -n "$from" ] && [ -f "$from" ] || die "usage: make primary-restore FROM=<an archive written by primary-backup> [SAME_MACHINE=1] [FORCE=1]"
+  top=$(tar -tzf "$from" 2>/dev/null | awk -F/ 'NR == 1 { print $1 }')
+  [ "$top" = "${LOCAL##*/}" ] || die "$from is not an archive of primary-backup (it does not start with ${LOCAL##*/}/)"
+  if [ "${SAME_MACHINE:-0}" != 1 ]; then
+    for part in kubeconfig primary k3s-version ensured images sources; do drop="$drop --exclude=${LOCAL##*/}/state/$part"; done
+  fi
+  if dry; then
+    if [ -n "$drop" ]; then plan @local "tar -xzf $from -C ${LOCAL%/*}   (without the credentials, address and prepared projects of the old cluster)"
+    else plan @local "tar -xzf $from -C ${LOCAL%/*}"; fi
+    return
+  fi
+  if [ -f "$CONF" ] && [ "${FORCE:-0}" != 1 ]; then die "$CONF exists: this machine already has a configuration. FORCE=1 writes the archive over it"; fi
+  mkdir -p "${LOCAL%/*}"
+  # shellcheck disable=SC2086
+  (umask 077 && tar -xzf "$from" -C "${LOCAL%/*}" $drop)
+  chmod 700 "$LOCAL" "$SSH_DIR" 2>/dev/null || true
+  write_ssh_config
+  say "restored $LOCAL from $from"
+  if [ "${SAME_MACHINE:-0}" = 1 ]; then say "Next: make primary-check, make cluster-status"
+  else
+    say "The machines, the fleet key, the profiles, the secrets and the pipelines are here. The old cluster is not:"
+    say "Next: make primary-init, make primary-check, make node-check, make cluster-init, make cluster-join,"
+    say "      make cluster-registry, make primary-install-cli   (docs/runbooks/08-operator-machines.md)"
+  fi
+}
+
 case ${1:-} in
   init) cmd_primary_init ;;
   backup) cmd_primary_backup ;;
+  restore) cmd_primary_restore ;;
   install-cli) cmd_primary_install_cli ;;
   uninstall-cli) cmd_primary_uninstall_cli ;;
   check) cmd_primary_check ;;
-  *) die "usage: $0 init|check|backup|install-cli|uninstall-cli" ;;
+  *) die "usage: $0 init|check|backup|restore|install-cli|uninstall-cli" ;;
 esac

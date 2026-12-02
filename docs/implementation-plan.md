@@ -263,6 +263,20 @@ Terraform is used for this and nothing else (`terraform/pipeline`); its state is
 pipeline or not. Still to build: secrets for the stack, and asking for a pipeline run through
 the `primary-facilitator` command.
 
+## 7c. Operator machines as clients; a primary that can move — written, tested without a network
+
+The primary owns the lab; an operator machine (any system with Python 3, git and ssh) is a
+client of it. `client-init` on the machine, `client-add` on the primary: a key restricted to
+`primary-facilitator serve`. A command on the client pushes its commit to the primary and is
+answered there, so the project's helper is unchanged and no code host is involved.
+`session-*` keep an agent running in tmux after the operator logs out. `primary-restore` puts a
+backup in place on another machine without the old cluster's credentials; the cluster is formed
+again there. Procedure: [runbook 8](runbooks/08-operator-machines.md).
+
+Open: none of it has run between two real machines; a per-client limit; `run --changed` from a
+client; removing what a departed client pushed; a primary and a served project of the same name
+sharing one source service.
+
 ## 8. Supervisor
 
 The long-running process on the primary that replaces the operator's typing. It is the

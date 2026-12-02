@@ -61,7 +61,10 @@ until git -C "$CHECKOUT" fetch -q $depth origin "$PRIMARY_FACILITATOR_REF" 2>/tm
     log "could not fetch $PRIMARY_FACILITATOR_REF from the repository"
     exit 90
   fi
-  [ "$attempt" != 1 ] || log "fetch attempt 1 failed, trying again: $(tail -n 1 /tmp/fetch.err 2>/dev/null)"
+  if [ "$attempt" = 1 ]; then
+    why=$(grep -v '^[[:space:]]*$' /tmp/fetch.err 2>/dev/null | tail -n 1 || true)
+    log "fetch attempt 1 failed, trying again: ${why:-git gave no message}"
+  fi
   attempt=$((attempt + 1))
   sleep 3
 done

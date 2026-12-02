@@ -12,10 +12,13 @@ scripts under scripts/, which this command calls.
                                               (--on-primary: on this machine, for when the lab is off)
   primary-facilitator run --changed           the stages the project says this commit needs
   primary-facilitator wait RUN                follow a run to its end
-  primary-facilitator status [--json]         the runs of this project: stage, size, state, node, seconds, image
+  primary-facilitator status [--json]         the runs of this project: stage, size, state, node, seconds, image, started from
   primary-facilitator logs RUN | cancel RUN
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
+  primary-facilitator client init USER@HOST   make this operator machine a client of a primary elsewhere:
+                                              every command above is then passed to that primary, and
+                                              the commit under test travels with it (client check | leave)
 
 For a program: --json prints the whole answer; --field NAME[,NAME…] prints just those values,
 one per line (a dotted name reaches into the answer: project.name).
@@ -33,6 +36,8 @@ import hashlib
 import json
 import os
 import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -47,6 +52,14 @@ LOCAL_KEYS = ("checkout", "quota_cpus", "quota_memory")
 CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref"]
 # 90-99 are reserved for what is not a verdict on the code: 90-93 come from a job (the commit could
 # not be fetched, bad input, no Docker daemon, no verdict); 94-96 are this command's own.
+# An operator machine that is not the primary is a client: its endpoint file names the primary,
+# and every command is passed to it over SSH (docs/runbooks/08-operator-machines.md).
+ENDPOINT = os.environ.get("PRIMARY_FACILITATOR_ENDPOINT") or os.path.join(
+    os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "primary-facilitator", "endpoint.json")
+SOURCES = os.path.join(STATE, "sources")
+SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
+SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait")
+NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 NOT_USABLE = 94
 USAGE = 95
 NOT_PREPARED = 96
@@ -146,7 +159,11 @@ class Project:
             self.name, self.source, self.profile, self.enabled = read_conf(overlay).get("name"), "local-profile", overlay, True
 
     def env(self):
-        return {**os.environ, "PRIMARY_FACILITATOR_PROFILE": self.profile} if self.profile else dict(os.environ)
+        if not self.profile:
+            return dict(os.environ)
+        # The tree is where the project's own files for this commit are (its image setup script);
+        # the checkout is the repository the cluster fetches commits from.
+        return {**os.environ, "PRIMARY_FACILITATOR_PROFILE": self.profile, "PRIMARY_FACILITATOR_TREE": self.tree}
 
     def digest(self):
         with open(self.profile, "rb") as handle:
@@ -220,7 +237,7 @@ def discovery(project):
                 missing.append("no stage declared")
         answer["project"] = {"name": project.name, "known": bool(project.profile), "source": project.source or "none",
                              "enabled": project.enabled, "ready": bool(project.profile) and not missing, "missing": missing,
-                             "commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain")),
+                             "commit": git("rev-parse", "HEAD"), "dirty": False if SERVED else bool(git("status", "--porcelain")),
                              "commits_from": read_conf(project.profile).get("pipeline_source", "pushed-ref") if project.profile else None}
     registry_up = True
     if not os.environ.get("PRIMARY_FACILITATOR_NODES_FILE"):
@@ -448,7 +465,7 @@ def cmd_status(project, flags):
     if done.returncode:
         sys.stderr.write(done.stderr)
         return done.returncode
-    names = ("run", "stage", "size", "state", "node", "seconds", "image", "detail")
+    names = ("run", "stage", "size", "state", "node", "seconds", "image", "from", "detail")
     runs = []
     for line in done.stdout.splitlines()[1:]:
         row = dict(zip(names, line.split(None, len(names) - 1) + [""]))
@@ -488,16 +505,189 @@ def cmd_project_init(project, flags):
     return 0
 
 
+# ---------------------------------------------------------------- operator machines (clients)
+
+def endpoint():
+    try:
+        with open(ENDPOINT) as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return {}
+
+
+def ssh_base(remote):
+    """The ssh command line for the primary. PRIMARY_FACILITATOR_SSH replaces ssh, for tests."""
+    base = shlex.split(os.environ.get("PRIMARY_FACILITATOR_SSH", "ssh"))
+    known = os.path.join(os.path.dirname(ENDPOINT), "known_hosts")
+    base += ["-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8", "-o", "StrictHostKeyChecking=accept-new",
+             "-o", f"UserKnownHostsFile={known}", "-o", "IdentitiesOnly=yes"]
+    if remote.get("identity"):
+        base += ["-i", remote["identity"]]
+    if remote.get("port"):
+        base += ["-p", str(remote["port"])]
+    return base
+
+
+def not_usable(reason):
+    print(f"primary-facilitator: not usable: {reason}", file=sys.stderr)
+    return NOT_USABLE
+
+
+def cmd_remote(remote, command, flags):
+    """This machine is a client: push the commit to the primary and let it do the work there."""
+    where = remote["remote"]
+    tree = git("rev-parse", "--show-toplevel")
+    if not tree:
+        fail("not inside a git repository; a project is needed for this command")
+    wanted = option(flags, "--ref", "HEAD")
+    commit = git("rev-parse", "--verify", "-q", wanted + "^{commit}")
+    if not commit:
+        fail(f"{wanted} is not a commit here")
+    name = next((line.split("=", 1)[1].strip() for line in git("show", f"{commit}:{MANIFEST.replace(os.sep, '/')}").splitlines()
+                 if line.split("=")[0].strip() == "name"), None)
+    if not name:
+        return not_usable(f"commit {commit[:12]} has no {MANIFEST} with a name; a client can only run a project that ships its manifest")
+    if not NAME_RE.match(name):
+        fail(f"the manifest's name '{name}' is not a usable project name")
+    if "--changed" in flags or "--on-primary" in flags:
+        fail("--changed and --on-primary work on the primary only, not from a client")
+    base = ssh_base(remote)
+    if command in ("discover", "capacity", "run"):
+        if command == "run" and "--ref" not in flags and git("status", "--porcelain"):
+            print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {commit[:12]}, not the working tree", file=sys.stderr)
+        # The commit travels to the primary over the same connection; it need not be on a code host.
+        pushed = subprocess.run(["git", "push", "-q", "--force", f"ssh://{where}/{name}", f"{commit}:refs/primary-facilitator/{remote.get('client', 'client')}"],
+                                env={**os.environ, "GIT_SSH_COMMAND": " ".join(shlex.quote(part) for part in base)}, capture_output=True, text=True)
+        if pushed.returncode != 0:
+            return not_usable(f"the primary at {where} cannot be reached or refused this client ({(pushed.stderr.strip().splitlines() or ['no message'])[-1]})")
+    rest, skip = [], False
+    for flag in flags:
+        if skip or flag == "--ref":
+            skip = flag == "--ref"
+            continue
+        rest.append(flag)
+    done = subprocess.run(base + [where, "--", shlex.join(["primary-facilitator", name, commit, command, *rest])])
+    if done.returncode == 255:
+        return not_usable(f"the connection to the primary at {where} failed or was lost; a run already submitted continues there")
+    return done.returncode
+
+
+def cmd_serve(argv):
+    """On the primary, behind a client's restricted key: receive a commit, or run one command for it."""
+    client = argv[0] if argv else ""
+    if not NAME_RE.match(client):
+        fail("serve is started by a client's key (make client-add), with the client's name")
+    asked = os.environ.get("SSH_ORIGINAL_COMMAND", "")
+    receive = re.match(r"^git-receive-pack '/?([a-z0-9][a-z0-9-]{0,62})'$", asked)
+    if receive:
+        repository = os.path.join(SOURCES, receive.group(1))
+        if not os.path.isdir(os.path.join(repository, ".git")):
+            os.makedirs(repository, exist_ok=True)
+            subprocess.run(["git", "init", "-q", repository], check=True, stdout=sys.stderr)
+        os.execvp("git", ["git", "receive-pack", repository])
+    try:
+        words = shlex.split(asked)
+    except ValueError:
+        words = []
+    if len(words) < 4 or words[0] != "primary-facilitator" or not NAME_RE.match(words[1]) or not re.match(r"^[0-9a-f]{40}$", words[2]) \
+            or words[3] not in SERVED_COMMANDS or "--changed" in words or "--on-primary" in words or "--ref" in words:
+        fail("a client may ask for: " + ", ".join(SERVED_COMMANDS) + " (through the primary-facilitator command on the client)")
+    name, commit, command, flags = words[1], words[2], words[3], words[4:]
+    repository = os.path.join(SOURCES, name)
+    if not git("cat-file", "-t", commit, cwd=repository) == "commit":
+        print(f"primary-facilitator: not usable: commit {commit[:12]} of {name} has not reached the primary; run discover or run first", file=sys.stderr)
+        return NOT_USABLE
+    # Only the project's own description of itself is checked out, in a tree of its own, so two
+    # clients never see each other's commit. The cluster fetches the commit from the repository.
+    tree = tempfile.mkdtemp(prefix=f"{name}-", dir=SOURCES)
+    try:
+        for step in (["worktree", "add", "-q", "--detach", "--no-checkout", "--force", tree, commit],):
+            subprocess.run(["git", "-C", repository, *step], check=True, stdout=sys.stderr)
+        subprocess.run(["git", "-C", tree, "checkout", "-q", commit, "--", ".primary-facilitator"], stdout=sys.stderr, stderr=subprocess.DEVNULL)
+        env = {**os.environ, "PRIMARY_FACILITATOR_SERVED": "1", "PRIMARY_FACILITATOR_CLIENT": client}
+        env.pop("SSH_ORIGINAL_COMMAND", None)
+        ref = ["--ref", commit] if command == "run" else []
+        return subprocess.run([os.path.realpath(__file__), command, *flags, *ref], cwd=tree, env=env).returncode
+    finally:
+        subprocess.run(["git", "-C", repository, "worktree", "remove", "--force", tree], capture_output=True)
+        shutil.rmtree(tree, ignore_errors=True)
+
+
+def cmd_client(flags):
+    """client init USER@HOST [--name N] [--port P] | client check | client leave — on an operator machine."""
+    action = flags[0] if flags else ""
+    home = os.path.dirname(ENDPOINT)
+    key = os.path.join(home, "client_ed25519")
+    if action == "init":
+        where = next((f for f in flags[1:] if "@" in f), None)
+        if not where:
+            fail("usage: primary-facilitator client init USER@HOST [--name NAME] [--port PORT]")
+        if os.path.isdir(os.path.join(STATE, "kubeconfig")) or os.path.isfile(os.path.join(STATE, "kubeconfig")):
+            fail("this machine is a primary (it holds a cluster's credentials); a primary is not a client of another")
+        name = option(flags, "--name") or re.sub(r"[^a-z0-9-]", "-", os.uname().nodename.split(".")[0].lower()).strip("-") or "client"
+        if not NAME_RE.match(name):
+            fail(f"'{name}' is not a usable client name (lower-case letters, digits, dashes)")
+        os.makedirs(home, mode=0o700, exist_ok=True)
+        if not os.path.exists(key):
+            subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", f"primary-facilitator-client:{name}", "-f", key], check=True)
+        target = os.path.join(os.environ.get("BIN_DIR") or os.path.expanduser("~/.local/bin"), "primary-facilitator")
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        if os.path.islink(target) or not os.path.exists(target):
+            if os.path.islink(target):
+                os.remove(target)
+            os.symlink(os.path.realpath(__file__), target)
+        answer = {"command": target, "root": ROOT, "contract": CONTRACT, "version": version(), "remote": where, "client": name, "identity": key}
+        if option(flags, "--port"):
+            answer["port"] = int(option(flags, "--port"))
+        with open(ENDPOINT, "w") as handle:
+            json.dump(answer, handle, indent=1)
+        public = open(key + ".pub").read().strip()
+        print(f"this machine is now the client '{name}' of the primary at {where}")
+        print(f"command: {target}; key: {key}; settings: {ENDPOINT}")
+        print("On the primary, let this client in with:")
+        print(f"  make client-add NAME={name} CLIENT_KEY='{public}'")
+        print("Then here: make client-check")
+        return 0
+    remote = endpoint()
+    if action == "check":
+        if not remote.get("remote"):
+            return not_usable("this machine is not a client (make client-init PRIMARY=user@host)")
+        done = subprocess.run(ssh_base(remote) + [remote["remote"], "--", "primary-facilitator version"], capture_output=True, text=True)
+        if done.returncode != 0:
+            return not_usable(f"the primary at {remote['remote']} did not answer this client: {(done.stderr.strip().splitlines() or ['no message'])[-1]}")
+        print(f"client '{remote.get('client')}' -> {remote['remote']}: {done.stdout.strip()}")
+        return 0
+    if action == "leave":
+        for path in (ENDPOINT, key, key + ".pub", os.path.join(home, "known_hosts")):
+            if os.path.exists(path):
+                os.remove(path)
+        print("this machine is no longer a client; on the primary: make client-remove NAME=" + (remote.get("client") or "<name>"))
+        return 0
+    fail("usage: primary-facilitator client init USER@HOST [--name NAME] [--port PORT] | client check | client leave")
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
         return 0
     command, flags = argv[0], argv[1:]
+    if command == "serve":
+        if os.environ.get("SSH_ORIGINAL_COMMAND", "").strip() == "primary-facilitator version":
+            print(f"primary-facilitator {version()} (contract {CONTRACT})")
+            return 0
+        return cmd_serve(flags)
+    if command == "client":
+        return cmd_client(flags)
+    remote = endpoint()
+    if remote.get("remote") and command in SERVED_COMMANDS:
+        return cmd_remote(remote, command, flags)
+    if remote.get("remote") and command == "doctor":
+        return cmd_client(["check"])
     if command == "version":
         if structured(flags):
             emit({"version": version(), "contract": CONTRACT}, flags)
         else:
-            print(f"primary-facilitator {version()} (contract {CONTRACT})")
+            print(f"primary-facilitator {version()} (contract {CONTRACT})" + (f"; client of {remote['remote']}" if remote.get("remote") else ""))
         return 0
     project = Project()
     if command == "discover":
