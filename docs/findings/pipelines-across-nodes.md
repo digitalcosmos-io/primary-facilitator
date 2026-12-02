@@ -143,9 +143,12 @@ a run as a plan.
 - The stack gets no secrets: a service that needs a credential has no way to receive one yet.
 - A run started through the `primary-facilitator` command (so a project's workflow, or an
   operator machine that is a client, can ask for it) is not built; today it is started with
-  make on the primary. The claim already records who asked.
-- A request for a taken pipeline is refused, not queued: no order between operators, no joining
-  of two requests for one commit, no choice of the first free pipeline.
+  make on the primary. The claim and the queue already record who asked.
+- **A queue per project** (`make pipeline-request`): a request names a commit, waits its turn
+  first come first served, takes the first free pipeline of the project, and joins a run or a
+  request of the same commit. Tested against a cluster that is a script. Not in it: priorities
+  between requests, a share per operator, dropping a request a newer commit made pointless
+  (that is the project's to decide), and requests surviving a restart of the primary.
 - **The mark on a node does nothing yet.** Ordinary jobs still land on a pipeline's nodes, and a
   pipeline's test runners are ordinary jobs that can land on another pipeline's nodes. The
   quota of the pipeline's namespace covers the stack only. Two pipelines are therefore not

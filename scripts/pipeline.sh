@@ -218,9 +218,15 @@ cmd_pipeline_render() {
 # stack is kept (KEEP=1) and is given back by the run itself, by pipeline-cancel or by
 # pipeline-release.
 
+# kv_set KEY VALUE FILE — set "KEY = VALUE" in a state file that other processes read while it
+# changes: the new content replaces the file in one step, so nobody reads half of it.
+kv_set() {
+  awk -v k="$1" -v v="$2" '$1 == k && $2 == "=" { print k " = " v; done = 1; next } { print } END { if (!done) print k " = " v }' "$3" >"$3.new.$$" && mv -f "$3.new.$$" "$3"
+}
+
 claim_dir() { printf '%s' "$PIPELINES/$NAME.claim"; }
 claim_get() { conf_get "$1" "$(claim_dir)/info"; }
-claim_set() { [ ! -f "$(claim_dir)/info" ] || conf_set "$1" "$2" "$(claim_dir)/info"; }
+claim_set() { [ ! -f "$(claim_dir)/info" ] || kv_set "$1" "$2" "$(claim_dir)/info"; }
 # claim_alive — a run holds the pipeline and its process is there.
 claim_alive() {
   local pid
@@ -235,7 +241,7 @@ claim_state() {
   if [ "$(claim_get step)" = kept ]; then printf kept
   elif claim_alive; then printf running
   # Just taken: the run's process is being started.
-  elif [ -z "$(claim_get pid)" ] && [ $(($(date +%s) - ${since:-0})) -lt 30 ]; then printf running
+  elif [ -z "$since" ] || { [ -z "$(claim_get pid)" ] && [ $(($(date +%s) - since)) -lt 30 ]; }; then printf running
   else printf abandoned; fi
 }
 claim_who() { printf 'commit %s, asked for by %s %s ago, at step: %s' "$(claim_get tag)" "$(claim_get client)" "$(ago "$(claim_get since)")" "$(claim_get step)"; }
@@ -258,7 +264,7 @@ claim_take() {
   esac
   mkdir "$dir" 2>/dev/null || die "$NAME was taken this moment by another request: make pipeline-status"
   printf 'commit = %s\ntag = %s\nclient = %s\nsince = %s\nstep = starting\nrecord = %s\npid =\n' \
-    "$1" "$2" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date +%s)" "$3" >"$dir/info"
+    "$1" "$2" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date +%s)" "$3" >"$dir/info.new" && mv -f "$dir/info.new" "$dir/info"
 }
 
 # clear_stack NAMESPACE — remove what any run put into the pipeline's namespace. The standing
@@ -434,7 +440,149 @@ cmd_pipeline_work() {
   exit "$rc"
 }
 
-# The pipelines and who holds each; with NAME, that pipeline's last runs as well.
+# ---------------------------------------------------------------- the queue of a project
+#
+# A request names a project and a commit, not a pipeline. It waits its turn, first come first
+# served, and takes the first pipeline of the project that is free. Like a run it belongs to
+# the primary: the command that asked only follows it. Two requests for one commit become one run.
+
+QUEUE=$PIPELINES/queue
+rq_get() { conf_get "$1" "$2"; }
+
+# project_pipelines — the applied pipelines of PROJECT, by name.
+project_pipelines() {
+  local f
+  for f in "$PIPELINES"/*.conf; do
+    [ -f "$f" ] && [ "$(conf_get project "$f")" = "$PROJECT" ] && [ -s "${f%.conf}.tfstate" ] || continue
+    basename "$f" .conf
+  done
+}
+
+# waiting_requests [PROJECT] — the request files still waiting, oldest first. A request whose
+# process is gone (the primary was restarted) is dropped here, and so is the note of one served
+# more than a day ago.
+waiting_requests() {
+  local f pid since now
+  now=$(date +%s)
+  for f in "$QUEUE"/${1:-*}/*.request; do
+    [ -f "$f" ] || continue
+    pid=$(rq_get pid "$f") since=$(rq_get since "$f")
+    # Being written this moment: it counts as waiting.
+    [ -n "$since" ] || { printf '%s\n' "$f"; continue; }
+    if [ "$(rq_get state "$f")" = served ]; then
+      [ $((now - ${since:-0})) -lt 86400 ] || rm -f "$f" "${f%.request}.log"
+      continue
+    fi
+    if [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; then rm -f "$f" "${f%.request}.log"; continue; fi
+    if [ -z "$pid" ] && [ $((now - ${since:-0})) -ge 30 ]; then rm -f "$f" "${f%.request}.log"; continue; fi
+    printf '%s\n' "$f"
+  done
+}
+
+# running_for SHA — the pipeline of PROJECT that is testing that commit now, if any.
+running_for() {
+  local p
+  for p in $(project_pipelines); do
+    if [ "$(NAME=$p claim_state)" = running ] && [ "$(NAME=$p claim_get commit)" = "$1" ]; then printf '%s' "$p"; return; fi
+  done
+}
+
+# follow_request FILE — wait with a request until a pipeline takes it, then follow the run.
+follow_request() {
+  local f=$1 id pos last='' pid
+  id=$(basename "$f" .request)
+  trap 'printf "\n"; say "no longer following; the request stays in the queue of the primary: make pipeline-status, or make pipeline-cancel REQUEST=$id"; exit 130' INT TERM
+  while :; do
+    [ -f "$f" ] || { warn "request $id was cancelled"; exit 130; }
+    if [ "$(rq_get state "$f")" = served ]; then
+      NAME=$(rq_get pipeline "$f")
+      pid=$(rq_get pid "$f")
+      kill -0 "$pid" 2>/dev/null || pid=''
+      follow_record "$(rq_get record "$f")" "$pid"
+    fi
+    pos=$(waiting_requests "$PROJECT" | grep -n -x -F "$f" | cut -d: -f1)
+    [ "${pos:-}" = "$last" ] || { say "request $id: waiting for a pipeline of $PROJECT, place ${pos:-?} in the queue"; last=${pos:-}; }
+    sleep 1
+  done
+}
+
+# Ask for a commit of a project to go through whichever of its pipelines is free first.
+cmd_pipeline_request() {
+  need_project
+  local dir ref sha tag id f held same pid
+  dir=$(expand_home "$(pget checkout)")
+  ref=${REF:-HEAD}
+  sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
+  tag=$(printf '%s' "$sha" | cut -c1-12)
+  [ -n "$(pget pipeline_stages)" ] || die "the profile names no pipeline_stages (the stages that test against the stack)"
+  if dry; then
+    plan @local "join the run or the request of commit $tag of $PROJECT if there is one; else wait in the queue of $PROJECT for the first free pipeline of: $(project_pipelines | tr '\n' ' ')"
+    plan @local "then as make pipeline-run on that pipeline"
+    return
+  fi
+  [ -n "$(project_pipelines)" ] || die "$PROJECT has no applied pipeline: make pipeline-plan, then make pipeline-apply"
+  have setsid || die "setsid is not installed on this machine (package util-linux); a request is started detached with it"
+  # One run for one commit: join the run that is testing it, or the request that waits for it.
+  held=$(running_for "$sha")
+  if [ -n "$held" ]; then
+    NAME=$held
+    say "commit $tag of $PROJECT is being tested on $held ($(claim_who)); joining that run"
+    [ "${WAIT:-1}" = 1 ] || return 0
+    follow_record "$(claim_get record)" "$(claim_get pid)"
+  fi
+  same=$(for f in $(waiting_requests "$PROJECT"); do [ "$(rq_get commit "$f")" != "$sha" ] || { printf '%s' "$f"; break; }; done)
+  if [ -n "$same" ]; then
+    say "commit $tag of $PROJECT is already asked for by $(rq_get client "$same") (request $(basename "$same" .request)); joining that request"
+    [ "${WAIT:-1}" = 1 ] || return 0
+    follow_request "$same"
+  fi
+  mkdir -p "$QUEUE/$PROJECT"
+  # The name carries the moment of asking to the nanosecond: the queue is the files in name order.
+  id=$(date +%Y%m%d-%H%M%S-%N)-$tag
+  f=$QUEUE/$PROJECT/$id.request
+  printf 'project = %s\ncommit = %s\ntag = %s\nclient = %s\nsince = %s\nkeep = %s\nstate = waiting\npipeline =\nrecord =\npid =\n' \
+    "$PROJECT" "$sha" "$tag" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date +%s)" "${KEEP:-0}" >"$f.new" && mv -f "$f.new" "$f"
+  PROJECT=$PROJECT PIPELINE_REQUEST=$f setsid "$0" serve-request </dev/null >"${f%.request}.log" 2>&1 &
+  pid=$!
+  [ ! -f "$f" ] || [ -n "$(rq_get pid "$f")" ] || kv_set pid "$pid" "$f"
+  if [ "${WAIT:-1}" != 1 ]; then
+    say "request $id: commit $tag of $PROJECT waits for a pipeline on the primary. make pipeline-status | pipeline-cancel REQUEST=$id; asking again for the same commit joins it"
+    return
+  fi
+  follow_request "$f"
+}
+
+# The request itself, in a session of its own: waits for its turn and for a free pipeline, takes
+# it and becomes the run.
+cmd_pipeline_serve_request() {
+  local f=${PIPELINE_REQUEST:-} sha tag p record first
+  [ -n "$f" ] && [ -f "$f" ] || die "serve-request is started by pipeline-request"
+  PROJECT=$(rq_get project "$f")
+  sha=$(rq_get commit "$f") tag=$(rq_get tag "$f")
+  kv_set pid "$$" "$f"
+  while [ -f "$f" ]; do
+    # sed reads to the end: a reader that stops early would end this process through the closed pipe.
+    first=$(waiting_requests "$PROJECT" | sed -n 1p)
+    if [ "$first" = "$f" ]; then
+      for p in $(project_pipelines); do
+        NAME=$p
+        case $(claim_state) in free | abandoned) ;; *) continue ;; esac
+        mkdir -p "$PIPELINES/$p/runs"
+        record=$PIPELINES/$p/runs/$(date +%Y%m%d-%H%M%S)-$tag
+        (claim_take "$sha" "$tag" "$record") || continue
+        claim_set pid "$$"
+        : >"$record.log"
+        kv_set pipeline "$p" "$f"
+        kv_set record "$record" "$f"
+        kv_set state served "$f"
+        NAME=$p REF=$sha KEEP=$(rq_get keep "$f") PROJECT=$PROJECT PIPELINE_RECORD=$record exec "$0" work >>"$record.log" 2>&1
+      done
+    fi
+    sleep 1
+  done
+}
+
+# The pipelines and who holds each, and the requests that wait; with NAME, that pipeline's last runs as well.
 cmd_pipeline_status() {
   local f name only=$NAME rec n=0
   if dry; then plan @local "read-only: the claims and the recorded runs under $PIPELINES"; return; fi
@@ -450,11 +598,18 @@ cmd_pipeline_status() {
     esac
   done
   NAME=$only
+  if [ -n "$(waiting_requests)" ]; then
+    say
+    printf '%-36s %-18s %-13s %-12s %s\n' WAITING PROJECT COMMIT FROM SINCE
+    for f in $(waiting_requests); do
+      printf '%-36s %-18s %-13s %-12s %s\n' "$(basename "$f" .request)" "$(rq_get project "$f")" "$(rq_get tag "$f")" "$(rq_get client "$f")" "$(ago "$(rq_get since "$f")")"
+    done
+  fi
   [ -n "$only" ] || return 0
   [ -f "$PIPELINES/$only.conf" ] || die "no pipeline $only"
   say
   printf '%-30s %-13s %-12s %-13s %8s\n' RUN COMMIT FROM VERDICT SECONDS
-  for rec in $(ls -1r "$PIPELINES/$only/runs"/*.result 2>/dev/null | head -n 10); do
+  for rec in $(ls -1r "$PIPELINES/$only/runs"/*.result 2>/dev/null | sed -n 1,10p); do
     n=$((n + 1))
     printf '%-30s %-13s %-12s %-13s %8s\n' "$(basename "$rec" .result)" "$(conf_get commit "$rec" | cut -c1-12)" "$(conf_get client "$rec")" \
       "$(conf_get verdict "$rec")" "$(($(conf_get ended "$rec") - $(conf_get started "$rec")))"
@@ -486,8 +641,20 @@ cmd_pipeline_wait() {
 }
 
 cmd_pipeline_cancel() {
+  local pid i=0 f
+  # REQUEST=<id>: take a request that still waits out of the queue.
+  if [ -n "${REQUEST:-}" ]; then
+    f=$(find "$QUEUE" -name "$REQUEST.request" 2>/dev/null | sed -n 1p)
+    if dry; then plan @local "remove request $REQUEST from the queue and stop its process"; return; fi
+    [ -n "$f" ] || die "no request $REQUEST (make pipeline-status lists those that wait)"
+    [ "$(rq_get state "$f")" != served ] || die "request $REQUEST is no longer waiting: it is the run on $(rq_get pipeline "$f"); stop that with: make pipeline-cancel NAME=$(rq_get pipeline "$f")"
+    pid=$(rq_get pid "$f")
+    rm -f "$f" "${f%.request}.log"
+    [ -z "$pid" ] || kill -TERM "$pid" 2>/dev/null || true
+    say "request $REQUEST is out of the queue"
+    return
+  fi
   need_pipeline
-  local pid i=0
   if dry; then plan @local "stop the run that holds $NAME, remove its test jobs and its stack, give the pipeline back"; return; fi
   case $(claim_state) in
     free) die "$NAME is free; nothing to cancel" ;;
@@ -534,6 +701,7 @@ cmd_pipeline_remove() {
     tf destroy -input=false -auto-approve -state="$state" -var-file="$vars"
   fi
   rm -rf "$PIPELINE_CONF" "$vars" "$state" "$state.backup" "${PIPELINES:?}/$NAME" "${PIPELINES:?}/$NAME.claim"
+  [ -n "$(PROJECT=$PROJECT project_pipelines)" ] || [ -z "$(waiting_requests "$PROJECT")" ] || warn "requests of $PROJECT still wait and no pipeline of it is left: make pipeline-status"
   say "removed $NAME"
 }
 
@@ -544,11 +712,13 @@ case ${1:-} in
   render) cmd_pipeline_render ;;
   run) cmd_pipeline_run ;;
   work) cmd_pipeline_work ;;
+  request) cmd_pipeline_request ;;
+  serve-request) cmd_pipeline_serve_request ;;
   status) cmd_pipeline_status ;;
   logs) cmd_pipeline_logs ;;
   wait) cmd_pipeline_wait ;;
   cancel) cmd_pipeline_cancel ;;
   release) cmd_pipeline_release ;;
   remove) cmd_pipeline_remove ;;
-  *) die "usage: $0 plan|apply|list|render|run|status|logs|wait|cancel|release|remove" ;;
+  *) die "usage: $0 plan|apply|list|render|run|request|status|logs|wait|cancel|release|remove" ;;
 esac

@@ -113,7 +113,7 @@ const parts = [
   {
     part: 'A pipeline claimed while it is used, and a run owned by the primary',
     state: 'written',
-    note: 'Status, wait, logs, cancel and a time limit. Tested against a cluster that is a script; not yet run on a lab. Requests are not queued yet.',
+    note: 'Status, wait, logs, cancel, a time limit and a queue of requests per project. Tested against a cluster that is a script; not yet run on a lab.',
   },
   {
     part: 'A cache of public images on the primary',

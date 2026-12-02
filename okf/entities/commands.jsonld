@@ -779,13 +779,31 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdPipelineRequest",
+   "@type": "okf:Entity",
+   "label": "make pipeline-request",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Ask for a commit to go through whichever pipeline of the project is free first; waits its turn, joins a run or a request of the same commit: [PROJECT=…] [REF=HEAD] [KEEP=1] [WAIT=0]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdPipelineCancel",
    "@type": "okf:Entity",
    "label": "make pipeline-cancel",
    "kind": "command",
    "group": "pipeline",
    "status": "written",
-   "description": "Stop the run that holds a pipeline; its test jobs and its stack are removed and the pipeline is free: NAME=pipeline-1",
+   "description": "Stop the run that holds a pipeline (its test jobs and its stack go, the pipeline is free), or take a waiting request out of the queue: NAME=pipeline-1 | REQUEST=<id>",
    "path": "make/pipeline.mk",
    "subsystem": "primary-facilitator:Pipelines",
    "source": "make/pipeline.mk",
@@ -839,7 +857,7 @@
    "kind": "command",
    "group": "pipeline",
    "status": "written",
-   "description": "Who holds each pipeline, for which commit, since when, at which step; with NAME= its last runs too [NAME=pipeline-1]",
+   "description": "Who holds each pipeline, for which commit, since when, at which step; the requests that wait; with NAME= its last runs too [NAME=pipeline-1]",
    "path": "make/pipeline.mk",
    "subsystem": "primary-facilitator:Pipelines",
    "source": "make/pipeline.mk",

@@ -49,6 +49,9 @@ First usable shape, exercised on one lab of a primary and four machines.
   terminal that asked for it; it has a time limit (`pipeline_run_minutes`), a kept log and a
   recorded verdict. `pipeline-status`, `pipeline-wait`, `pipeline-logs`, `pipeline-cancel`,
   `pipeline-release`. A kept stack keeps the pipeline; a run first removes what an earlier one left.
+- **A queue per project**: `pipeline-request` names a commit, not a pipeline. It waits its turn,
+  takes the first free pipeline of the project and joins a run or a request of the same commit;
+  `pipeline-status` lists what waits, `pipeline-cancel REQUEST=…` takes a request out.
 
 - **Measured machines**: `node-benchmark` records each machine's speed per core, with all cores,
   memory throughput, disk and network, using sysbench, fio and iperf3 already installed there.

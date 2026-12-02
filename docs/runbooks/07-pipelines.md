@@ -93,6 +93,35 @@ the following and leave the run alone.
 | `make pipeline-cancel NAME=pipeline-1` | stop the run: its build, its test jobs and its stack go, the pipeline is free |
 | `make pipeline-release NAME=pipeline-1` | give back a pipeline nobody works on: a kept stack, or a run that is gone |
 
+## Asking without naming a pipeline: the queue of a project
+
+`make pipeline-run NAME=…` takes the named pipeline now or is refused. When several people or
+agents ask, use a **request** instead: it names the project and the commit, not a pipeline.
+
+```sh
+make pipeline-request                      # PROJECT=<name> when several are registered; REF=<commit>; WAIT=0; KEEP=1
+```
+
+| What happens | |
+|---|---|
+| A pipeline of the project is free | the request takes it and becomes a run, as `pipeline-run` |
+| Every pipeline of the project is taken | the request waits its turn, first come first served, and takes whichever comes free first; the command prints its place in the queue |
+| The same commit is already being tested | the request joins that run: same log, same verdict, no second run |
+| The same commit already waits | the request joins the one that waits |
+
+A request, like a run, belongs to the primary: Ctrl-C or a lost connection stop the following
+and leave the request in the queue. Asking again for the same commit joins it again.
+
+- `make pipeline-status` lists what waits under `WAITING`: the request, the commit, who asked,
+  since when, in the order they will be served.
+- `make pipeline-cancel REQUEST=<id>` takes a waiting request out. One that has become a run is
+  stopped with `make pipeline-cancel NAME=<its pipeline>`.
+- `pipeline-run NAME=…` does not look at the queue: it is the operator's way to take a free
+  pipeline at once, ahead of those waiting.
+- After a restart of the primary the requests that waited are gone; ask again.
+
+## Limits and leftovers
+
 - **A time limit for the whole run**: `pipeline_run_minutes` in the profile (default 120),
   build and stages included. A run past it is stopped like a cancelled one and recorded as
   `timed-out`, so a build that hangs does not hold the pipeline against everyone waiting.
@@ -139,7 +168,8 @@ namespace with everything in it and the marks on the nodes, and deletes the save
 
 | You see | Do |
 |---|---|
-| `pipeline-1 is taken: commit …, asked for by …, at step: …` | Another run holds it. `make pipeline-wait NAME=pipeline-1` to follow it, or `make pipeline-cancel` if it should stop |
+| `pipeline-1 is taken: commit …, asked for by …, at step: …` | Another run holds it. `make pipeline-request` to wait in turn, `make pipeline-wait NAME=pipeline-1` to follow that run, or `make pipeline-cancel` if it should stop |
+| A request waits and nothing moves | `make pipeline-status`: every pipeline of the project is `running`, `kept` (release it) or not applied. A request never takes a kept pipeline |
 | `pipeline-1 holds a stack that was kept (KEEP=1)` | `make pipeline-release NAME=pipeline-1` |
 | `the run took longer than … min (pipeline_run_minutes)` | Read `make pipeline-logs NAME=pipeline-1` for the step that hung; raise `pipeline_run_minutes` in the profile if the run is simply long |
 | `the run ended without recording a verdict` | The run's process was killed hard (a restart of the primary). `make pipeline-release NAME=pipeline-1`, then run again |

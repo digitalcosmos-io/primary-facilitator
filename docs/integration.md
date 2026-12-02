@@ -215,7 +215,9 @@ divides the services among the nodes of their lab as a **pipeline**
 the tests are; the facilitator decides nothing but where there is room.
 
 A pipeline tests one commit at a time. Whoever uses it holds a claim that says who asked, for
-which commit, since when and at which step; a second request is refused and told so. The run
+which commit, since when and at which step. A request that names the project and a commit
+(`make pipeline-request`) waits its turn for the first free pipeline and joins a run or a
+request of the same commit, so several operators asking get one run per commit. The run
 belongs to the primary and goes on when the terminal that asked for it is gone. Running a
 commit through a pipeline is started with `make pipeline-run` on the primary; it is not part
 of contract 1 yet, so a project's workflow or a client cannot ask for it through the command.

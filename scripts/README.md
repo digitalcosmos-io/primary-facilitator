@@ -11,7 +11,8 @@ project.sh        project-*: register a project, check it against the contract, 
 image.sh          image-*: build the test-job image from the profile, push it to the cluster registry
 test.sh           test-*: run a commit's stages as jobs on the cluster; status, logs, wait, cancel, queue
 pipeline.sh       pipeline-*: divide a stack among nodes, apply, render; one commit through a pipeline as
-                  a run of the primary; the claim on a pipeline; status, wait, logs, cancel, release
+                  a run of the primary; the claim on a pipeline; the queue of a project (request);
+                  status, wait, logs, cancel, release
 pipeline-plan.py  the division dialog behind pipeline-plan
 client.sh         client-*: operator machines that use the cluster through the primary: add, limit,
                   list, remove (on the primary); init, check, leave (on the operator machine)

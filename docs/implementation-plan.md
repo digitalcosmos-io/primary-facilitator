@@ -257,12 +257,12 @@ For a test stack larger than one machine ([finding](findings/pipelines-across-no
 | `make pipeline-apply NAME=…` | run on a lab: Terraform creates namespace, quota, division, node marks |
 | `make pipeline-list`, `pipeline-render`, `pipeline-remove` | written |
 | `make pipeline-run NAME=… [REF=…]` | passed on a lab with a demonstration stack of public images, before it became a detached run: one commit's images, stack, test stages, verdict, removal. As a run of the primary that outlives the terminal, with a time limit: tested against a cluster that is a script |
+| `make pipeline-request [PROJECT=…] [REF=…]` | written, tested against a cluster that is a script: the queue of a project. A request waits its turn, takes the first free pipeline, joins a run or a request of the same commit; `pipeline-cancel REQUEST=…` takes it out |
 | `make pipeline-status`, `pipeline-wait`, `pipeline-logs`, `pipeline-cancel`, `pipeline-release` | written, tested against a cluster that is a script: the claim on a pipeline (who, which commit, since when, which step), following, stopping and giving back |
 
 Terraform is used for this and nothing else (`terraform/pipeline`); its state is kept under
 `config/local/pipelines/`. A stage may be cut into shards (`stage.<name>.shards`), in a
-pipeline or not. Still to build, in this order: a queue of requests per project (wait in turn,
-first free pipeline, one run for two requests of one commit); asking for a pipeline run
+pipeline or not. Still to build, in this order: asking for a pipeline run
 through the `primary-facilitator` command, so from a client too; nodes that really belong to
 their pipeline (runners kept to them, ordinary jobs kept off while a run holds the claim, the
 quota covering runners); a plan that shows how many runners fit and checks its nodes before a

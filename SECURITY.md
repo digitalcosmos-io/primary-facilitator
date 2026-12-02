@@ -21,6 +21,12 @@ can. Give a key only to a machine you would let run jobs. It cannot read a repos
 so one client never gets another's commits. `make client-limit` bounds how many runs a client
 has at once. `make client-remove` deletes the line and stops keeping the commits the client sent.
 
+## What a pipeline run leaves on the primary
+
+A run and a waiting request are processes of the user who asked, detached from the terminal.
+Their logs, verdicts, claims and the queue are plain files under `config/local/pipelines/`,
+readable by that user: a log holds whatever the project's build and stages print.
+
 ## What it does to your machines, and what that means
 
 | It does | So |

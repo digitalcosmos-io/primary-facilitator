@@ -322,6 +322,19 @@
     "primary-facilitator:CliPf"
    ],
    "source": "docs/runbooks/08-operator-machines.md"
+  },
+  {
+   "@id": "primary-facilitator:OneRunPerCommitInTurn",
+   "@type": "okf:Invariant",
+   "label": "Requests for a pipeline are served in turn, one run per commit",
+   "rule": "A request names a project and a commit. Requests of one project are served in the order they were asked; the one at the head takes the first pipeline of the project that is free and never one that is kept; a request for a commit that is being tested or already waits joins that run or request instead of starting another. A request belongs to the primary like a run: leaving the command leaves it in the queue. pipeline-run with a name does not look at the queue.",
+   "rationale": "Several operators and their agents ask for the same few pipelines. Refusing makes each of them poll and retry; running one commit twice wastes the scarcest thing the lab has.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestPipeline",
+    "primary-facilitator:ScriptPipeline"
+   ],
+   "source": "docs/runbooks/07-pipelines.md"
   }
  ]
 }

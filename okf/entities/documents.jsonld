@@ -147,7 +147,7 @@
    "label": "07-pipelines.md",
    "kind": "document",
    "path": "docs/runbooks/07-pipelines.md",
-   "description": "Dividing a project's test stack among the machines: the profile lines, the dialog, applying with Terraform, one commit through a pipeline; who holds a pipeline (the claim), a run that outlives the terminal, status, wait, logs, cancel, release, the time limit; a second pipeline, removal.",
+   "description": "Dividing a project's test stack among the machines: the profile lines, the dialog, applying with Terraform, one commit through a pipeline; who holds a pipeline (the claim), the queue of a project (a request that waits its turn), a run that outlives the terminal, status, wait, logs, cancel, release, the time limit; a second pipeline, removal.",
    "subsystem": "primary-facilitator:Pipelines",
    "source": "docs/runbooks/07-pipelines.md"
   },

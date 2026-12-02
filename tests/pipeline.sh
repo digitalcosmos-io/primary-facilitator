@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Test of the pipeline-* commands: the division dialog, the saved division, the Terraform plan
-# and the overlay, against made-up nodes of unequal size. No cluster is contacted.
+# and the overlay, against made-up nodes of unequal size; then a whole run, the claim on a
+# pipeline and the queue of a project, against a cluster that is a script. No cluster is contacted.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 # shellcheck source=tests/lib.sh
@@ -209,6 +210,58 @@ printf 'commit = 0000000000000000000000000000000000000001\ntag = 000000000001\nc
 expect 0 ' abandoned .*lab-client' 'a pipeline held by a run that is gone is shown as abandoned' make -s pipeline-status
 expect 0 'left taken by a run that is gone' 'the next run takes an abandoned pipeline over' on_cluster make -s pipeline-run NAME=pipeline-1
 free_within 50 || fail "the pipeline was not given back"
+
+# The queue of a project: a request names a commit, not a pipeline; it waits its turn, takes the
+# first free pipeline, and two requests for one commit are one run.
+request() { PROJECT=example-project scripts/pipeline.sh request; }
+Q=$L/pipelines/queue/example-project
+waiting() { find "$Q" -name '*.request' -exec grep -l '^state = waiting' {} + 2>/dev/null | wc -l; }
+until_waiting() { local i=0; until [ "$(waiting)" = "$1" ] || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done; [ "$(waiting)" = "$1" ]; }
+expect 0 'join the run or the request' 'pipeline-request DRY_RUN prints the plan' make -s pipeline-request DRY_RUN=1
+[ ! -d "$Q" ] || fail "DRY_RUN queued a request"
+ok 'pipeline-request DRY_RUN queues nothing'
+expect 0 'passed (exit 0)' 'a request finds the free pipeline and is followed to its verdict' on_cluster request
+grep -q 'pipeline-1 taken for commit' "$OUT" || fail "the request did not become a run on the pipeline"
+ok 'a request becomes a run on the first free pipeline'
+touch "$L/hang"
+on_cluster make -s pipeline-request WAIT=0 >/dev/null
+i=0; until [ -d "$CLAIM" ] || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
+[ -d "$CLAIM" ] || fail "the first request did not take the pipeline"
+expect 0 'joining that run' 'a request for the commit a pipeline is testing joins that run' on_cluster make -s pipeline-request WAIT=0
+[ "$(waiting)" = 0 ] || fail "a request for a commit under test was queued again"
+ok 'no second run is queued for a commit under test'
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m second
+T2=$(git -C "$CO" rev-parse HEAD | cut -c1-12)
+expect 0 "commit $T2 of example-project waits for a pipeline" 'a request for another commit waits while the pipeline is taken' on_cluster env PRIMARY_FACILITATOR_CLIENT=lab-client make -s pipeline-request WAIT=0
+until_waiting 1 || fail "the request is not in the queue"
+expect 0 'joining that request' 'a second request for a waiting commit joins it' on_cluster make -s pipeline-request WAIT=0
+[ "$(waiting)" = 1 ] || fail "one commit is in the queue twice"
+ok 'one commit is in the queue once, whoever asks'
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m third
+T3=$(git -C "$CO" rev-parse HEAD | cut -c1-12)
+on_cluster make -s pipeline-request WAIT=0 >/dev/null
+until_waiting 2 || fail "the third commit is not in the queue"
+expect 0 "$T2 .*lab-client" 'pipeline-status lists the requests that wait, with who asked' make -s pipeline-status
+[ "$(grep -A3 '^WAITING' "$OUT" | grep -n "$T3" | cut -d: -f1)" = 3 ] || fail "the queue is not in the order of asking"
+ok 'the queue is in the order of asking'
+R3=$(basename "$(grep -l "tag = $T3" "$Q"/*.request)" .request)
+expect 0 'out of the queue' 'pipeline-cancel REQUEST= takes a waiting request out' make -s pipeline-cancel REQUEST="$R3"
+expect fail 'no request' 'cancelling a request that is not there says so' make -s pipeline-cancel REQUEST="$R3"
+# A second pipeline of the project comes free: the request at the head takes it without waiting
+# for the first.
+echo applied >"$L/pipelines/pipeline-2.tfstate"
+rm -f "$L/hang"
+i=0; until [ -d "$L/pipelines/pipeline-2.claim" ] || ls "$L/pipelines/pipeline-2/runs"/*.result >/dev/null 2>&1 || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
+ls "$L/pipelines/pipeline-2/runs"/*"$T2"* >/dev/null 2>&1 || fail "the waiting request did not take the second pipeline when it came free"
+ok 'a waiting request takes whichever pipeline of the project is free first'
+i=0; until ls "$L/pipelines/pipeline-2/runs"/*.result >/dev/null 2>&1 || [ "$i" -ge 150 ]; do sleep 0.2; i=$((i + 1)); done
+grep -q '^verdict = passed' "$L/pipelines/pipeline-2/runs"/*.result || fail "the queued commit did not get its verdict"
+grep -q '^client = lab-client' "$L/pipelines/pipeline-2/runs"/*.result || fail "the run does not say who asked for it"
+ok 'the queued commit gets its verdict, recorded with who asked'
+expect 0 'pipeline-1 is free' 'the run that held the first pipeline is cancelled as before' on_cluster make -s pipeline-cancel NAME=pipeline-1
+rm -f "$L/pipelines/pipeline-2.tfstate"
+rm -rf "$L/pipelines/pipeline-2" "$L/pipelines/queue"
+expect fail 'has no applied pipeline' 'a request for a project without an applied pipeline is refused' env PROJECT=example-project sh -c "rm -f '$L/pipelines/pipeline-1.tfstate'; scripts/pipeline.sh request"
 rm -f "$L/pipelines/pipeline-1.tfstate" "$L/state/kubeconfig"
 rm -rf "$L/pipelines/pipeline-1/runs"
 

@@ -25,7 +25,7 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
 | The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | done: a first project runs a stage through it on the cluster |
 | Pipelines: a project's stack divided among the machines, service by service | done with a demonstration stack; a stack of a project's own images has not run yet |
-| A pipeline claimed while it is used; a run that belongs to the primary, with status, wait, logs, cancel and a time limit | written; tested against a cluster that is a script; not yet run on a lab. Requests are refused while it is taken, not queued; two pipelines are not yet isolated from each other |
+| A pipeline claimed while it is used; a run that belongs to the primary, with status, wait, logs, cancel and a time limit | written; tested against a cluster that is a script; not yet run on a lab. A queue per project (`pipeline-request`): wait in turn, first free pipeline, one run per commit. Two pipelines are not yet isolated from each other |
 | A cache of public images on the primary | written; optional, not yet used by a real job |
 | Measuring machines (survey, benchmark), used when dividing a stack | done; network speed between machines is not measured yet |
 | Fan control around work, and a table of real usage (`make cluster-usage`) | done; fans on Apple hardware only, raising them automatically around a run is written |
