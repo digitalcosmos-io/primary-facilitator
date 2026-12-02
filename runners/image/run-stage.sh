@@ -139,4 +139,10 @@ log "running: $PRIMARY_FACILITATOR_COMMAND"
 rc=0
 bash -c "$PRIMARY_FACILITATOR_COMMAND" || rc=$?
 log "stage ${PRIMARY_FACILITATOR_STAGE:-?} finished with exit code $rc"
+# What the stage really used, read from this container's own accounting: the primary keeps it
+# next to what the job reserved. Containers a stage starts in its private Docker daemon are
+# accounted to that daemon, not here.
+peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)
+cpu=$(sed -n 's/^usage_usec //p' /sys/fs/cgroup/cpu.stat 2>/dev/null || true)
+[ -z "$peak$cpu" ] || log "used: cpu_seconds=$((${cpu:-0} / 1000000)) memory_peak_mb=$((${peak:-0} / 1048576))"
 exit "$rc"

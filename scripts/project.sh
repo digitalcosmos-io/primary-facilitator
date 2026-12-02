@@ -370,6 +370,7 @@ case ${1:-} in
   add) cmd_project_add ;;
   list) cmd_project_list ;;
   check) cmd_project_check ;;
+  benchmark) need_project; if dry; then plan @local "read-only: print $STATE/benchmarks/$PROJECT (runs.tsv, summary.txt)"; else benchmark_summary; fi ;;
   capacity) cmd_project_capacity ;;
   capacity-raw) cmd_project_capacity_raw ;;
   sync) cmd_project_sync ;;

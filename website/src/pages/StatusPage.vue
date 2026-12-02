@@ -101,6 +101,11 @@ const parts = [
     note: "From a real project's directory.",
   },
   {
+    part: 'A record per project of what runs reserved against what they used',
+    state: 'written',
+    note: 'Text kept on the primary, read with one command; a stage can lean to the machine measured fastest. First real runs are being recorded.',
+  },
+  {
     part: 'The kit a project copies, with its fall-back to local runs',
     state: 'proven',
     note: 'A first project runs a stage through it on the cluster.',

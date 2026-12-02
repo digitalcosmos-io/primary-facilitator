@@ -1013,6 +1013,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdProjectBenchmark",
+   "@type": "okf:Entity",
+   "label": "make project-benchmark",
+   "kind": "command",
+   "group": "project",
+   "status": "done",
+   "description": "Read-only: what this project's runs reserved against what they used, per stage and node, and the machines as measured [PROJECT=…]",
+   "path": "make/project.mk",
+   "subsystem": "primary-facilitator:StageSizing",
+   "source": "make/project.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptProject"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdProjectCapacity",
    "@type": "okf:Entity",
    "label": "make project-capacity",

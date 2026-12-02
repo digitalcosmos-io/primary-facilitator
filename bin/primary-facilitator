@@ -7,6 +7,9 @@ scripts under scripts/, which this command calls.
   primary-facilitator version                 this installation and its contract number
   primary-facilitator discover                is a usable facilitator here, for this project
   primary-facilitator capacity                what is free, and what a run of each stage would get now
+  primary-facilitator benchmark               what this project's runs reserved against what they used, per
+                                              stage and node, and the machines as measured: text, kept on
+                                              the primary, for sizing stages and choosing where they run
   primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run]
                                               run one stage of one commit of this repository
                                               (--on-primary: on this machine, for when the lab is off)
@@ -59,7 +62,7 @@ STATE = os.path.join(LOCAL, "state")
 MANIFEST = os.path.join(".primary-facilitator", "project.conf")
 # Keys that describe one machine, not the project: taken from the local overlay only.
 LOCAL_KEYS = ("checkout", "quota_cpus", "quota_memory")
-CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request"]
+CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request", "benchmark"]
 # 90-99 are reserved for what is not a verdict on the code: 90-93 come from a job (the commit could
 # not be fetched, bad input, no Docker daemon, no verdict); 94-96 are this command's own.
 # An operator machine that is not the primary is a client: its endpoint file names the primary,
@@ -68,7 +71,7 @@ ENDPOINT = os.environ.get("PRIMARY_FACILITATOR_ENDPOINT") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "primary-facilitator", "endpoint.json")
 SOURCES = os.path.join(STATE, "sources")
 SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
-SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait", "pipeline")
+SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait", "pipeline", "benchmark")
 PIPELINE_ACTIONS = ("request", "status", "wait", "cancel")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 STAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -828,6 +831,9 @@ def main(argv):
         return cmd_capacity(project, flags)
     if command == "run":
         return cmd_run(project, flags)
+    if command == "benchmark":
+        need_usable(project)
+        return script("project.sh", "benchmark", env=project.env()).returncode
     if command == "status":
         return cmd_status(project, flags)
     if command == "pipeline":

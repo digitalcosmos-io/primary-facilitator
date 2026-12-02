@@ -94,6 +94,7 @@ When the project can list what a commit touches, run only those stages.
 |---|---|---|
 | D1 | Declare one stage per independent part of the project in the manifest | `primary-facilitator capacity` lists them |
 | D2 | Give the manifest a `changed_stages` command: run in the tree, it prints the names of the stages the current commit needs, one per line, and nothing when none is needed. It is the project's own listing, in the manifest's stage names | run it by hand in a worktree with a change |
+| D2a | Read `primary-facilitator benchmark` after the first runs and correct the sizes; give a stage that waits on one core or on disk `stage.<name>.prefers = cpu` or `disk` | the summary shows reserved close to used; the stage lands on the node measured fastest when it is free |
 | D3 | `primary-facilitator run --changed` | only those stages are submitted; the ones that do not need each other run side by side; with nothing printed it says "nothing to run" and succeeds |
 
 A stage that another needs but that the commit did not touch is taken as passed: the listing

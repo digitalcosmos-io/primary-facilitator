@@ -96,6 +96,42 @@ nodes_for_run() {
   node_capacity | awk -v held="$held" 'BEGIN { split(held, k, " "); for (i in k) w[k[i]] } ($1 in w) { $4 = 0; $5 = 0 } { print }'
 }
 
+# benchmark_summary — the project's record of measurements as text for a person or an agent:
+# per stage and node what runs reserved against what they used, and the machines as measured.
+benchmark_summary() {
+  local runs=$STATE/benchmarks/$PROJECT/runs.tsv f
+  printf 'Measurements of project %s on this cluster. Written %s from %s\n' "$PROJECT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$runs"
+  printf 'One line per stage, size and node. USED_CPUS is CPU time over wall time: about 1 means the stage did one thing at a time.\n'
+  printf 'PEAK_MB is the most memory the stage held, without the containers of a stage that starts its own.\n\n'
+  if [ -s "$runs" ]; then
+    printf '%-18s %-8s %-12s %5s %6s %8s %8s %8s %9s %9s %9s %8s\n' STAGE SIZE NODE RUNS PASSED MEDIAN_S MIN_S MAX_S RESERVED USED_CPUS RESERV_MB PEAK_MB
+    awk -F'\t' 'NR > 1 { print $3 "\t" $4 "\t" $5 "\t" $9 "\t" $0 }' "$runs" | sort -t "$(printf '\t')" -k1,1 -k2,2 -k3,3 -k4,4n | awk -F'\t' '
+      function flush(   med) {
+        if (!n) return
+        med = (n % 2) ? s[(n + 1) / 2] : int((s[n / 2] + s[n / 2 + 1]) / 2)
+        printf "%-18s %-8s %-12s %5d %6d %8d %8d %8d %9.1f %9s %9d %8s\n", st, sz, nd, n, ok, med, s[1], s[n], rc / 1000, (cw ? sprintf("%.1f", cs / cw) : "-"), rm, (pk ? pk : "-")
+        n = ok = cs = cw = pk = 0
+      }
+      { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
+        s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
+        if ($15 != "-" && $13 > 0) { cs += $15; cw += $13 }
+        if ($16 != "-" && $16 + 0 > pk) pk = $16 + 0 }
+      END { flush() }'
+    printf '\nLast runs:\n'
+    { head -n 1 "$runs"; tail -n +2 "$runs" | tail -n 15; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
+  else
+    printf 'No run of this project has been recorded yet.\n'
+  fi
+  printf '\nThe machines, as make node-benchmark measured them (higher is faster):\n'
+  printf '%-12s %5s %7s %9s %9s %10s  %s\n' NODE CPUS MEM_GB ONE_CORE ALL_CORES SYNC_IOPS MEASURED
+  for f in "$STATE"/nodes/*.benchmark; do
+    [ -f "$f" ] || continue
+    printf '%-12s %5s %7s %9s %9s %10s  %s%s\n' "$(basename "$f" .benchmark)" "$(sed -n 's/^cpus=//p' "$f")" "$(sed -n 's/^mem_gb=//p' "$f")" \
+      "$(sed -n 's/^cpu_single=//p' "$f")" "$(sed -n 's/^cpu_all=//p' "$f")" "$(sed -n 's/^disk_sync_write_iops=//p' "$f")" \
+      "$(sed -n 's/^measured=//p' "$f")" "$([ "$(sed -n 's/^busy=//p' "$f")" = 1 ] && printf ' (machine was busy)' || true)"
+  done
+}
+
 # fits COLUMN_CPU COLUMN_MEM CPUS MEMORY — how many nodes (stdin: node_capacity) have that much.
 fits() {
   awk -v cc="$1" -v cm="$2" -v c="$(to_millicpu "$3")" -v m="$(to_mi "$4")" '$cc >= c && $cm >= m { n++ } END { print n + 0 }'

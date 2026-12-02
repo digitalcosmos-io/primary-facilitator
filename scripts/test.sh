@@ -39,6 +39,31 @@ fetch_url() {
   esac
 }
 
+# prefers_affinity STAGE — for a stage that says what it is hungry for (prefers = cpu | disk):
+# a preference, not a demand, for the nodes make node-benchmark measured faster at that. The
+# fastest gets weight 100, the others in proportion; a node that was not measured gets none.
+# With the fastest node full the job still starts elsewhere.
+prefers_affinity() {
+  local kind key f
+  kind=$(pget "stage.$1.prefers")
+  case $kind in
+    '') return 0 ;;
+    cpu) key=cpu_single ;;
+    disk) key=disk_sync_write_iops ;;
+    *) die "stage.$1.prefers must be cpu or disk, not '$kind'" ;;
+  esac
+  for f in "$STATE"/nodes/*.benchmark; do
+    [ -f "$f" ] || continue
+    printf '%s %s\n' "$(basename "$f" .benchmark)" "$(sed -n "s/^$key=//p" "$f")"
+  done | awk '$2 > 0 { name[++c] = $1; score[c] = $2; if ($2 > max) max = $2 }
+    END {
+      if (!max) exit
+      print "      affinity:\n        nodeAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:"
+      for (i = 1; i <= c; i++) { w = int(score[i] * 100 / max); if (w < 1) w = 1
+        printf "            - {weight: %d, preference: {matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [\"%s\"]}]}}\n", w, name[i] }
+    }'
+}
+
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
@@ -56,6 +81,7 @@ manifest() {
   [ -z "$registry" ] || registry=$registry:$(registry_port)
   command=$(pget "stage.$stage.command")
   inner=$(pget "stage.$stage.inner_docker")
+  case $(pget "stage.$stage.prefers") in '' | cpu | disk) ;; *) die "stage.$stage.prefers must be cpu or disk, not '$(pget "stage.$stage.prefers")'" ;; esac
   node_label=$(pget "stage.$stage.node_label")
   timeout=$(pget timeout_minutes)
   ttl=$(setting RUN_TTL_HOURS run_ttl_hours 24)
@@ -83,7 +109,7 @@ spec:
   ttlSecondsAfterFinished: $((ttl * 3600))
   template:
     metadata:
-      labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/run: "$id"}
+      labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/run: "$id", $LABEL/size: "$label"}
       annotations: {$LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
     spec:
       restartPolicy: Never
@@ -103,6 +129,7 @@ else
   fi
   [ -z "$node_label" ] || printf '        %s: "%s"\n' "${node_label%%=*}" "${node_label#*=}"
 fi)
+$(prefers_affinity "$stage")
       securityContext: {fsGroup: 10001}
 $(if [ "$inner" = 1 ]; then cat <<DIND
       initContainers:
@@ -175,7 +202,39 @@ pod_of() { kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o j
 # follow RUN — wait for the run, streaming its log; returns the stage's exit code
 # (or 93 when the run ended without one: evicted, deadline, deleted).
 ENDED=''
+FACTS=''
+# follow RUN — follow_run, then the run's line in the project's record of measurements.
 follow() {
+  local rc=0
+  FACTS=''
+  follow_run "$1" || rc=$?
+  record_run "$1" "$rc" || true
+  return "$rc"
+}
+
+# record_run RUN CODE — one line per finished run in config/local/state/benchmarks/<project>/runs.tsv:
+# what it reserved, where it ran, how long it waited and ran, and what it really used (the
+# "used:" line the job prints at its end). Text, kept for as long as the operator keeps it; the
+# summary beside it is written again from it every time.
+record_run() {
+  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used cs peak secs queued result
+  [ -n "$FACTS" ] || return 0
+  IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
+  [ -n "$started" ] && [ -n "$finished" ] || return 0
+  secs=$(($(date -d "$finished" +%s) - $(date -d "$started" +%s)))
+  queued=$(($(date -d "$started" +%s) - $(date -d "$created" +%s)))
+  used=$(grep -a '^\[run-stage\] used: ' "$log" 2>/dev/null | tail -n 1 || true)
+  cs=$(printf '%s' "$used" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p')
+  peak=$(printf '%s' "$used" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p')
+  case "$rc:$ENDED" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
+  mkdir -p "$dir"
+  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\n' >"$dir/runs.tsv"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
+    "$(to_millicpu "$cpu")" "$(to_mi "$mem")" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >>"$dir/runs.tsv"
+  benchmark_summary >"$dir/summary.txt.new" && mv -f "$dir/summary.txt.new" "$dir/summary.txt"
+}
+
+follow_run() {
   ENDED=''
   local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0
   while :; do
@@ -211,6 +270,7 @@ follow() {
     sleep 2
   done
   code=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.terminated.exitCode}' 2>/dev/null || true)
+  FACTS=$(kc -n "$ns" get pod "$pod" -o go-template='{{.spec.nodeName}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{range .spec.containers}}{{if eq .name "runner"}}{{.resources.requests.cpu}}|{{.resources.requests.memory}}{{end}}{{end}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.startedAt}}|{{.state.terminated.finishedAt}}{{end}}{{end}}{{end}}' 2>/dev/null || true)
   why=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.containerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].lastState.terminated.reason}' 2>/dev/null || true)
   # Running out of memory or time is about the size or the limit, not about the code under test.
   # A stage killed from outside could not remove its clone and the inputs placed in it; the pod

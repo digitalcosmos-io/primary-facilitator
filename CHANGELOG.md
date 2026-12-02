@@ -52,6 +52,11 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **A queue per project**: `pipeline-request` names a commit, not a pipeline. It waits its turn,
   takes the first free pipeline of the project and joins a run or a request of the same commit;
   `pipeline-status` lists what waits, `pipeline-cancel REQUEST=…` takes a request out.
+- **A record of measurements per project**, as text on the primary: every finished run adds what
+  it reserved, where it ran, how long it waited and ran, and the CPU time and peak memory it
+  really used. `primary-facilitator benchmark` (capability `benchmark`) and
+  `make project-benchmark` print the summary.
+- `stage.<name>.prefers = cpu | disk`: a job leans to the node measured fastest at that.
 - Several runs asked for at once (stages side by side from one make) prepare the project one
   at a time: the image is built and pushed once, the others wait and find nothing left to do.
 - **A pipeline's nodes belong to its run**: a run checks that its nodes are ready and marked,

@@ -66,4 +66,40 @@ ok 'a run on the primary tolerates the taint, pulls from localhost and takes the
 expect 0 'priorityClassName: primary-facilitator-land' 'PRIORITY=land selects the landing class' make -s test-run DRY_RUN=1 STAGE=unit PRIORITY=land
 expect fail 'PRIORITY must be' 'an unknown PRIORITY is refused' make -s test-run DRY_RUN=1 PRIORITY=urgent
 expect fail "no stage 'nope'" 'an unknown STAGE is refused' make -s test-run DRY_RUN=1 STAGE=nope
+
+# What a stage is hungry for decides which measured node it leans to.
+make -s test-run DRY_RUN=1 STAGE=lint >"$OUT" 2>&1 || fail "the plan of one stage failed"
+! grep -q 'nodeAffinity' "$OUT" || fail "a stage that prefers nothing was given a preference"
+P=$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf
+mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
+printf 'cpu_single=1400\ndisk_sync_write_iops=100\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes/lab-host-a.benchmark"
+printf 'cpu_single=700\ndisk_sync_write_iops=400\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes/lab-host-b.benchmark"
+printf 'stage.lint.prefers = cpu\n' >>"$P"
+expect 0 'weight: 100, preference: .*"lab-host-a"' 'a stage that prefers cpu leans to the node measured fastest per core' make -s test-run DRY_RUN=1 STAGE=lint
+grep -q 'weight: 50, preference: .*"lab-host-b"' "$OUT" || fail "the slower node is not weighed in proportion"
+grep -q 'preferredDuringScheduling' "$OUT" && ! grep -q 'requiredDuringScheduling' "$OUT" || fail "the preference must not be a demand"
+ok 'it is a preference in proportion to the measurement, never a demand'
+sed -i.bak 's/^stage.lint.prefers = cpu/stage.lint.prefers = disk/' "$P"
+expect 0 'weight: 100, preference: .*"lab-host-b"' 'a stage that prefers disk leans to the fastest synchronous writes' make -s test-run DRY_RUN=1 STAGE=lint
+sed -i.bak 's/^stage.lint.prefers = disk/stage.lint.prefers = gpu/' "$P"
+expect fail 'prefers must be cpu or disk' 'an unknown preference is refused' make -s test-run DRY_RUN=1 STAGE=lint
+sed -i.bak '/^stage.lint.prefers/d' "$P"; rm -f "$P.bak"
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
+
+# The project's record of measurements, as text.
+expect 0 'No run of this project has been recorded yet' 'project-benchmark says so when nothing was recorded' make -s project-benchmark
+B=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project
+mkdir -p "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
+printf 'cpus=8\nmem_gb=15\ncpu_single=1400\ncpu_all=8000\ndisk_sync_write_iops=700\nmeasured=2026-01-01\nbusy=0\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes/lab-host-a.benchmark"
+{
+  printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\n'
+  printf '2026-01-01T10:00:00Z\tunit-aaa-1\tunit\tlarge\tlab-host-a\t6000\t5120\t4\t1000\tpassed\t1100\t900\tprimary\n'
+  printf '2026-01-01T11:00:00Z\tunit-bbb-2\tunit\tlarge\tlab-host-a\t6000\t5120\t5\t1200\texit-2\t1300\t1400\tlab-client\n'
+  printf '2026-01-01T12:00:00Z\tunit-ccc-3\tunit\tlarge\tlab-host-a\t6000\t5120\t5\t800\tpassed\t-\t-\tprimary\n'
+} >"$B/runs.tsv"
+expect 0 '^unit  *large  *lab-host-a  *3  *2  *1000  *800  *1200  *6.0  *1.1  *5120  *1400$' 'project-benchmark sums a stage per size and node: runs, median, reserved against used' make -s project-benchmark
+grep -q '^lab-host-a  *8  *15  *1400  *8000  *700  *2026-01-01' "$OUT" || fail "the machines as measured are not in the summary"
+grep -q 'unit-bbb-2 .*exit-2 .*lab-client' "$OUT" || fail "the last runs are not listed"
+ok 'the summary lists the last runs and the machines as measured'
+rm -rf "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
 printf 'all %d checks passed\n' "$n"

@@ -65,6 +65,7 @@ cd ~/src/example-project
 primary-facilitator project init                   # writes .primary-facilitator/project.conf: describe your stages there
 primary-facilitator discover                       # is the facilitator usable for this project
 primary-facilitator capacity                       # what is free, and what each stage would get
+primary-facilitator benchmark                      # what this project's runs reserved against what they used
 primary-facilitator run unit                       # run one stage of the current commit on the cluster
 ```
 

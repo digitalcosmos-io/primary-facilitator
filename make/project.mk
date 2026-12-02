@@ -1,8 +1,11 @@
 #@ project Projects the facilitator runs: register, check against the contract, prepare the cluster
-.PHONY: project-add project-capacity project-check project-list project-sync
+.PHONY: project-add project-benchmark project-capacity project-check project-list project-sync
 
 project-add: ## Create a profile: NAME=example-project [CHECKOUT=~/src/example-project] [REPOSITORY=…]
 	@scripts/project.sh add
+
+project-benchmark: ## Read-only: what this project's runs reserved against what they used, per stage and node, and the machines as measured [PROJECT=…]
+	@scripts/project.sh benchmark
 
 project-capacity: ## Read-only: free capacity per node, and which size of each stage a run would get now [PROJECT=…]
 	@scripts/project.sh capacity

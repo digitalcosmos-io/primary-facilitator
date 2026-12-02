@@ -64,6 +64,35 @@ runs. Only then does it end as 93.
 A run tests the **commit** the tree is on. `primary-facilitator run` says so when something is
 uncommitted; the project's own verify command (the consumer helper) then runs locally instead.
 
+## What runs cost: the project's record of measurements
+
+Every finished run adds one line to a text file on the primary, and a summary is written again
+from it:
+
+```sh
+primary-facilitator benchmark    # in the project; the same for an agent session and from a client
+make project-benchmark           # on the primary, PROJECT=… when there are several
+```
+
+| File, under `config/local/state/benchmarks/<project>/` | What |
+|---|---|
+| `runs.tsv` | one line per finished run: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked |
+| `summary.txt` | per stage, size and node: runs, passed, median / fastest / slowest, reserved against used; the last fifteen runs; the machines as `make node-benchmark` measured them |
+
+Read it before changing a stage's size or cutting a stage in parts:
+
+- `USED_CPUS` near 1 against `RESERVED` 6 means the stage does one thing at a time: a smaller
+  size frees the node for other runs and costs no time.
+- `PEAK_MB` far below `RESERV_MB` means the memory can come down; close to it, the next run may
+  be killed for memory.
+- The same stage much slower on one node is that node's single core: see the machines table,
+  and `stage.<name>.prefers = cpu` (or `disk`) to make the job lean to the faster node. It is a
+  preference: with that node full the job runs elsewhere.
+
+The usage comes from the job's own accounting, printed as its last log line (`used: …`). It
+does not include containers a stage starts in its private Docker daemon. Runs from before this
+was recorded have no usage. The files are plain text and yours: delete `runs.tsv` to start over.
+
 ## Find a run again
 
 ```sh
