@@ -24,7 +24,7 @@ pick_size() {
   fi
   # On the primary there is no capacity to weigh: the smallest size, unless one was asked for.
   if [ "${ON_PRIMARY:-0}" = 1 ]; then printf '%s\n' "$sizes" | head -n 1; return; fi
-  nodes=$(node_capacity)
+  nodes=$(nodes_for_run)
   while read -r label cpus mem; do
     [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && chosen="$label $cpus $mem" || true
   done <<<"$sizes"
@@ -95,6 +95,12 @@ $(if [ "${ON_PRIMARY:-0}" = 1 ]; then
   printf '      nodeSelector:\n        %s/role: primary\n      tolerations:\n        - {key: CriticalAddonsOnly, operator: Exists}\n' "$LABEL"
 else
   printf '      nodeSelector:\n        %s/role: test\n' "$LABEL"
+  # A test job of a pipeline run stays on the nodes of its pipeline (the mark pipeline-apply
+  # put on them) and is let past the taint that closes them to everything else during the run.
+  if [ -n "${PRIMARY_FACILITATOR_PIPELINE:-}" ]; then
+    printf '        %s/pipeline.%s: "%s"\n      tolerations:\n        - {key: %s/pipeline, operator: Equal, value: "%s", effect: NoSchedule}\n' \
+      "$LABEL" "$PRIMARY_FACILITATOR_PIPELINE" "$PROJECT" "$LABEL" "$PRIMARY_FACILITATOR_PIPELINE"
+  fi
   [ -z "$node_label" ] || printf '        %s: "%s"\n' "${node_label%%=*}" "${node_label#*=}"
 fi)
       securityContext: {fsGroup: 10001}

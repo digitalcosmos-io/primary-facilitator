@@ -124,6 +124,25 @@ and leave the request in the queue. Asking again for the same commit joins it ag
   pipeline at once, ahead of those waiting.
 - After a restart of the primary the requests that waited are gone; ask again.
 
+## The nodes of a pipeline during a run
+
+A node belongs to one pipeline, and while a run holds the pipeline its nodes belong to that run:
+
+| | |
+|---|---|
+| Before anything is built | the run checks that every node of the division is ready, takes work and carries the pipeline's mark; if not it ends with exit 96 and names the node |
+| For the length of the run | the nodes carry a taint (`primary-facilitator/pipeline=<name>:NoSchedule`) that only this run's stack and test jobs are let past. Work already running there finishes; nothing new of anyone else starts |
+| The run's test jobs | are selected onto the nodes of their pipeline only, so two pipelines never take each other's room |
+| Other runs meanwhile | `primary-facilitator capacity` and `make project-capacity` show those nodes with nothing free, and a run's size is chosen without them. A job that fits nowhere else waits until the pipeline is given back |
+| When the run ends, is cancelled or passes its time limit | the taint is removed. A kept stack (`KEEP=1`) keeps the nodes closed until `make pipeline-release` |
+
+Between runs the nodes are ordinary test nodes: jobs use them. The quota of the pipeline's
+namespace bounds the stack; the test jobs are bounded by the nodes themselves, since they can
+run nowhere else.
+
+After a restart of the primary in the middle of a run the taint is still there (the pipeline
+shows `abandoned`): `make pipeline-release NAME=…` removes it, and so does the next run.
+
 ## Limits and leftovers
 
 - **A time limit for the whole run**: `pipeline_run_minutes` in the profile (default 120),
@@ -172,6 +191,10 @@ namespace with everything in it and the marks on the nodes, and deletes the save
 
 | You see | Do |
 |---|---|
+| `node … does not carry the mark of pipeline-1, or has left the cluster` | `make cluster-status`; if the node is in the cluster, `make pipeline-apply NAME=pipeline-1` puts the mark back; if it is gone for good, plan the pipeline again without it |
+| `node … is not ready or is held back from work` | It is off or cordoned: `make node-resume NODE=…` (runbook 5), then run again |
+| An ordinary run waits with `untolerated taint {primary-facilitator/pipeline: …}` | A pipeline run holds those nodes. It starts when the run ends: `make pipeline-status` |
+| Jobs avoid some nodes although no pipeline runs | A run was killed with the primary: `make pipeline-status` shows `abandoned`; `make pipeline-release NAME=…` |
 | `pipeline-1 is taken: commit …, asked for by …, at step: …` | Another run holds it. `make pipeline-request` to wait in turn, `make pipeline-wait NAME=pipeline-1` to follow that run, or `make pipeline-cancel` if it should stop |
 | A request waits and nothing moves | `make pipeline-status`: every pipeline of the project is `running`, `kept` (release it) or not applied. A request never takes a kept pipeline |
 | `pipeline-1 holds a stack that was kept (KEEP=1)` | `make pipeline-release NAME=pipeline-1` |

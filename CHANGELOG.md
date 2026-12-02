@@ -52,6 +52,11 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **A queue per project**: `pipeline-request` names a commit, not a pipeline. It waits its turn,
   takes the first free pipeline of the project and joins a run or a request of the same commit;
   `pipeline-status` lists what waits, `pipeline-cancel REQUEST=…` takes a request out.
+- Several runs asked for at once (stages side by side from one make) prepare the project one
+  at a time: the image is built and pushed once, the others wait and find nothing left to do.
+- **A pipeline's nodes belong to its run**: a run checks that its nodes are ready and marked,
+  closes them to other work with a taint for its length, and its test jobs run on them only.
+  Capacity answers show the nodes of a pipeline in use as having nothing free.
 - **Pipeline runs through the command**: `primary-facilitator pipeline request | status | wait |
   cancel`, from a project's directory, on the primary or from a client (capability
   `pipeline-request`). A client sees its project only and stops only what it asked for; its

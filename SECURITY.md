@@ -27,6 +27,13 @@ as the user the primary runs as. For a commit sent by a client that would be a s
 primary by another name, so it is refused unless you set `client_pipeline_build = 1`. Set it
 only for machines you would give a login on the primary.
 
+## What a pipeline run does to its nodes
+
+For the length of a run it puts one taint on each node of the pipeline, with this tool's own
+key (`primary-facilitator/pipeline`), and removes it at the end. New pods of anything else in
+the cluster that do not tolerate it wait; pods already running are not touched, and nothing
+outside the cluster on those machines is affected.
+
 ## What a pipeline run leaves on the primary
 
 A run and a waiting request are processes of the user who asked, detached from the terminal.

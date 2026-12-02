@@ -258,16 +258,15 @@ For a test stack larger than one machine ([finding](findings/pipelines-across-no
 | `make pipeline-list`, `pipeline-render`, `pipeline-remove` | written |
 | `make pipeline-run NAME=… [REF=…]` | passed on a lab with a demonstration stack of public images, before it became a detached run: one commit's images, stack, test stages, verdict, removal. As a run of the primary that outlives the terminal, with a time limit: tested against a cluster that is a script |
 | `make pipeline-request [PROJECT=…] [REF=…]` | written, tested against a cluster that is a script: the queue of a project. A request waits its turn, takes the first free pipeline, joins a run or a request of the same commit; `pipeline-cancel REQUEST=…` takes it out |
+| the nodes of a pipeline | written, tested against a cluster that is a script: a run checks its nodes first, closes them to other work with a taint for its length, and its test jobs are selected onto them only; other runs see them as full |
 | `make pipeline-status`, `pipeline-wait`, `pipeline-logs`, `pipeline-cancel`, `pipeline-release` | written, tested against a cluster that is a script: the claim on a pipeline (who, which commit, since when, which step), following, stopping and giving back |
 
 Terraform is used for this and nothing else (`terraform/pipeline`); its state is kept under
 `config/local/pipelines/`. A stage may be cut into shards (`stage.<name>.shards`), in a
 pipeline or not. `primary-facilitator pipeline request | status | wait | cancel` asks from a
 project's directory, on the primary or from a client (written, tested as a plan). Still to
-build, in this order: nodes that really belong to
-their pipeline (runners kept to them, ordinary jobs kept off while a run holds the claim, the
-quota covering runners); a plan that shows how many runners fit and checks its nodes before a
-run; secrets for the stack; removing a run's images from the registry; `--json` for the
+build, in this order: a plan that shows how many runners fit, and a check that the nodes have
+the room the plan counted on; secrets for the stack; removing a run's images from the registry; `--json` for the
 pipeline commands and their use in the consumer kit's helper.
 
 ## 7c. Operator machines as clients; a primary that can move — written, tested over real SSH

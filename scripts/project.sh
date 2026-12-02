@@ -186,7 +186,7 @@ cmd_project_capacity() {
   local nodes s sizes label cpus mem now ever runs choice chosen
   need_project
   if dry; then plan @local "read-only: free CPU and memory per test node against the sizes in $PROFILE"; return; fi
-  nodes=$(node_capacity)
+  nodes=$(nodes_for_run)
   [ -n "$nodes" ] || die "no cluster to measure; run make cluster-init and make cluster-join first"
   printf '%-16s %10s %10s %10s %10s\n' NODE ALLOC_CPU ALLOC_MEM FREE_CPU FREE_MEM
   printf '%s\n' "$nodes" | awk '{ printf "%-16s %9.1f %8.1fGi %9.1f %8.1fGi\n", $1, $2/1000, $3/1024, $4/1000, $5/1024 }'
@@ -217,7 +217,7 @@ cmd_project_capacity() {
 cmd_project_capacity_raw() {
   local nodes s sizes label cpus mem chosen first
   need_project
-  nodes=$(node_capacity)
+  nodes=$(nodes_for_run)
   [ -z "$nodes" ] || printf '%s\n' "$nodes" | awk '{ printf "node\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, $4, $5 }'
   for s in $(stages); do
     sizes=$(stage_sizes "$s")

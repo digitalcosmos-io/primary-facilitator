@@ -191,6 +191,7 @@ write_overlay() {
       say "  - target: {kind: \"(Deployment|StatefulSet)\", name: $s}"
       say "    patch: |-"
       say "      - {op: add, path: /spec/template/spec/nodeSelector, value: {kubernetes.io/hostname: $node}}"
+      say "      - {op: add, path: /spec/template/spec/tolerations, value: [{key: $LABEL/pipeline, operator: Equal, value: $NAME, effect: NoSchedule}]}"
       say "      - {op: add, path: /spec/template/spec/containers/0/resources, value: {requests: {cpu: $(to_millicpu "$(pget "service.$s.cpus")")m, memory: $(to_mi "$(pget "service.$s.memory")")Mi}, limits: {memory: $(to_mi "$(pget "service.$s.memory")")Mi}}}"
     done
   } >"$OVERLAY/kustomization.yaml"
@@ -267,6 +268,34 @@ claim_take() {
     "$1" "$2" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date +%s)" "$3" >"$dir/info.new" && mv -f "$dir/info.new" "$dir/info"
 }
 
+# pipeline_nodes — the nodes of this pipeline's division.
+pipeline_nodes() { awk '$1 == "node" { print $2 }' "$PIPELINES/$NAME.conf"; }
+
+# close_nodes / open_nodes — while a run holds the pipeline its nodes take nothing but that run:
+# a taint only the run's stack and test jobs are let past. Work already running there is left
+# to finish. The taint carries this tool's own key and nothing else on the node is touched.
+close_nodes() {
+  local n
+  for n in $(pipeline_nodes); do kc taint nodes "$n" "$LABEL/pipeline=$NAME:NoSchedule" --overwrite >/dev/null || return 1; done
+}
+open_nodes() {
+  local n
+  for n in $(pipeline_nodes); do kc taint nodes "$n" "$LABEL/pipeline:NoSchedule-" >/dev/null 2>&1 || true; done
+}
+
+# nodes_ready — every node of the division is up, takes work and carries the pipeline's mark;
+# else says which is not and why.
+nodes_ready() {
+  local seen n line bad=0
+  seen=$(kc get nodes -l "$LABEL/pipeline.$NAME=$PROJECT" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.unschedulable} {range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null || true)
+  for n in $(pipeline_nodes); do
+    line=$(printf '%s\n' "$seen" | awk -v n="$n" '$1 == n')
+    if [ -z "$line" ]; then warn "node $n does not carry the mark of $NAME, or has left the cluster: make pipeline-apply NAME=$NAME (make cluster-status)"; bad=1
+    elif [ "$(printf '%s' "$line" | awk '{ print NF, $NF }')" != "2 True" ]; then warn "node $n is not ready or is held back from work: make cluster-status (make node-resume NODE=$n)"; bad=1; fi
+  done
+  return "$bad"
+}
+
 # clear_stack NAMESPACE — remove what any run put into the pipeline's namespace. The standing
 # part (quota, the recorded division) carries no run label and stays.
 clear_stack() {
@@ -312,6 +341,8 @@ cmd_pipeline_run() {
   [ -n "$stages" ] || die "the profile names no pipeline_stages (the stages that test against the stack)"
   if dry; then
     plan @local "take $NAME for commit $tag (one commit at a time; the whole run may take ${limit:-120} min)"
+    plan @local "check that every node of $NAME is ready and carries its mark: $(pipeline_nodes | tr '\n' ' ')"
+    plan @local "kubectl taint nodes … $LABEL/pipeline=$NAME:NoSchedule   (the nodes take nothing but this run until it ends)"
     plan @local "kubectl delete, in $ns, whatever an earlier run left"
     [ -z "$build" ] || plan @local "in a clean checkout of $tag: $build   (PRIMARY_FACILITATOR_IMAGE_REPOSITORY=localhost:$(registry_port)/primary-facilitator/$PROJECT PRIMARY_FACILITATOR_IMAGE_TAG=$tag)"
     plan @local "kubectl apply -k $OVERLAY   (the stack of $tag in $ns, each service on its node)"
@@ -375,13 +406,14 @@ cmd_pipeline_work() {
     git -C "$dir" worktree remove --force "$tree/src" >/dev/null 2>&1 || true
     rm -rf "$tree"
     if [ "${KEEP:-0}" = 1 ] && [ "$verdict" != cancelled ] && [ "$verdict" != timed-out ]; then
-      say "[$run] KEEP=1: the stack stays in $ns and $NAME stays taken; give it back with: make pipeline-release NAME=$NAME"
+      say "[$run] KEEP=1: the stack stays in $ns, $NAME stays taken and its nodes stay closed to other work; give it back with: make pipeline-release NAME=$NAME"
       claim_set step kept
       claim_set pid ''
     else
       claim_set step removing
       say "[$run] removing the stack"
       clear_stack "$ns" || warn "[$run] the stack was not removed cleanly; see: kubectl -n $ns get all"
+      open_nodes
       rm -rf "$claim"
     fi
     printf 'pipeline = %s\nproject = %s\ncommit = %s\nclient = %s\nstarted = %s\nended = %s\nexit = %s\nverdict = %s\n' \
@@ -398,6 +430,12 @@ cmd_pipeline_work() {
   watchdog=$!
   say "[$run] $NAME taken for commit $tag of $PROJECT, asked for by ${PRIMARY_FACILITATOR_CLIENT:-primary}; limit ${limit:-120} min"
   fans_for_work
+
+  # The nodes of the division have to be there before anything is built for them, and from now
+  # on they belong to this run.
+  nodes_ready || { warn "[$run] not every node of $NAME can take the stack"; exit 96; }
+  close_nodes || { warn "[$run] the nodes of $NAME could not be closed to other work"; exit 96; }
+  say "[$run] the nodes of $NAME take nothing but this run: $(pipeline_nodes | tr '\n' ' ')"
 
   # A fresh stack for every commit: what a run that was killed, or a kept stack, left behind goes first.
   if [ -n "$(kc -n "$ns" get all,persistentvolumeclaims -l "$LABEL/run" -o name 2>/dev/null)" ]; then
@@ -734,6 +772,7 @@ cmd_pipeline_release() {
   esac
   say "giving $NAME back ($(claim_who))"
   clear_stack "$ns" || warn "what was left in $ns could not be removed; see: kubectl -n $ns get all"
+  open_nodes
   rm -rf "$(claim_dir)"
   say "$NAME is free"
 }
@@ -750,6 +789,7 @@ cmd_pipeline_remove() {
   confirm "Remove pipeline $NAME of $PROJECT, its namespace and everything running in it?"
   if [ -s "$state" ]; then
     have terraform || die "terraform is not installed; it is needed to remove what it created"
+    open_nodes
     tf destroy -input=false -auto-approve -state="$state" -var-file="$vars"
   fi
   rm -rf "$PIPELINE_CONF" "$vars" "$state" "$state.backup" "${PIPELINES:?}/$NAME" "${PIPELINES:?}/$NAME.claim"

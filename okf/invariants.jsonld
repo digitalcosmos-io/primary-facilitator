@@ -350,6 +350,21 @@
     "primary-facilitator:ScriptPipeline"
    ],
    "source": "SECURITY.md"
+  },
+  {
+   "@id": "primary-facilitator:PipelineNodesBelongToTheRun",
+   "@type": "okf:Invariant",
+   "label": "While a run holds a pipeline its nodes take nothing but that run",
+   "rule": "A node belongs to at most one pipeline. A run first checks that every node of the division is ready, takes work and carries the pipeline's mark (else exit 96). For its length the nodes carry the taint primary-facilitator/pipeline=<name>:NoSchedule, which only that run's stack and test jobs tolerate; the test jobs are selected onto the marked nodes only; other runs are sized as if those nodes had nothing free. The taint goes when the run ends, is cancelled or times out, and with pipeline-release; a kept stack keeps it. Between runs the nodes are ordinary test nodes.",
+   "rationale": "A stack divided among nodes was planned against their whole capacity; a job of another run landing there, or one pipeline's runners on another pipeline's nodes, makes a verdict depend on who else was running.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestPipeline",
+    "primary-facilitator:ScriptPipeline",
+    "primary-facilitator:ScriptTest",
+    "primary-facilitator:LibProject"
+   ],
+   "source": "docs/runbooks/07-pipelines.md"
   }
  ]
 }

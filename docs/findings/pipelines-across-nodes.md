@@ -152,13 +152,19 @@ a run as a plan.
   request of the same commit. Tested against a cluster that is a script. Not in it: priorities
   between requests, a share per operator, dropping a request a newer commit made pointless
   (that is the project's to decide), and requests surviving a restart of the primary.
-- **The mark on a node does nothing yet.** Ordinary jobs still land on a pipeline's nodes, and a
-  pipeline's test runners are ordinary jobs that can land on another pipeline's nodes. The
-  quota of the pipeline's namespace covers the stack only. Two pipelines are therefore not
-  isolated from each other.
+- **The nodes of a pipeline belong to its run**: a run's test jobs are selected onto the marked
+  nodes only; for the length of a run the nodes carry a taint that only that run's stack and
+  jobs are let past; other runs see them as full. Between runs they are ordinary test nodes.
+  The quota of the pipeline's namespace still covers the stack only: the jobs are bounded by
+  the nodes they are confined to. Tested against a cluster that is a script: the taint and the
+  selector have not been seen to hold on a real scheduler. A workload of the stack that the
+  profile does not declare as a service is neither pinned nor let past the taint; a workload's
+  own tolerations are replaced by the pipeline's.
 - The division levels memory across the nodes; it does not show how many test runners of each
   stage size the remainder holds, and it counts what a node offers, not what is free.
-- A run does not check that the nodes of the division are up before it starts the stack.
+- A run checks that the nodes of the division are up and marked before it builds anything. It
+  does not check that they have the room the plan counted on (work that was already running
+  there stays).
 - The images a run pushes at the commit's tag are never removed from the registry.
 - The claim, the detached run, cancel, the kept stack and the time limit are tested against a
   cluster that is a script (`tests/pipeline.sh`); none of it has run on a lab.

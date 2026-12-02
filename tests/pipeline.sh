@@ -135,6 +135,7 @@ case "\$*" in
   *"spec.nodeName"*) echo lab-host-a ;;
   *" logs "*) echo "output of the stage" ;;
   *"get all,persistentvolumeclaims"*) cat "$L/leftover" 2>/dev/null ;;
+  *"get nodes -l primary-facilitator/pipeline."*) cat "$L/pipeline-nodes" ;;
 esac
 exit 0
 F
@@ -149,6 +150,9 @@ echo applied >"$L/pipelines/pipeline-1.tfstate"
 echo cluster >"$L/state/kubeconfig"
 echo 0 >"$L/stage-exit"
 CLAIM=$L/pipelines/pipeline-1.claim
+# What the cluster says of the nodes that carry a pipeline's mark: name, held back or not, ready.
+awk '$1 == "node" { print $2 "  True" }' "$L/pipelines/pipeline-1.conf" "$L/pipelines/pipeline-2.conf" >"$L/pipeline-nodes"
+N1=$(awk '$1 == "node" { print $2; exit }' "$C")
 free_within() { local i=0; while [ -d "$CLAIM" ] && [ "$i" -lt "$1" ]; do sleep 0.2; i=$((i + 1)); done; [ ! -d "$CLAIM" ]; }
 
 printf 'pipeline_run_minutes = soon\n' >>"$P"
@@ -161,11 +165,27 @@ ok "the log shows the build, the stack and the stages' output"
 ok 'a finished run gives the pipeline back'
 grep -q "pipeline-run: \"pipeline-1-$T\"" "$L/applied" || fail "the test jobs do not carry the run they belong to"
 ok 'the test jobs of a run are marked with it'
+grep -q 'primary-facilitator/pipeline.pipeline-1: "example-project"' "$L/applied" || fail "a test job of the run may land on a node outside its pipeline"
+grep -q '{key: primary-facilitator/pipeline, operator: Equal, value: "pipeline-1", effect: NoSchedule}' "$L/applied" || fail "a test job of the run is not let onto its pipeline's nodes"
+ok "the test jobs of a run stay on the nodes of its pipeline"
+grep -q "taint nodes $N1 primary-facilitator/pipeline=pipeline-1:NoSchedule --overwrite" "$L/kubectl.calls" || fail "the nodes were not closed to other work for the run"
+grep -q "taint nodes $N1 primary-facilitator/pipeline:NoSchedule-" "$L/kubectl.calls" || fail "the nodes were not opened again after the run"
+ok "a pipeline's nodes are closed to other work for the run and opened after it"
+grep -q 'tolerations, value: \[{key: primary-facilitator/pipeline, operator: Equal, value: pipeline-1' "$L/pipelines/pipeline-1/overlay/kustomization.yaml" || fail "the stack is not let onto its own nodes"
+ok "the stack's services are let onto the closed nodes"
 expect 0 "$T .*primary .*passed" 'pipeline-status lists the run with who asked and its verdict' on_cluster make -s pipeline-status NAME=pipeline-1
 grep -q '^pipeline-1 .* free ' "$OUT" || fail "pipeline-status does not say the pipeline is free"
 ok 'pipeline-status says the pipeline is free'
 expect 0 'images built' 'pipeline-logs prints the log of the newest run' make -s pipeline-logs NAME=pipeline-1
 expect 0 'passed (exit 0)' 'pipeline-wait on a run that has ended gives its log and its code' make -s pipeline-wait NAME=pipeline-1
+sed -i.bak "s/^$N1  True/$N1 true True/" "$L/pipeline-nodes"
+expect 96 'is not ready or is held back from work' 'a run does not start when a node of the division is held back' on_cluster pipeline run
+grep -q 'not-prepared (exit 96)' "$OUT" || fail "a node that is not there was taken for a test failure"
+sed -i.bak "/^$N1 /d" "$L/pipeline-nodes"
+expect 96 'does not carry the mark of pipeline-1' 'nor when a node has lost its mark or left the cluster' on_cluster pipeline run
+awk '$1 == "node" { print $2 "  True" }' "$L/pipelines/pipeline-1.conf" "$L/pipelines/pipeline-2.conf" >"$L/pipeline-nodes"
+[ ! -d "$CLAIM" ] || fail "a run that could not start left the pipeline taken"
+ok 'a run that could not start gives the pipeline back'
 echo 3 >"$L/stage-exit"
 expect 3 'failed (exit 3)' "a failing stage is the run's exit code" on_cluster pipeline run
 expect 3 'failed (exit 3)' 'pipeline-wait repeats the code of a failed run' pipeline wait
@@ -187,6 +207,9 @@ ok 'the other is told the pipeline is taken'
 i=0; until [ "$(awk -F' = ' '$1 == "step" { print $2 }' "$CLAIM/info" 2>/dev/null)" = stack ] || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
 expect 0 "pipeline-1 .* running .*$T .*primary .* stack" 'pipeline-status shows who holds it, for which commit and at which step' make -s pipeline-status
 expect 0 ' running ' 'pipeline-list says the pipeline is taken' make -s pipeline-list
+make -s project-capacity >"$OUT" 2>&1 || fail "project-capacity failed"
+[ "$(awk -v n="$N1" '$1 == n { print $4, $5 }' "$OUT")" = "0.0 0.0Gi" ] || fail "an ordinary run is offered a node of a pipeline that is in use"
+ok 'while a pipeline is in use its nodes offer nothing to other runs'
 expect fail "is taken: commit $T, asked for by primary" 'a run is refused while another holds the pipeline, with who and since when' on_cluster make -s pipeline-run NAME=pipeline-1
 expect fail 'a run is working on pipeline-1' 'pipeline-release refuses while a run is working' on_cluster make -s pipeline-release NAME=pipeline-1
 expect fail 'a run is working on pipeline-1' 'pipeline-remove refuses while a run is working' make -s pipeline-remove NAME=pipeline-1 CONFIRM=yes
@@ -204,7 +227,10 @@ expect 0 'stays taken' 'KEEP=1 leaves the stack up and the pipeline taken' on_cl
 expect 0 ' kept ' 'pipeline-status shows the kept stack' make -s pipeline-status
 expect fail 'holds a stack that was kept' 'a run is refused while a kept stack holds the pipeline' on_cluster make -s pipeline-run NAME=pipeline-1
 expect fail 'no run is working' 'pipeline-cancel points a kept stack to pipeline-release' make -s pipeline-cancel NAME=pipeline-1
+: >"$L/kubectl.calls"
 expect 0 'pipeline-1 is free' 'pipeline-release removes the kept stack and gives the pipeline back' on_cluster make -s pipeline-release NAME=pipeline-1
+grep -q "taint nodes $N1 primary-facilitator/pipeline:NoSchedule-" "$L/kubectl.calls" || fail "pipeline-release left the nodes closed"
+ok 'pipeline-release opens the nodes again'
 mkdir "$CLAIM"
 printf 'commit = 0000000000000000000000000000000000000001\ntag = 000000000001\nclient = lab-client\nsince = 1\nstep = stack\nrecord = gone\npid = 999999\n' >"$CLAIM/info"
 expect 0 ' abandoned .*lab-client' 'a pipeline held by a run that is gone is shown as abandoned' make -s pipeline-status

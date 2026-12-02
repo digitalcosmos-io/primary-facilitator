@@ -78,6 +78,24 @@ node_capacity() {
     sec == "r" && $1 == "memory" { printf "%s %d %d %d %d\n", name, ac, am, ac - rc, am - mi($2) }'
 }
 
+# nodes_for_run — node_capacity as a run sees it. A run of a pipeline (PRIMARY_FACILITATOR_PIPELINE)
+# sees only that pipeline's nodes: its test jobs are kept to them. Any other run sees the nodes
+# of a pipeline that is in use as having nothing free: they are closed to it until the pipeline
+# is given back.
+nodes_for_run() {
+  local dir=$LOCAL/pipelines mine=${PRIMARY_FACILITATOR_PIPELINE:-} c held=''
+  if [ -n "$mine" ] && [ -f "$dir/$mine.conf" ]; then
+    node_capacity | awk -v keep="$(awk '$1 == "node" { printf "%s ", $2 }' "$dir/$mine.conf")" \
+      'BEGIN { split(keep, k, " "); for (i in k) w[k[i]] } ($1 in w)'
+    return
+  fi
+  for c in "$dir"/*.claim; do
+    [ -d "$c" ] && [ -f "${c%.claim}.conf" ] || continue
+    held="$held$(awk '$1 == "node" { printf "%s ", $2 }' "${c%.claim}.conf")"
+  done
+  node_capacity | awk -v held="$held" 'BEGIN { split(held, k, " "); for (i in k) w[k[i]] } ($1 in w) { $4 = 0; $5 = 0 } { print }'
+}
+
 # fits COLUMN_CPU COLUMN_MEM CPUS MEMORY — how many nodes (stdin: node_capacity) have that much.
 fits() {
   awk -v cc="$1" -v cm="$2" -v c="$(to_millicpu "$3")" -v m="$(to_mi "$4")" '$cc >= c && $cm >= m { n++ } END { print n + 0 }'

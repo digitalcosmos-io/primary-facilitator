@@ -41,6 +41,7 @@ The project is the git repository of the current directory (a worktree counts as
 repository). It is described by .primary-facilitator/project.conf in that tree, or, failing that, by a
 local profile registered for the same checkout.
 """
+import fcntl
 import hashlib
 import json
 import os
@@ -355,6 +356,12 @@ def ensure(project, quiet):
     a change in the runner itself, not only in the profile. The namespace and source service are
     applied again only when the profile or the image changed."""
     out = subprocess.DEVNULL if quiet else sys.stderr
+    # One preparation of a project at a time: several runs asked for at once (stages side by
+    # side from one make) would otherwise build and push the same image, and apply the same
+    # namespace, over each other. The others wait here and then find nothing left to do.
+    os.makedirs(os.path.join(STATE, "ensured"), exist_ok=True)
+    lock = open(os.path.join(STATE, "ensured", project.name + ".lock"), "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)
 
     def step(name, *args):
         done = subprocess.run([os.path.join(ROOT, "scripts", name), *args], env=project.env(), stdout=out, stderr=sys.stderr)
