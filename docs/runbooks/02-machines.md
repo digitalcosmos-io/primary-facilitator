@@ -16,6 +16,50 @@ make cluster-status
 Other machines are not contacted. The registry mapping is written by `cluster-join`; nothing
 else is needed. New capacity is used by the next run.
 
+## Prepare, survey, cool — proven on four machines
+
+One command each; all gather their results here on the primary under
+`config/local/state/nodes/`.
+
+| Run | Does | You should see |
+|---|---|---|
+| `make node-prepare` | Installs the measuring tools (`node_tools`) and one start-up unit on each machine: it loads the fan controller's driver where there is one and sets the processor governor (`node_cpu_governor`, default `performance`). Needs the sudo rule. `UNDO=1` removes the unit | Per machine `prepared (governor: …)` |
+| `make node-survey` | Read-only: model, processor, memory, governor, disk, hottest sensor, fans, tools | One table; `UP no` for a machine that did not answer |
+| `make node-fan` | Read-only: fan speed, its lowest speed now, its idle value, its maximum, the hottest sensor | One line per fan; `no fan this tool can drive` for other hardware |
+| `make node-fan LEVEL=work` | Raises the lowest fan speed by `fan_work_percent` of the way from idle to maximum | `floor 1200 -> 1620 rpm` |
+| `make node-fan LEVEL=idle` | Puts back the value the machine had before | `floor 1620 -> 1200 rpm` |
+
+- **What fan control is**: only the *lowest* speed is raised. The machine's firmware keeps
+  deciding everything above it, so a hot machine still speeds its fan up by itself. Supported
+  today: Apple hardware through the `applesmc` driver. On anything else the command changes
+  nothing and says so.
+- **Automatic**: with `fan_auto = 1` in the configuration, `test-run` and `pipeline-run` raise
+  the fans before work starts and restore them when no run is left.
+- **Why the governor**: seen on one machine, the default governor held a single thread at low
+  speed: one core measured 439 before and 1141 after `performance`. It costs more power when
+  idle. Set `node_cpu_governor =` (empty) to leave machines alone.
+- A restart of a machine puts its fan back to its own default; the unit re-applies the governor.
+
+## Measure a machine — proven on four machines
+
+Needs `sysbench` and `fio` on the machine: `make node-prepare` installs them. The benchmark
+itself installs nothing and names what is missing. The network is measured only when
+`iperf3` is on both the machine and the primary and port 5201 is open.
+
+| Run | You should see |
+|---|---|
+| `make node-benchmark` (or `NODE=<name>`) | Per machine `measuring (about a minute)`, then a table |
+| `make node-benchmark SHOW=1` | The recorded table, without measuring |
+
+`CPU_1` is one core (best of three short runs on different cores), `CPU_ALL` every core, `REL_1`
+one core against the fastest machine (= 100). `SYNC_IOPS` is small synchronous writes, what a
+database feels; `READ_IOPS` random reads. It writes one 128 MB file under `/var/tmp` and
+removes it.
+
+**Measure an idle machine.** A line ending `(machine was busy: …)` means it was loaded or
+swapping, and the numbers undersell it: stop what runs there and measure again. The results are
+used by `make pipeline-plan` (runbook 7).
+
 ## Change what a machine keeps back — written
 
 ```sh
@@ -23,7 +67,7 @@ make node-reserve NODE=lab-host-b RESERVE_CPU=500m RESERVE_MEM=1Gi   # records i
 make cluster-join NODE=lab-host-b                                    # applies it: restarts the agent there
 ``` Running jobs on that machine are not interrupted by an agent restart.
 
-## Remove a machine from the cluster — written, not yet run for real
+## Remove a machine from the cluster — proven for a machine that is off (`FORCE=1`)
 
 ```sh
 make test-status                         # nothing of yours should be running there

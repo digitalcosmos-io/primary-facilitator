@@ -110,8 +110,8 @@ unit          size default   1 CPU / 1Gi
 integration   size large     6 CPU / 10Gi
 
 <span class="dc-code__mute">$</span> primary-facilitator run unit
-[unit-40cb3e7-e1483a] on lab-host-a
-[unit-40cb3e7-e1483a] PASSED in 8s</pre>
+[unit-3f9a2c1-e1483a] on lab-host-a
+[unit-3f9a2c1-e1483a] PASSED in 8s</pre>
             <p class="dc-small dc-mt-sm">
               Illustrative output with placeholder machine names.
             </p>

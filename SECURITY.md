@@ -4,6 +4,13 @@ primary-facilitator is built for **a lab you own, on a network you trust, with m
 dedicated to it**. It is not hardened for shared or hostile networks. Read this before running
 it on machines that hold anything else you care about.
 
+## What `node-prepare` changes on a machine
+
+Only when you run it: it installs the packages named in `node_tools`, and writes one systemd
+unit, marked as this tool's, that sets the processor governor and loads a fan driver at start.
+`make node-fan LEVEL=…` writes one value, the fan's lowest speed, never below what the machine
+had. `make node-prepare UNDO=1` removes the unit.
+
 ## What it does to your machines, and what that means
 
 | It does | So |

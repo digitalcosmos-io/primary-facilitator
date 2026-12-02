@@ -409,16 +409,269 @@ cmd_node_resume() {
   [ "$failed" = 0 ] || die "some machines are not Ready yet (still booting, or still off)"
 }
 
+# ---------------------------------------------------------------- node-benchmark
+
+# Runs on the node under plain sh. Prints key=value lines. Short on purpose (about a minute):
+# the numbers rank machines against each other, they are not a study of one machine.
+BENCHMARK='
+missing=""
+for c in sysbench fio; do command -v $c >/dev/null 2>&1 || missing="$missing $c"; done
+if [ -n "$missing" ]; then echo "missing=$missing"; exit 0; fi
+n=$(nproc)
+echo "cpus=$n"
+echo "load=$(cut -d" " -f1 /proc/loadavg)"
+echo "swap_used_mb=$(awk "/SwapTotal/ {t=\$2} /SwapFree/ {f=\$2} END {printf \"%d\", (t-f)/1024}" /proc/meminfo)"
+echo "mem_gb=$(awk "/MemTotal/ {printf \"%d\", \$2/1048576}" /proc/meminfo)"
+# One core: the best of three short runs, each held on a different core. A single run lands
+# wherever the scheduler puts it, and one busy core then halves the result.
+best=0
+for c in 1 $((n / 3)) $((n * 2 / 3)); do
+  if command -v taskset >/dev/null 2>&1; then v=$(taskset -c $c sysbench cpu --threads=1 --time=3 run 2>/dev/null | awk "/events per second/ {printf \"%d\", \$4}")
+  else v=$(sysbench cpu --threads=1 --time=3 run 2>/dev/null | awk "/events per second/ {printf \"%d\", \$4}"); fi
+  [ "${v:-0}" -gt "$best" ] && best=$v
+done
+echo "cpu_single=$best"
+echo "cpu_all=$(sysbench cpu --threads=$n --time=8 run 2>/dev/null | awk "/events per second/ {printf \"%d\", \$4}")"
+echo "memory_mib_s=$(sysbench memory --threads=1 --memory-block-size=1M --memory-total-size=100G --time=5 run 2>/dev/null | awk "/MiB\/sec/ {gsub(/[()]/, \"\"); printf \"%d\", \$(NF-1)}")"
+# Disk: where k3s keeps its data when that can be written, else /var/tmp. One small file,
+# removed afterwards whatever happens.
+d=$(mktemp -d /var/tmp/primary-facilitator-benchmark.XXXXXX) || exit 0
+trap "rm -rf $d" EXIT INT TERM
+echo "disk_sync_write_iops=$(fio --name=w --directory=$d --rw=randwrite --bs=4k --size=128M --fsync=1 --runtime=12 --time_based --minimal 2>/dev/null | awk -F";" "{printf \"%d\", \$49}")"
+echo "disk_read_iops=$(fio --name=r --directory=$d --rw=randread --bs=4k --size=128M --direct=1 --runtime=8 --time_based --minimal 2>/dev/null | awk -F";" "{printf \"%d\", \$8}")"
+command -v iperf3 >/dev/null 2>&1 && echo "iperf3=yes"
+'
+
+# bench_get FILE KEY
+bench_get() { [ -f "$1" ] && sed -n "s/^$2=//p" "$1" | head -n 1; }
+
+# benchmark_table — the recorded results, fastest single core = 100.
+benchmark_table() {
+  local f name any=0
+  for f in "$STATE"/nodes/*.benchmark; do [ -f "$f" ] && any=1; done
+  [ "$any" = 1 ] || { say "no machine has been benchmarked yet: make node-benchmark"; return; }
+  printf '%-12s %4s %6s %8s %8s %6s %10s %10s %9s %-10s %s\n' NODE CPUS MEM_GB CPU_1 CPU_ALL REL_1 MEM_MiB/s SYNC_IOPS READ_IOPS NET_Mbit/s MEASURED
+  local best
+  best=$(for f in "$STATE"/nodes/*.benchmark; do bench_get "$f" cpu_single; done | sort -n | tail -n 1)
+  for f in "$STATE"/nodes/*.benchmark; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f" .benchmark)
+    printf '%-12s %4s %6s %8s %8s %6s %10s %10s %9s %-10s %s%s\n' "$name" "$(bench_get "$f" cpus)" "$(bench_get "$f" mem_gb)" \
+      "$(bench_get "$f" cpu_single)" "$(bench_get "$f" cpu_all)" "$(( $(bench_get "$f" cpu_single) * 100 / ${best:-1} ))" \
+      "$(bench_get "$f" memory_mib_s)" "$(bench_get "$f" disk_sync_write_iops)" "$(bench_get "$f" disk_read_iops)" \
+      "$(v=$(bench_get "$f" net_mbit); printf '%s' "${v:--}")" "$(bench_get "$f" measured)" \
+      "$([ "$(bench_get "$f" busy)" = 1 ] && printf '  (machine was busy: load %s, %s MB in swap)' "$(bench_get "$f" load)" "$(bench_get "$f" swap_used_mb)")"
+  done
+}
+
+cmd_node_benchmark() {
+  local sel name addr _u role _rest out file missing failed=0 net cpus load
+  if [ "${SHOW:-0}" = 1 ]; then benchmark_table; return; fi
+  sel=$(nodes_selected)
+  while read -r name addr _u role _rest <&3; do
+    if dry; then plan "$name" "sysbench cpu (1 thread, all threads), sysbench memory, fio on a 128 MB file under /var/tmp (removed), iperf3 to this machine; about a minute; record in $STATE/nodes/$name.benchmark"; continue; fi
+    say "$name: measuring (about a minute)…"
+    if ! out=$(node_ssh "$name" "$BENCHMARK" </dev/null 2>/dev/null); then warn "$name: cannot be reached"; failed=1; continue; fi
+    missing=$(printf '%s\n' "$out" | sed -n 's/^missing= *//p')
+    if [ -n "$missing" ]; then
+      warn "$name: not installed there: $missing. On that machine: sudo apt install -y sysbench fio iperf3"
+      failed=1; continue
+    fi
+    # Network: the node serves once, this machine sends for a few seconds. Skipped quietly when
+    # either side has no iperf3 or the port is closed.
+    net=''
+    if have iperf3 && printf '%s\n' "$out" | grep -qx 'iperf3=yes'; then
+      node_ssh "$name" 'iperf3 -s -1 -D >/dev/null 2>&1' </dev/null || true
+      sleep 1
+      net=$(iperf3 -c "$addr" -t 4 -J 2>/dev/null | python3 -c 'import json, sys
+try: print(int(json.load(sys.stdin)["end"]["sum_received"]["bits_per_second"] / 1e6))
+except Exception: pass' || true)
+    fi
+    cpus=$(printf '%s\n' "$out" | sed -n 's/^cpus=//p') load=$(printf '%s\n' "$out" | sed -n 's/^load=//p')
+    file=$STATE/nodes/$name.benchmark
+    mkdir -p "$STATE/nodes"
+    {
+      printf '%s\n' "$out" | grep -v '^iperf3='
+      [ -z "$net" ] || say "net_mbit=$net"
+      say "measured=$(date +%Y-%m-%d)"
+      # Busy: more than a quarter of the cores were already in use, or the machine was swapping.
+      awk -v l="$load" -v c="$cpus" -v s="$(printf '%s\n' "$out" | sed -n 's/^swap_used_mb=//p')" 'BEGIN { print "busy=" ((l > c / 4 || s > 512) ? 1 : 0) }'
+    } >"$file"
+    [ "$(bench_get "$file" busy)" != 1 ] || warn "$name: was busy while measured (load $load, $(bench_get "$file" swap_used_mb) MB in swap); the numbers undersell it. Measure again when it is idle"
+    [ -n "$net" ] || say "$name: network not measured (iperf3 is needed on both this machine and the node, port 5201 open)"
+  done 3<<<"$sel"
+  dry && return
+  say
+  benchmark_table
+  [ "$failed" = 0 ] || die "not every machine was measured"
+}
+
+# ---------------------------------------------------------------- node-fan
+
+# Where a machine's fan controller shows its fans. Today: Apple's controller (the applesmc
+# driver), which lets the lowest speed be raised while its firmware keeps deciding everything
+# above that. PRIMARY_FACILITATOR_FAN_DIR replaces the directory, for tests.
+FAN_DIR=${PRIMARY_FACILITATOR_FAN_DIR:-/sys/devices/platform/applesmc.768}
+
+# fan_read NODE — one line per fan: number label rpm floor max
+fan_read() {
+  node_ssh "$1" "d=$FAN_DIR; for f in \$d/fan*_min; do [ -r \"\$f\" ] || continue; n=\${f##*/fan}; n=\${n%_min}; echo \"\$n \$(cat \$d/fan\${n}_label 2>/dev/null | tr -d ' ' || true) \$(cat \$d/fan\${n}_input) \$(cat \$f) \$(cat \$d/fan\${n}_max)\"; done; echo \"temp \$(cat /sys/class/hwmon/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1)\"" </dev/null 2>/dev/null
+}
+
+# The floor a fan had before this tool first raised it is kept, so "idle" can put it back.
+fan_idle_floor() { # NODE FAN CURRENT
+  local file=$STATE/nodes/$1.fan have
+  have=$(sed -n "s/^fan$2=//p" "$file" 2>/dev/null | head -n 1)
+  if [ -z "$have" ]; then mkdir -p "$STATE/nodes"; say "fan$2=$3" >>"$file"; have=$3; fi
+  printf '%s' "$have"
+}
+
+cmd_node_fan() {
+  local sel name _a _u _role _rest out fan label rpm floor max idle want level=${LEVEL:-} percent any temp
+  case $level in '' | idle | work) ;; *) [[ $level =~ ^[0-9]+$ ]] && [ "$level" -le 100 ] || die "LEVEL is idle, work, or a number from 0 to 100 (per cent of the way from the idle speed to the fan's maximum)" ;; esac
+  percent=$level
+  [ "$level" != work ] || percent=$(setting FAN_WORK_PERCENT fan_work_percent 60)
+  [ "$level" != idle ] || percent=0
+  [ -z "$percent" ] || [[ $percent =~ ^[0-9]+$ ]] && [ "${percent:-0}" -le 100 ] || die "fan_work_percent must be a number from 0 to 100"
+  sel=$(nodes_selected)
+  [ -n "$level" ] || printf '%-12s %-4s %-10s %6s %6s %6s %6s %s\n' NODE FAN LABEL RPM FLOOR IDLE MAX HOTTEST
+  while read -r name _a _u _role _rest <&3; do
+    if dry; then
+      if [ -n "$level" ]; then plan "$name" "raise or restore the lowest fan speed under $FAN_DIR to $percent% of the way from idle to maximum (the firmware keeps control above it)"
+      else plan "$name" "read-only: fan speeds under $FAN_DIR and the hottest sensor"; fi
+      continue
+    fi
+    if ! out=$(fan_read "$name"); then [ "${QUIET:-0}" = 1 ] || warn "$name: cannot be reached"; continue; fi
+    temp=$(printf '%s\n' "$out" | awk '$1 == "temp" && $2 != "" { printf "%d C", $2 / 1000 }')
+    any=0
+    while read -r fan label rpm floor max; do
+      [ "$fan" != temp ] && [ -n "$max" ] || continue
+      any=1
+      idle=$(fan_idle_floor "$name" "$fan" "$floor")
+      if [ -z "$level" ]; then
+        printf '%-12s %-4s %-10s %6s %6s %6s %6s %s\n' "$name" "$fan" "${label:--}" "$rpm" "$floor" "$idle" "$max" "$temp"
+        continue
+      fi
+      # Never below what the machine had, never above what the fan can do.
+      want=$((idle + (max - idle) * percent / 100))
+      [ "$want" -ge "$idle" ] || want=$idle
+      [ "$want" -le "$max" ] || want=$max
+      if [ "$want" = "$floor" ]; then [ "${QUIET:-0}" = 1 ] || say "$name: fan $fan already at a floor of $floor rpm"; continue; fi
+      if node_ssh "$name" "echo $want | sudo -n tee $FAN_DIR/fan${fan}_min >/dev/null" </dev/null 2>/dev/null; then
+        [ "${QUIET:-0}" = 1 ] || say "$name: fan $fan floor $floor -> $want rpm (idle $idle, maximum $max; hottest sensor $temp)"
+      else warn "$name: could not set the fan (sudo without a password is needed there: make node-enroll SUDO_RULE=1)"; fi
+    done <<<"$out"
+    [ "$any" = 1 ] || [ "${QUIET:-0}" = 1 ] || say "$name: no fan this tool can drive (hottest sensor ${temp:-unknown}); its own firmware stays in charge"
+  done 3<<<"$sel"
+}
+
+# ---------------------------------------------------------------- node-prepare, node-survey
+
+TUNING_UNIT=/etc/systemd/system/primary-facilitator-node.service
+
+# What node-prepare leaves on a machine: the measuring tools, and one unit that at every start
+# loads the fan controller's driver where there is one and sets the processor governor.
+tuning_unit() {
+  local governor=$1
+  cat <<UNIT
+# $MARKER — written by make node-prepare; removed by make node-prepare UNDO=1
+[Unit]
+Description=primary-facilitator: fan driver and processor governor for cluster work
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/sbin/modprobe applesmc
+$([ -z "$governor" ] || printf "ExecStart=/bin/sh -c 'for f in /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do [ -w \$f ] && echo %s > \$f; done; true'" "$governor")
+
+[Install]
+WantedBy=multi-user.target
+UNIT
+}
+
+cmd_node_prepare() {
+  local sel name _a _u _role _rest tools governor have failed=0
+  tools=$(setting NODE_TOOLS node_tools 'sysbench fio iperf3 lm-sensors')
+  governor=$(setting NODE_CPU_GOVERNOR node_cpu_governor performance)
+  [[ $governor =~ ^[a-z]*$ ]] || die "node_cpu_governor must be a governor's name, or empty to leave it alone"
+  sel=$(nodes_selected)
+  while read -r name _a _u _role _rest <&3; do
+    if [ "${UNDO:-0}" = 1 ]; then
+      on "$name" "if grep -qs '$MARKER' $TUNING_UNIT; then sudo -n systemctl disable --now primary-facilitator-node.service; sudo -n rm -f $TUNING_UNIT; sudo -n systemctl daemon-reload; echo removed; else echo 'nothing of this tool to remove'; fi" </dev/null || failed=1
+      dry || say "$name: the unit is gone; the governor returns to the machine's default at its next start. Installed packages are left"
+      continue
+    fi
+    if ! dry; then
+      if ! node_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then warn "$name: cannot be reached, or sudo asks for a password there (make node-enroll SUDO_RULE=1)"; failed=1; continue; fi
+      have=$(node_ssh "$name" "cat $TUNING_UNIT 2>/dev/null || true" </dev/null)
+      if [ -n "$have" ] && ! printf '%s' "$have" | grep -q "$MARKER"; then warn "$name: $TUNING_UNIT exists and was not written by this tool; not touching it"; failed=1; continue; fi
+    fi
+    [ -z "$tools" ] || on "$name" "missing=''; for p in $tools; do dpkg -s \$p >/dev/null 2>&1 || missing=\"\$missing \$p\"; done; if [ -n \"\$missing\" ]; then sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -qq \$missing >/dev/null 2>&1 && echo \"installed:\$missing\"; else echo 'tools already installed'; fi" </dev/null || { warn "$name: the tools could not be installed"; failed=1; }
+    tuning_unit "$governor" | put "$name" "$TUNING_UNIT" 0644
+    on "$name" "sudo -n systemctl daemon-reload && sudo -n systemctl enable -q primary-facilitator-node.service && sudo -n systemctl restart primary-facilitator-node.service" </dev/null || failed=1
+    dry || say "$name: prepared (governor: ${governor:-left alone}; now $(node_ssh "$name" 'cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null || echo unknown' </dev/null))"
+  done 3<<<"$sel"
+  [ "$failed" = 0 ] || die "not every machine was prepared"
+}
+
+# Runs on the node under plain sh; prints key=value lines. Read-only.
+SURVEY='
+echo "model=$(cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name 2>/dev/null | tr "\n" " " | sed "s/ *$//")"
+echo "cpu=$(sed -n "s/^model name[^:]*: *//p" /proc/cpuinfo | head -n 1)"
+echo "cpus=$(nproc)"
+echo "mem_gb=$(awk "/MemTotal/ {printf \"%d\", \$2/1048576}" /proc/meminfo)"
+echo "swap_used_mb=$(awk "/SwapTotal/ {t=\$2} /SwapFree/ {f=\$2} END {printf \"%d\", (t-f)/1024}" /proc/meminfo)"
+echo "load=$(cut -d" " -f1 /proc/loadavg)"
+echo "governor=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)"
+r=$(df --output=source / 2>/dev/null | tail -n 1); b=$(lsblk -no pkname "$r" 2>/dev/null | head -n 1); [ -n "$b" ] || b=$(basename "$r")
+echo "disk=$( [ "$(cat /sys/block/$b/queue/rotational 2>/dev/null)" = 1 ] && echo spinning || echo solid-state)"
+echo "disk_free_gb=$(df -BG --output=avail / | tail -n 1 | tr -dc 0-9)"
+echo "hottest_c=$(cat /sys/class/hwmon/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}")"
+echo "fans=$(ls FAN_DIR/fan*_min 2>/dev/null | wc -l)"
+echo "containers=$(docker ps -q 2>/dev/null | wc -l)"
+t=""; for c in sysbench fio iperf3 sensors; do command -v $c >/dev/null 2>&1 && t="$t$c,"; done; echo "tools=${t%,}"
+echo "prepared=$(grep -qs "managed by primary-facilitator" /etc/systemd/system/primary-facilitator-node.service && echo yes || echo no)"
+'
+
+# One table of what every machine is, gathered here on the primary and kept per machine.
+cmd_node_survey() {
+  local sel name _a _u _role _rest out file f
+  if dry; then plan @nodes "read-only: model, processor, memory, governor, disk, sensors, fans, tools; recorded under $STATE/nodes/"; return; fi
+  sel=$(nodes_selected)
+  mkdir -p "$STATE/nodes"
+  while read -r name _a _u _role _rest <&3; do
+    file=$STATE/nodes/$name.facts
+    if out=$(node_ssh "$name" "${SURVEY//FAN_DIR/$FAN_DIR}" </dev/null 2>/dev/null); then
+      { printf '%s\n' "$out"; say "surveyed=$(date +%Y-%m-%d)"; say "reachable=yes"; } >"$file"
+    elif [ -f "$file" ]; then sed -i.bak 's/^reachable=.*/reachable=no/' "$file" && rm -f "$file.bak"
+    else say "reachable=no" >"$file"; fi
+  done 3<<<"$sel"
+  printf '%-10s %-5s %-24s %-34s %4s %4s %-12s %-11s %5s %4s %4s %-5s %-9s %s\n' NODE UP MODEL PROCESSOR CPUS MEM GOVERNOR DISK FREE HOT FANS CORE1 PREPARED TOOLS
+  while read -r name _rest <&3; do
+    f=$STATE/nodes/$name.facts
+    printf '%-10s %-5s %-24.24s %-34.34s %4s %4s %-12s %-11s %4sG %3sC %4s %-5s %-9s %s\n' "$name" "$(bench_get "$f" reachable)" \
+      "$(bench_get "$f" model)" "$(bench_get "$f" cpu)" "$(bench_get "$f" cpus)" "$(bench_get "$f" mem_gb)" "$(bench_get "$f" governor)" \
+      "$(bench_get "$f" disk)" "$(bench_get "$f" disk_free_gb)" "$(bench_get "$f" hottest_c)" "$(bench_get "$f" fans)" \
+      "$(v=$(bench_get "$STATE/nodes/$name.benchmark" cpu_single); printf '%s' "${v:--}")" "$(bench_get "$f" prepared)" "$(bench_get "$f" tools)"
+  done 3<<<"$sel"
+  say
+  say "kept per machine in $STATE/nodes/<name>.facts; speed: make node-benchmark; fans: make node-fan"
+}
+
 case ${1:-} in
   add) cmd_node_add ;;
+  benchmark) cmd_node_benchmark ;;
+  fan) cmd_node_fan ;;
   enroll) cmd_node_enroll ;;
   check) cmd_node_check ;;
   list) cmd_node_list ;;
   forget) cmd_node_forget ;;
   poweroff) cmd_node_poweroff ;;
+  prepare) cmd_node_prepare ;;
+  survey) cmd_node_survey ;;
   reboot) cmd_node_reboot ;;
   resume) cmd_node_resume ;;
   reserve) cmd_node_reserve ;;
   wake) cmd_node_wake ;;
-  *) die "usage: $0 add|enroll|check|list|forget|poweroff|reboot|reserve|resume|wake" ;;
+  *) die "usage: $0 add|benchmark|enroll|fan|check|list|forget|poweroff|prepare|reboot|reserve|resume|survey|wake" ;;
 esac

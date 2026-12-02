@@ -62,7 +62,7 @@ setting() {
 # stop exporting them.
 export -n NAME ADDR SSH_USER ROLE RESERVE_CPU RESERVE_MEM NODE DRY_RUN SUDO_RULE PRIMARY_ADDR \
   PRIMARY_SCHEDULABLE K3S_VERSION K3S_CHANNEL CLUSTER_CIDR SERVICE_CIDR CONFIRM AGENT_CLI CODE_HOST_CLI \
-  REGISTRY_PORT IMAGE_CACHE_PORT PRIMARY_MIN_FREE_DISK BIN_DIR TO ON_PRIMARY STAGES IMAGE AS NODES ACCEPT KEEP PROJECT CHECKOUT REPOSITORY FORCE REF STAGE SIZE PRIORITY \
+  REGISTRY_PORT IMAGE_CACHE_PORT PRIMARY_MIN_FREE_DISK BIN_DIR TO ON_PRIMARY STAGES IMAGE AS NODES ACCEPT KEEP SHOW LEVEL FAN_WORK_PERCENT FAN_AUTO UNDO NODE_TOOLS NODE_CPU_GOVERNOR PROJECT CHECKOUT REPOSITORY FORCE REF STAGE SIZE PRIORITY \
   WAIT RUN RUN_TTL_HOURS 2>/dev/null || true
 
 DRY_RUN=${DRY_RUN:-0}
@@ -152,6 +152,24 @@ overlay_lost() {
   others=$(kc get nodes --no-headers 2>/dev/null | awk '$2 ~ /^Ready/' | wc -l)
   routes=$(ip route show dev flannel.1 2>/dev/null | wc -l)
   [ "$others" -le 1 ] || [ "$routes" -ge $((others - 1)) ] || printf '%s' "$((others - 1 - routes))"
+}
+
+# fans_for_work / fans_after_work — with fan_auto = 1, raise the fans of the lab machines before
+# cluster work starts and put them back when no run is left. Never fatal: cooling is a courtesy.
+fans_for_work() {
+  [ "$(setting FAN_AUTO fan_auto 0)" = 1 ] && [ -z "${PRIMARY_FACILITATOR_FANS_HELD:-}" ] && ! dry || return 0
+  export PRIMARY_FACILITATOR_FANS_HELD=1
+  FANS_RAISED=1
+  LEVEL=work QUIET=1 NODE='' "$ROOT/scripts/node.sh" fan >/dev/null 2>&1 || true
+  say "fans raised on the lab machines for this run"
+}
+fans_after_work() {
+  [ "${FANS_RAISED:-0}" = 1 ] || return 0
+  # Another run may still be working: leave the fans up for it.
+  local active
+  active=$(kc get jobs -A -l "$LABEL/part=run" -o jsonpath='{range .items[?(@.status.active)]}x{end}' 2>/dev/null || true)
+  [ -z "$active" ] || return 0
+  LEVEL=idle QUIET=1 NODE='' "$ROOT/scripts/node.sh" fan >/dev/null 2>&1 || true
 }
 
 # image_cache_port — the port of the cache of the public image registry; empty when it is off.

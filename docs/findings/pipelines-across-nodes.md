@@ -56,6 +56,17 @@ The tool cannot know a lab, and the project cannot know it either. So:
 - **The result is a file** under `config/local/pipelines/`, readable and editable, kept when the
   plan is run again.
 
+## Unequal machines, measured
+
+Core counts and memory say how much a machine holds, not how fast it is. `make node-benchmark`
+measures each machine with common tools (one core and all cores, memory throughput, small
+synchronous writes, network to the primary) and records the result. Capacity stays the hard
+limit; the measurement ranks the machines a service fits on, and only for a service that says
+what it is hungry for (`prefers = cpu | disk`). Seen on the first lab: an older machine with the
+most cores and memory was the slowest per core by a factor of three and the fastest at
+synchronous writes by a factor of four, so "the biggest machine" is the wrong rule for both.
+Numbers taken on a busy or swapping machine undersell it, and the command says so.
+
 ## Why Terraform, and only here
 
 The standing part of a pipeline is declarative state that should be created, compared and

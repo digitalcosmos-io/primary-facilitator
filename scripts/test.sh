@@ -277,6 +277,7 @@ cmd_test_run() {
   ref=${REF:-HEAD}
   sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
   order=$(ordered_stages) || exit 1
+  if [ "${WAIT:-1}" = 1 ]; then fans_for_work; trap fans_after_work EXIT; fi
   waves=$(printf '%s\n' "$order" | tail -n 1 | cut -d' ' -f1)
   for wave in $(seq 1 "$waves"); do
     # Submit every stage of the wave, so they run side by side; then follow each to its verdict.

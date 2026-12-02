@@ -73,6 +73,14 @@ stage.integration.shards = 4
 after the run. The exit code is the stages' verdict; **96** means the stack could not be built,
 applied or made ready, which is not a test failure.
 
+## Let measured speed steer the proposal
+
+Machines differ in more than core count. `make node-benchmark` (runbook 2) records each
+machine's speed per core and its disk speed; the table of the dialog then shows them as
+`[core …, disk …]`. A service whose profile says `service.<name>.prefers = disk` (a database) or
+`= cpu` is proposed for the node measured fastest at that, among the nodes it fits on. Without a
+measurement or a preference the proposal is as before. You can still move anything.
+
 ## Reading the table
 
 ```

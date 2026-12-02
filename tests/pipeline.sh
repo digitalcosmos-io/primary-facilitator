@@ -119,6 +119,21 @@ if command -v kubectl >/dev/null 2>&1; then
   ok "the overlay of a commit takes its images from the cluster registry at the commit's tag, labelled with the run"
 fi
 
+# measured speed steers the proposal
+mkdir -p "$L/state/nodes"
+printf 'cpu_single=500\ndisk_sync_write_iops=90\n' >"$L/state/nodes/lab-host-b.benchmark"
+printf 'cpu_single=1400\ndisk_sync_write_iops=900\n' >"$L/state/nodes/lab-host-a.benchmark"
+printf 'service.database.prefers = disk\n' >>"$P"
+rm -f "$C"
+expect 0 'saved' 'pipeline-plan reads the benchmarks' make -s pipeline-plan NAME=pipeline-1 ACCEPT=1
+[ "$(awk '$2 == "database" { print $3 }' "$C")" = lab-host-a ] || fail "a disk-hungry service was not proposed for the fastest disk that fits"
+ok 'a service that prefers disk is proposed for the fastest measured disk that fits'
+grep -q 'core 1400, disk 900' "$OUT" || fail "the table does not show what was measured"
+ok 'the table shows what was measured on each node'
+printf 'service.api.prefers = gpu\n' >>"$P"
+expect fail 'must be cpu or disk' 'an unknown preference is refused' make -s pipeline-plan NAME=pipeline-1 ACCEPT=1
+sed -i.bak '/service.api.prefers/d' "$P"
+
 expect 0 'rm -rf' 'pipeline-remove DRY_RUN prints the plan' make -s pipeline-remove NAME=pipeline-2 DRY_RUN=1
 expect 0 'removed pipeline-2' 'pipeline-remove removes a pipeline that was never applied' make -s pipeline-remove NAME=pipeline-2 CONFIRM=yes
 [ ! -e "$L/pipelines/pipeline-2.conf" ] || fail "the division is still there"

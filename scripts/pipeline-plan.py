@@ -25,7 +25,10 @@ def rows(path, n):
 
 
 class Plan:
-    def __init__(self, nodes, services, taken):
+    def __init__(self, nodes, services, taken, scores=(), prefers=()):
+        # scores: node -> {"cpu": one-core score, "disk": sync-write IOPS}, from make node-benchmark.
+        self.scores = {r[0]: {"cpu": int(r[1] or 0), "disk": int(r[2] or 0)} for r in scores}
+        self.prefers = {r[0]: r[1] for r in prefers if r[1] in ("cpu", "disk")}
         self.nodes = {n[0]: [int(n[1]), int(n[2])] for n in nodes}
         for name, cpu, mem in taken:
             if name in self.nodes:
@@ -74,7 +77,11 @@ class Plan:
             best = [n for n in self.nodes if self.fits(names, n)]
             if not best:
                 continue
-            node = max(best, key=lambda n: (self.left(n)[1] - self.need(names)[1], n))
+            # A group that says what it is hungry for goes to the fitting node measured fastest at
+            # that; without a measurement, or without a preference, to the node left with most memory.
+            kind = next((self.prefers[s] for s in names if s in self.prefers), None)
+            node = max(best, key=lambda n: (self.scores.get(n, {}).get(kind, 0) if kind else 0,
+                                            self.left(n)[1] - self.need(names)[1], n))
             for s in names:
                 self.place[s] = node
 
@@ -105,7 +112,9 @@ class Plan:
             used = f"{(cpu - lcpu) / 1000:.1f}/{cpu / 1000:.1f}"
             held = f"{(mem - lmem) / 1024:.1f}/{mem / 1024:.1f} Gi"
             free = f"{lcpu / 1000:.1f} CPU {lmem / 1024:.1f} Gi"
-            print(f"{node:<16} {used:>13} {held:>18} {free:>20}  {' '.join(here) or '-'}", file=out)
+            mark = self.scores.get(node)
+            speed = f"  [core {mark['cpu']}, disk {mark['disk']}]" if mark else ""
+            print(f"{node:<16} {used:>13} {held:>18} {free:>20}  {' '.join(here) or '-'}{speed}", file=out)
         for s in self.unplaced():
             cpu, mem = self.services[s]
             print(f"NOT PLACED: {s} ({cpu / 1000:g} CPU, {mem} Mi) fits on no node as things stand", file=out)
@@ -119,10 +128,13 @@ def main():
     ap.add_argument("--nodes", required=True)
     ap.add_argument("--services", required=True)
     ap.add_argument("--taken", required=True)
+    ap.add_argument("--scores", help="node, one-core score, sync-write IOPS")
+    ap.add_argument("--prefers", help="service, cpu|disk")
     ap.add_argument("--keep", help="an earlier division to start from")
     ap.add_argument("--accept", action="store_true")
     args = ap.parse_args()
-    plan = Plan(rows(args.nodes, 3), rows(args.services, 4), rows(args.taken, 3))
+    plan = Plan(rows(args.nodes, 3), rows(args.services, 4), rows(args.taken, 3),
+                rows(args.scores, 3) if args.scores else (), rows(args.prefers, 2) if args.prefers else ())
     if not plan.nodes:
         sys.exit("no test node to divide the stack among")
     if not plan.services:

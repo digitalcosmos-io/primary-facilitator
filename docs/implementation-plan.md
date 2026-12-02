@@ -55,6 +55,12 @@ host. This stage only removes reasons for the install to fail or misbehave.
 | `node-prepare` | For each node, only where `node-check` reports the gap: install `curl` and the firewall helper k3s expects; if a host firewall is active, allow 6443/tcp, 10250/tcp and 8472/udp **from the other nodes' addresses only**; make sure time synchronisation is on; write the container-registry mirror setting (stage 4). Every change is listed first and recorded on the node in one file so `node-forget` can undo it. |
 | `node-check` (extended) | Adds: host firewall state, time sync, internet reachability for the installer, memory and CPU already used by what runs there (input for the reserve). |
 
+**Built so far** (the firewall and time parts above are not): `node-prepare` installs the
+measuring tools and one marked start-up unit (fan driver, processor governor) and removes the
+unit with `UNDO=1`; `node-survey` gathers what each machine is; `node-benchmark` measures it;
+`node-fan` shows and raises the lowest fan speed where the hardware allows. Everything is kept
+per machine on the primary and used by `pipeline-plan`.
+
 Not done here: disabling swap, changing Docker, kernel upgrades. If k3s needs one of them on a
 given host, `node-check` says so and the operator decides.
 

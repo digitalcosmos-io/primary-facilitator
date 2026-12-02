@@ -22,6 +22,7 @@ need_name() {
 services() {
   local s
   for s in $(awk -F'[.= ]' '/^service\.[a-z0-9-]+\./ { if (!seen[$2]++) print $2 }' "$PROFILE"); do
+    case $(pget "service.$s.prefers") in '' | cpu | disk) ;; *) die "service.$s.prefers must be cpu or disk" ;; esac
     [ -n "$(pget "service.$s.cpus")" ] && [ -n "$(pget "service.$s.memory")" ] ||
       die "service $s needs both service.$s.cpus and service.$s.memory in $PROFILE"
     printf '%s %s %s %s\n' "$s" "$(to_millicpu "$(pget "service.$s.cpus")")" "$(to_mi "$(pget "service.$s.memory")")" "$(pget "service.$s.with")"
@@ -70,6 +71,16 @@ cmd_pipeline_plan() {
   printf '%s\n' "$nodes" >"$work/nodes"
   services >"$work/services"
   : >"$work/taken"
+  # What make node-benchmark measured, and what each service says it is hungry for.
+  local f s
+  for f in "$STATE"/nodes/*.benchmark; do
+    [ -f "$f" ] || continue
+    printf '%s %s %s\n' "$(basename "$f" .benchmark)" "$(sed -n 's/^cpu_single=//p' "$f")" "$(sed -n 's/^disk_sync_write_iops=//p' "$f")"
+  done >"$work/scores"
+  for s in $(awk '{ print $1 }' "$work/services"); do
+    [ -z "$(pget "service.$s.prefers")" ] || printf '%s %s\n' "$s" "$(pget "service.$s.prefers")"
+  done >"$work/prefers"
+  flags+=(--scores "$work/scores" --prefers "$work/prefers")
   [ "$ACCEPT" != 1 ] || flags+=(--accept)
   if [ -f "$conf" ]; then
     awk '$1 == "place" { print $2, $3 }' "$conf" >"$work/keep"
@@ -237,6 +248,7 @@ cmd_pipeline_run() {
   tree=$(mktemp -d)
   finish() {
     local code=$?
+    fans_after_work
     if [ "${KEEP:-0}" = 1 ]; then say "[$run] KEEP=1: the stack stays in $ns; remove it with: kubectl delete -k $OVERLAY"
     elif [ -f "$OVERLAY/kustomization.yaml" ]; then
       say "[$run] removing the stack"
@@ -249,6 +261,7 @@ cmd_pipeline_run() {
   }
   trap finish EXIT
   trap 'exit 130' INT TERM
+  fans_for_work
 
   # The stack and the build come from the commit, never from the working tree.
   git -C "$dir" worktree add --detach "$tree/src" "$sha" >/dev/null 2>&1 || { warn "could not check out $tag"; exit 96; }

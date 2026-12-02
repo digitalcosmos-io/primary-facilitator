@@ -32,6 +32,15 @@ First usable shape, exercised on one lab of a primary and four machines.
   its stack on those nodes, the test stages against it, one verdict, the stack removed. A stage
   can be cut into shards (`stage.<name>.shards`). None of this has run on a lab yet.
 
+- **Measured machines**: `node-benchmark` records each machine's speed per core, with all cores,
+  memory throughput, disk and network, using sysbench, fio and iperf3 already installed there.
+  `pipeline-plan` proposes a service that says `prefers = cpu | disk` for the fastest fitting node.
+
+- **Prepared, surveyed and cooled machines**: `node-prepare` (tools and one start-up unit for the
+  fan driver and the processor governor), `node-survey` (what each machine is, kept on the
+  primary), `node-fan` (raise or restore the lowest fan speed on hardware that allows it;
+  automatic around runs with `fan_auto = 1`).
+
 - **Since the first cluster**: `node-wake` (wake-on-LAN, with the hardware address recorded by
   `node-check`); `cluster-leave FORCE=1` for a machine that no longer answers; `fetch_refs`
   brings other branches into a job as `origin/<branch>`; a job has a neutral git identity;

@@ -68,6 +68,28 @@ expect 0 'image-cache.yaml (port 5002' 'cluster-registry DRY_RUN plans the image
   make -s cluster-registry DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 IMAGE_CACHE_PORT=5002
 grep -A3 'docker.io:' "$OUT" | grep -q 'http://192.0.2.1:5002' || fail "nodes are not pointed at the cache for public images"
 ok 'with image_cache_port every node asks the cache for public images first'
+expect 0 'sysbench cpu' 'node-benchmark DRY_RUN says what it would measure' make -s node-benchmark DRY_RUN=1 NODE=lab-host-a
+expect fail 'not installed there: sysbench fio' 'node-benchmark names the tools a machine lacks and installs nothing' make -s node-benchmark NODE=lab-host-a
+expect 0 'no machine has been benchmarked yet' 'node-benchmark SHOW=1 says when there is nothing recorded' make -s node-benchmark SHOW=1
+# fans: a made-up controller on one host; the other has none
+docker exec primary-facilitator-test-b sh -c 'mkdir -p /tmp/fans && cd /tmp/fans && echo 1200 >fan1_min && echo 1900 >fan1_max && echo 1195 >fan1_input && echo Main >fan1_label && chmod 666 fan1_min'
+export PRIMARY_FACILITATOR_FAN_DIR=/tmp/fans
+expect 0 'lab-host-b .*1195 .*1200 .*1200 .*1900' 'node-fan shows speed, floor, idle and maximum' make -s node-fan
+grep -q 'lab-host-a: no fan this tool can drive' "$OUT" || fail "a machine without a controller was not named"
+ok 'a machine without a fan controller is left to its firmware and named'
+expect 0 'raise or restore' 'node-fan DRY_RUN changes nothing' make -s node-fan LEVEL=work DRY_RUN=1 NODE=lab-host-b
+[ "$(docker exec primary-facilitator-test-b cat /tmp/fans/fan1_min)" = 1200 ] || fail "DRY_RUN moved the fan"
+expect 0 'floor 1200 -> 1620 rpm' 'node-fan LEVEL=work raises the floor part of the way to the maximum' make -s node-fan LEVEL=work NODE=lab-host-b
+expect 0 'floor 1620 -> 1900 rpm' 'node-fan LEVEL=100 goes to the maximum and no further' make -s node-fan LEVEL=100 NODE=lab-host-b
+expect 0 'floor 1900 -> 1200 rpm' 'node-fan LEVEL=idle restores the floor the machine had' make -s node-fan LEVEL=idle NODE=lab-host-b
+expect fail 'LEVEL is idle, work' 'node-fan refuses a level it does not know' make -s node-fan LEVEL=fast
+unset PRIMARY_FACILITATOR_FAN_DIR
+expect 0 'primary-facilitator-node.service' 'node-prepare DRY_RUN shows the unit and installs nothing' make -s node-prepare DRY_RUN=1 NODE=lab-host-b
+grep -q 'echo performance' "$OUT" || fail "the governor is not in the planned unit"
+expect 0 'governor left alone\|ExecStart=-/sbin/modprobe' 'node-prepare with an empty governor plans no governor change' make -s node-prepare DRY_RUN=1 NODE=lab-host-b NODE_CPU_GOVERNOR=
+expect 0 'lab-host-a .*yes ' 'node-survey gathers what each machine is' make -s node-survey
+[ -s "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes/lab-host-a.facts" ] || fail "the survey was not kept on the primary"
+ok 'the survey is kept on the primary, one file per machine'
 expect 0 'lab-host-b: sudo -n systemctl poweroff' 'node-poweroff DRY_RUN plans every cluster node' make -s node-poweroff DRY_RUN=1
 expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reboot' make -s node-reboot DRY_RUN=1 NODE=lab-host-a
 ! grep -q 'lab-host-b' "$OUT" || fail 'NODE= did not limit the reboot'

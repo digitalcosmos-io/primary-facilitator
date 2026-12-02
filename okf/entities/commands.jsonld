@@ -293,6 +293,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdNodeBenchmark",
+   "@type": "okf:Entity",
+   "label": "make node-benchmark",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Measure each machine (CPU per core and all cores, memory, disk, network) and record it; SHOW=1 prints the table only [NODE=…]",
+   "path": "make/node.mk",
+   "subsystem": "primary-facilitator:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdNodeCheck",
    "@type": "okf:Entity",
    "label": "make node-check",
@@ -318,6 +336,24 @@
    "group": "node",
    "status": "done",
    "description": "Create the fleet key, copy it to the nodes (asks the password once), optionally install the sudo rule joining needs [SUDO_RULE=1]",
+   "path": "make/node.mk",
+   "subsystem": "primary-facilitator:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdNodeFan",
+   "@type": "okf:Entity",
+   "label": "make node-fan",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Fan speeds and the hottest sensor per machine; LEVEL=work|idle|0-100 raises or restores the lowest fan speed [NODE=…]",
    "path": "make/node.mk",
    "subsystem": "primary-facilitator:NodeLifecycle",
    "source": "make/node.mk",
@@ -383,6 +419,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdNodePrepare",
+   "@type": "okf:Entity",
+   "label": "make node-prepare",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Install the measuring tools and one start-up unit (fan driver, processor governor) on each machine; UNDO=1 removes the unit [NODE=…]",
+   "path": "make/node.mk",
+   "subsystem": "primary-facilitator:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdNodeReboot",
    "@type": "okf:Entity",
    "label": "make node-reboot",
@@ -426,6 +480,24 @@
    "group": "node",
    "status": "written",
    "description": "Put machines back into scheduling after they were powered off and switched on again [NODE=…]",
+   "path": "make/node.mk",
+   "subsystem": "primary-facilitator:NodeLifecycle",
+   "source": "make/node.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptNode"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdNodeSurvey",
+   "@type": "okf:Entity",
+   "label": "make node-survey",
+   "kind": "command",
+   "group": "node",
+   "status": "done",
+   "description": "Read-only: gather what every machine is (model, processor, memory, governor, disk, sensors, fans, tools) and keep it here",
    "path": "make/node.mk",
    "subsystem": "primary-facilitator:NodeLifecycle",
    "source": "make/node.mk",
