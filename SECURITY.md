@@ -21,6 +21,12 @@ can. Give a key only to a machine you would let run jobs. It cannot read a repos
 so one client never gets another's commits. `make client-limit` bounds how many runs a client
 has at once. `make client-remove` deletes the line and stops keeping the commits the client sent.
 
+One thing a client can ask for runs **on the primary itself**: a pipeline run builds the commit's
+images with the command the project's manifest names (`pipeline_build`), outside any container,
+as the user the primary runs as. For a commit sent by a client that would be a shell on the
+primary by another name, so it is refused unless you set `client_pipeline_build = 1`. Set it
+only for machines you would give a login on the primary.
+
 ## What a pipeline run leaves on the primary
 
 A run and a waiting request are processes of the user who asked, detached from the terminal.

@@ -15,6 +15,14 @@ scripts under scripts/, which this command calls.
   primary-facilitator wait RUN                follow a run to its end
   primary-facilitator status [--json]         the runs of this project: stage, size, state, node, seconds, image, started from
   primary-facilitator logs RUN | cancel RUN
+  primary-facilitator pipeline request [--ref R] [--detach] [--dry-run]
+                                              this commit through whichever pipeline of the project is
+                                              free first: waits its turn, joins a run or a request of the
+                                              same commit, exits with the verdict (--keep on the primary:
+                                              leave the stack up and the pipeline taken)
+  primary-facilitator pipeline status         who holds this project's pipelines, and what waits
+  primary-facilitator pipeline wait [--ref R] follow the run or request of this commit to its end
+  primary-facilitator pipeline cancel [--ref R]  stop it, or take it out of the queue
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
   primary-facilitator client init USER@HOST   make this operator machine a client of a primary elsewhere:
@@ -26,7 +34,7 @@ one per line (a dotted name reaches into the answer: project.name).
 
 Exit codes. `run` and `wait` exit with the stage's own code. 90-99 are never a verdict on the
 code under test: 90 the commit could not be fetched, 91 bad job input, 92 the job's Docker daemon
-did not start, 93 the run ended without a verdict, 94 no usable facilitator here (the reason is
+did not start, 93 the run ended without a verdict (for a pipeline run also: its time limit), 94 no usable facilitator here (the reason is
 printed), 95 this command was used wrongly, 96 the project could not be prepared on the cluster.
 
 The project is the git repository of the current directory (a worktree counts as its
@@ -50,7 +58,7 @@ STATE = os.path.join(LOCAL, "state")
 MANIFEST = os.path.join(".primary-facilitator", "project.conf")
 # Keys that describe one machine, not the project: taken from the local overlay only.
 LOCAL_KEYS = ("checkout", "quota_cpus", "quota_memory")
-CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref"]
+CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request"]
 # 90-99 are reserved for what is not a verdict on the code: 90-93 come from a job (the commit could
 # not be fetched, bad input, no Docker daemon, no verdict); 94-96 are this command's own.
 # An operator machine that is not the primary is a client: its endpoint file names the primary,
@@ -59,7 +67,8 @@ ENDPOINT = os.environ.get("PRIMARY_FACILITATOR_ENDPOINT") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "primary-facilitator", "endpoint.json")
 SOURCES = os.path.join(STATE, "sources")
 SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
-SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait")
+SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait", "pipeline")
+PIPELINE_ACTIONS = ("request", "status", "wait", "cancel")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 STAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 NOT_USABLE = 94
@@ -498,6 +507,60 @@ def cmd_status(project, flags):
     return 0
 
 
+def applied_pipelines(name):
+    """The pipelines of a project that exist on the cluster."""
+    folder = os.path.join(LOCAL, "pipelines")
+    found = []
+    for entry in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+        if entry.endswith(".conf") and read_conf(os.path.join(folder, entry)).get("project") == name:
+            state = os.path.join(folder, entry[:-5] + ".tfstate")
+            if os.path.isfile(state) and os.path.getsize(state):
+                found.append(entry[:-5])
+    return found
+
+
+def cmd_pipeline(project, flags):
+    """pipeline request | status | wait | cancel — one commit through a pipeline of this project."""
+    action, rest = (flags[0] if flags else ""), flags[1:]
+    if action not in PIPELINE_ACTIONS:
+        fail("usage: primary-facilitator pipeline request [--ref R] [--detach] [--dry-run] | status | wait [--ref R] | cancel [--ref R]")
+    need_cluster(project)
+    if not applied_pipelines(project.name):
+        return not_usable(f"project {project.name} has no pipeline on this cluster (the operator makes one: make pipeline-plan, make pipeline-apply)")
+    env = {**project.env(), "PROJECT": project.name}
+    if action == "status":
+        return script("pipeline.sh", "status", env={**env, "PIPELINE_PROJECT_ONLY": project.name}).returncode
+    ref = git("rev-parse", "--verify", "-q", option(rest, "--ref", "HEAD") + "^{commit}")
+    if not ref:
+        fail(f"{option(rest, '--ref', 'HEAD')} is not a commit here")
+    env["REF"] = ref
+    if action == "wait":
+        return script("pipeline.sh", "follow", env=env).returncode
+    if action == "cancel":
+        return script("pipeline.sh", "cancel-commit", env=env).returncode
+    need_usable(project)
+    values = read_conf(project.profile)
+    if not values.get("pipeline_stages") or not values.get("pipeline_stack"):
+        return not_usable("this project's manifest names no pipeline_stack and pipeline_stages; a pipeline has nothing to run for it")
+    if SERVED:
+        if "--keep" in rest:
+            fail("--keep works on the primary only: a kept stack holds the pipeline against everyone")
+        # The build command comes from the client's commit and runs on the primary itself, outside
+        # any container: only with the operator's word.
+        if values.get("pipeline_build") and read_conf(os.path.join(LOCAL, "cluster.conf")).get("client_pipeline_build", "0") != "1":
+            return not_usable("this project's pipeline_build would run on the primary itself, and the operator has not allowed that "
+                              "for commits sent by clients (client_pipeline_build = 1 in the primary's cluster.conf)")
+    dry = "--dry-run" in rest
+    if "--ref" not in rest and not SERVED and git("status", "--porcelain"):
+        print(f"primary-facilitator: this tree has uncommitted changes; the pipeline tests commit {ref[:12]}, not the working tree", file=sys.stderr)
+    if not dry:
+        ensure(project, quiet=False)
+    env.update({"WAIT": "0" if "--detach" in rest else "1", "KEEP": "1" if "--keep" in rest else "0"})
+    if dry:
+        env["DRY_RUN"] = "1"
+    return script("pipeline.sh", "request", env=env).returncode
+
+
 def cmd_project_init(project, flags):
     if not project.tree:
         fail("not inside a git repository")
@@ -582,9 +645,11 @@ def cmd_remote(remote, command, flags):
         if not chosen:
             return 0
         flags = [flag for flag in flags if flag != "--changed"] + ["--stages", ",".join(chosen)]
+    if command == "pipeline" and "--keep" in flags:
+        fail("--keep works on the primary only, not from a client")
     base = ssh_base(remote)
-    if command in ("discover", "capacity", "run"):
-        if command == "run" and "--ref" not in flags and git("status", "--porcelain"):
+    if command in ("discover", "capacity", "run") or (command == "pipeline" and flags[:1] == ["request"]):
+        if command in ("run", "pipeline") and "--ref" not in flags and git("status", "--porcelain"):
             print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {commit[:12]}, not the working tree", file=sys.stderr)
         # The commit travels to the primary over the same connection; it need not be on a code host.
         pushed = subprocess.run(["git", "push", "-q", "--force", f"ssh://{where}/{name}", f"{commit}:refs/primary-facilitator/{remote.get('client', 'client')}"],
@@ -644,7 +709,8 @@ def cmd_serve(argv):
     except ValueError:
         words = []
     if len(words) < 4 or words[0] != "primary-facilitator" or not NAME_RE.match(words[1]) or not re.match(r"^[0-9a-f]{40}$", words[2]) \
-            or words[3] not in SERVED_COMMANDS or "--changed" in words or "--on-primary" in words or "--ref" in words:
+            or words[3] not in SERVED_COMMANDS or "--changed" in words or "--on-primary" in words or "--ref" in words \
+            or (words[3] == "pipeline" and (len(words) < 5 or words[4] not in PIPELINE_ACTIONS or "--keep" in words)):
         fail("a client may ask for: " + ", ".join(SERVED_COMMANDS) + " (through the primary-facilitator command on the client)")
     name, commit, command, flags = words[1], words[2], words[3], words[4:]
     repository = os.path.join(SOURCES, name)
@@ -658,14 +724,14 @@ def cmd_serve(argv):
         for step in (["worktree", "add", "-q", "--detach", "--no-checkout", "--force", tree, commit],):
             subprocess.run(["git", "-C", repository, *step], check=True, stdout=sys.stderr)
         subprocess.run(["git", "-C", tree, "checkout", "-q", commit, "--", ".primary-facilitator"], stdout=sys.stderr, stderr=subprocess.DEVNULL)
-        if command == "run":
+        if command == "run" or (command == "pipeline" and flags[:1] == ["request"]):
             limit, active = client_limit(client), client_runs(client)
             if limit and active is not None and active >= limit:
                 return not_usable(f"client {client} already has {active} run(s) on the cluster and its limit is {limit}; "
                                   "wait for one to end (primary-facilitator status) or run this stage locally")
         env = {**os.environ, "PRIMARY_FACILITATOR_SERVED": "1", "PRIMARY_FACILITATOR_CLIENT": client}
         env.pop("SSH_ORIGINAL_COMMAND", None)
-        ref = ["--ref", commit] if command == "run" else []
+        ref = ["--ref", commit] if command == "run" or (command == "pipeline" and flags[0] != "status") else []
         return subprocess.run([os.path.realpath(__file__), command, *flags, *ref], cwd=tree, env=env).returncode
     finally:
         subprocess.run(["git", "-C", repository, "worktree", "remove", "--force", tree], capture_output=True)
@@ -757,6 +823,8 @@ def main(argv):
         return cmd_run(project, flags)
     if command == "status":
         return cmd_status(project, flags)
+    if command == "pipeline":
+        return cmd_pipeline(project, flags)
     if command in ("logs", "cancel", "wait"):
         if not flags:
             fail(f"usage: primary-facilitator {command} RUN")

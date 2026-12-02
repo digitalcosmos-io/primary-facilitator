@@ -582,15 +582,67 @@ cmd_pipeline_serve_request() {
   done
 }
 
+# commit_of_request — sets SHA and TAG from REF for the commands that are about one commit.
+commit_of_request() {
+  local dir
+  dir=$(expand_home "$(pget checkout)")
+  SHA=$(git -C "$dir" rev-parse -q --verify "${REF:-HEAD}^{commit}" 2>/dev/null) || die "REF=${REF:-HEAD} is not a commit in $dir"
+  TAG=$(printf '%s' "$SHA" | cut -c1-12)
+}
+
+# Follow whatever there is for a commit of the project: the run that is testing it, the request
+# that waits for it, or the newest run of it that has ended. What the primary-facilitator command uses.
+cmd_pipeline_follow() {
+  need_project
+  local held f p rec newest=''
+  commit_of_request
+  held=$(running_for "$SHA")
+  if [ -n "$held" ]; then NAME=$held; follow_record "$(claim_get record)" "$(claim_get pid)"; fi
+  for f in $(waiting_requests "$PROJECT"); do [ "$(rq_get commit "$f")" != "$SHA" ] || follow_request "$f"; done
+  for p in $(project_pipelines); do
+    for rec in "$PIPELINES/$p/runs"/*-"$TAG".result; do
+      [ -f "$rec" ] || continue
+      [ -n "$newest" ] && [ "$(basename "$newest")" \> "$(basename "$rec")" ] || { newest=$rec; NAME=$p; }
+    done
+  done
+  [ -n "$newest" ] || die "no run and no request of commit $TAG of $PROJECT; ask for one: primary-facilitator pipeline request"
+  follow_record "${newest%.result}" ''
+}
+
+# Stop the run of a commit, or take its request out of the queue. A client may stop only what
+# it asked for; the operator on the primary may stop anything.
+cmd_pipeline_cancel_commit() {
+  need_project
+  local held f asker who=${PRIMARY_FACILITATOR_CLIENT:-}
+  commit_of_request
+  mine() { [ -z "$who" ] || [ "$who" = "$1" ] || die "commit $TAG of $PROJECT was asked for by $1; only that machine, or the operator on the primary, can stop it"; }
+  for f in $(waiting_requests "$PROJECT"); do
+    [ "$(rq_get commit "$f")" = "$SHA" ] || continue
+    mine "$(rq_get client "$f")"
+    REQUEST=$(basename "$f" .request)
+    cmd_pipeline_cancel
+    return
+  done
+  held=$(running_for "$SHA")
+  [ -n "$held" ] || die "no run and no request of commit $TAG of $PROJECT"
+  NAME=$held
+  asker=$(claim_get client)
+  mine "$asker"
+  REQUEST=''
+  cmd_pipeline_cancel
+}
+
 # The pipelines and who holds each, and the requests that wait; with NAME, that pipeline's last runs as well.
 cmd_pipeline_status() {
-  local f name only=$NAME rec n=0
+  local f name only=$NAME rec n=0 of=${PIPELINE_PROJECT_ONLY:-}
   if dry; then plan @local "read-only: the claims and the recorded runs under $PIPELINES"; return; fi
   printf '%-14s %-18s %-10s %-13s %-12s %-9s %s\n' PIPELINE PROJECT STATE COMMIT FROM SINCE STEP
   for f in "$PIPELINES"/*.conf; do
     [ -f "$f" ] || continue
     name=$(basename "$f" .conf)
     [ -z "$only" ] || [ "$only" = "$name" ] || continue
+    # Asked through the project's own command: only that project's pipelines.
+    [ -z "$of" ] || [ "$(conf_get project "$f")" = "$of" ] || continue
     NAME=$name
     case $(claim_state) in
       free) printf '%-14s %-18s %-10s %-13s %-12s %-9s %s\n' "$name" "$(conf_get project "$f")" free - - - - ;;
@@ -598,10 +650,10 @@ cmd_pipeline_status() {
     esac
   done
   NAME=$only
-  if [ -n "$(waiting_requests)" ]; then
+  if [ -n "$(waiting_requests "$of")" ]; then
     say
     printf '%-36s %-18s %-13s %-12s %s\n' WAITING PROJECT COMMIT FROM SINCE
-    for f in $(waiting_requests); do
+    for f in $(waiting_requests "$of"); do
       printf '%-36s %-18s %-13s %-12s %s\n' "$(basename "$f" .request)" "$(rq_get project "$f")" "$(rq_get tag "$f")" "$(rq_get client "$f")" "$(ago "$(rq_get since "$f")")"
     done
   fi
@@ -714,6 +766,8 @@ case ${1:-} in
   work) cmd_pipeline_work ;;
   request) cmd_pipeline_request ;;
   serve-request) cmd_pipeline_serve_request ;;
+  follow) cmd_pipeline_follow ;;
+  cancel-commit) cmd_pipeline_cancel_commit ;;
   status) cmd_pipeline_status ;;
   logs) cmd_pipeline_logs ;;
   wait) cmd_pipeline_wait ;;

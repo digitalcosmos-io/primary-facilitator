@@ -34,7 +34,7 @@ thing there: start `primary-facilitator serve`. No shell, no forwarding. Through
 
 1. pushes the commit under test into a repository the primary keeps per project
    (`config/local/state/sources/<project>`), so the commit need not be on a code host;
-2. asks one of: `discover`, `capacity`, `run`, `status`, `logs`, `wait`, `cancel`.
+2. asks one of: `discover`, `capacity`, `run`, `status`, `logs`, `wait`, `cancel`, `pipeline`.
 
 The primary reads the project's manifest from that commit, builds the image if the manifest
 changed, submits the job and streams the log and the exit code back. On the client the
@@ -82,6 +82,32 @@ names several stages counts as it is submitted, not before.
 
 `run --changed` works from a client: the project's `changed_stages` command runs on the
 operator machine, where the working tree is, and the primary is asked for the stages it names.
+
+## A pipeline run asked for from a client
+
+For a project whose test stack is divided among the nodes (runbook 7), in the project on the
+operator machine:
+
+```sh
+primary-facilitator pipeline request        # this commit through the first free pipeline; waits its turn
+primary-facilitator pipeline status         # who holds the project's pipelines, what waits, who asked
+primary-facilitator pipeline wait           # follow the run or request of this commit again
+primary-facilitator pipeline cancel         # stop it, or take it out of the queue
+```
+
+The request joins the queue of the primary under the client's name. Closing the laptop leaves
+it there; `pipeline wait` or asking again picks it up. Two machines asking for the same commit
+get one run.
+
+- A client sees only its project's pipelines and can stop only what it asked for; the operator
+  on the primary can stop anything (`make pipeline-cancel`).
+- A client cannot keep a stack (`--keep`): a kept stack holds the pipeline against everyone.
+- A request counts against the client's limit on runs.
+- **`pipeline_build` needs your word.** A pipeline run builds the commit's images with the
+  command the manifest names, on the primary itself, outside any container. For a commit a
+  client sent, that is code of the client's choosing running as your user on the machine that
+  owns the lab. It is refused ("not usable") until you set `client_pipeline_build = 1` in
+  `config/local/cluster.conf`. A stack of public images, with no `pipeline_build`, needs nothing.
 
 What a client cannot do: change the lab, read another project's secrets, read a repository
 back from the primary, or choose `--on-primary`.
@@ -133,5 +159,7 @@ SAME_MACHINE=1`.
 | `a client may ask for: …` | something other than the command used the client's key | the key only serves the command; use a login of your own for a shell |
 | `this machine is a client of the primary at … and holds no cluster of its own` | a cluster command (`make test-*`, `make cluster-*`) typed on an operator machine | run it on the primary; in a project use `primary-facilitator run`, `status`, `logs` |
 | `client … already has N run(s) on the cluster and its limit is N` | the client's limit | wait for a run to end, or on the primary `make client-limit NAME=… MAX_RUNS=…`; the helper has already run the stage locally |
+| `this project's pipeline_build would run on the primary itself, and the operator has not allowed that` | a pipeline request from a client for a project that builds images | on the primary, if you trust that machine with a shell there: `client_pipeline_build = 1` in `config/local/cluster.conf` |
+| `commit … was asked for by …; only that machine, or the operator on the primary, can stop it` | `pipeline cancel` from another client | ask them, or `make pipeline-cancel NAME=…` on the primary |
 | `commit … has not reached the primary` | `status` or `logs` before any `discover` or `run` from this client | run `primary-facilitator discover` in the project once |
 | The first run from a client takes long | the whole history of the project is pushed once | later pushes send only new commits |

@@ -69,6 +69,7 @@ expect 0 'primary-facilitator/client: "lab-client"' 'a run asked for here is pre
 grep -q "name: PRIMARY_FACILITATOR_REF, value: \"$REF\"" "$OUT" || fail "the run does not test the commit of this machine"
 ok 'the run tests the commit of this machine'
 expect 95 'usage: primary-facilitator run' "the primary's exit code comes back unchanged" as_client run --dry-run
+expect 94 'has no pipeline on this cluster' 'a pipeline request passes the restricted key and is answered by the primary' as_client pipeline request --dry-run
 expect 0 'lab-client  *ssh-ed25519  *-  *3  *example-project' 'client-list on the primary shows the client, its limit and its project' \
   on_primary "$HOST" "$THERE/scripts/client.sh" list
 

@@ -141,9 +141,12 @@ a run as a plan.
   unproven.
 - A node that is off or held back is not offered to the dialog (met on that run).
 - The stack gets no secrets: a service that needs a credential has no way to receive one yet.
-- A run started through the `primary-facilitator` command (so a project's workflow, or an
-  operator machine that is a client, can ask for it) is not built; today it is started with
-  make on the primary. The claim and the queue already record who asked.
+- **Asked for through the command** (`primary-facilitator pipeline request | status | wait |
+  cancel`), on the primary or from an operator machine that is a client; a client's commit that
+  names a `pipeline_build` needs the operator's word, since that command runs on the primary.
+  Tested with the SSH connection replaced, as a plan; a whole run asked for by a client has
+  not been made. No `--json` for these commands yet, and the consumer kit's helper does not
+  use them.
 - **A queue per project** (`make pipeline-request`): a request names a commit, waits its turn
   first come first served, takes the first free pipeline of the project, and joins a run or a
   request of the same commit. Tested against a cluster that is a script. Not in it: priorities

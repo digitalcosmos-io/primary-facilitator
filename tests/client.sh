@@ -118,6 +118,35 @@ expect fail 'is a client of the primary at agent@primary.invalid' 'a cluster com
 echo x >"$CO/untracked-and-new"
 expect 0 'kind: Job' 'uncommitted work on the client does not stop a run of its commit' as_client run unit --dry-run
 
+# A pipeline run asked for from a client: the request goes to the primary's queue with the commit.
+expect 94 'has no pipeline on this cluster' 'a client asking for a pipeline the primary does not have is answered not usable' as_client pipeline request --dry-run
+mkdir -p "$T/pipelines"
+printf 'project = example-project\nnode lab-host-a\n' >"$T/pipelines/pipeline-1.conf"
+echo applied >"$T/pipelines/pipeline-1.tfstate"
+expect 94 'names no pipeline_stack and pipeline_stages' 'a project whose manifest has nothing for a pipeline is answered not usable' as_client pipeline request --dry-run
+printf 'pipeline_stack = deploy/test-stack\npipeline_stages = unit\n' >>"$CO/.primary-facilitator/project.conf"
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am pipeline
+REF=$(git -C "$CO" rev-parse HEAD)
+expect 0 'join the run or the request' 'a pipeline request from a client reaches the queue of the primary' as_client pipeline request --dry-run
+grep -q "${REF:0:12}" "$OUT" || fail "the request is not for the commit of the client"
+ok "the request is for the client's commit"
+expect 0 '^pipeline-1 .*example-project' 'pipeline status from a client is answered by the primary' as_client pipeline status
+expect fail 'on the primary only' 'a client cannot keep a stack' as_client pipeline request --keep
+expect fail 'a client may ask for' 'serve refuses --keep itself' serve "primary-facilitator example-project $REF pipeline request --keep"
+expect fail 'a client may ask for' 'serve refuses a pipeline action it does not know' serve "primary-facilitator example-project $REF pipeline remove"
+printf 'pipeline_build = make images\n' >>"$CO/.primary-facilitator/project.conf"
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am build
+REF=$(git -C "$CO" rev-parse HEAD)
+expect 94 'the operator has not allowed that' "a client's commit may not name a command that runs on the primary, by default" as_client pipeline request --dry-run
+sed -i 's/^client_pipeline_build = .*/client_pipeline_build = 1/' "$T/cluster.conf"
+expect 0 'in a clean checkout\|join the run or the request' 'with client_pipeline_build = 1 the operator allows it' as_client pipeline request --dry-run
+echo 2 >"$T/active-runs"; echo cluster >"$T/state/kubeconfig"
+make -s client-limit NAME=lab-client MAX_RUNS=2 >/dev/null
+expect 94 'its limit is 2' "a pipeline request counts against the client's limit" limited pipeline request --dry-run
+make -s client-limit NAME=lab-client MAX_RUNS=5 >/dev/null
+rm -f "$T/state/kubeconfig"
+rm -rf "$T/pipelines"
+
 expect fail 'a client may ask for' 'serve refuses a command that is not a request about runs' serve 'rm -rf /tmp/x'
 expect fail 'a client may ask for' 'serve refuses a shell' serve ''
 expect fail 'a client may ask for' 'serve refuses a ref of its own choosing' serve "primary-facilitator example-project $REF run unit --ref main"

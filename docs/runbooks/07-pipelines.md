@@ -109,6 +109,10 @@ make pipeline-request                      # PROJECT=<name> when several are reg
 | The same commit is already being tested | the request joins that run: same log, same verdict, no second run |
 | The same commit already waits | the request joins the one that waits |
 
+From a project's directory the same is `primary-facilitator pipeline request` (then `pipeline
+status`, `pipeline wait`, `pipeline cancel` for the commit of that directory), which is what a
+project's workflow and an operator machine that is a client use; see runbook 8.
+
 A request, like a run, belongs to the primary: Ctrl-C or a lost connection stop the following
 and leave the request in the queue. Asking again for the same commit joins it again.
 

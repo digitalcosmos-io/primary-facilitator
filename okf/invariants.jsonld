@@ -299,7 +299,7 @@
    "@id": "primary-facilitator:ClientKeyOnlyServes",
    "@type": "okf:Invariant",
    "label": "A client reaches the cluster only through the primary, with a key that only serves",
-   "rule": "An operator machine holds no cluster credentials. Its key on the primary carries restrict and a forced command: it can push a commit into the primary's copy of a project and ask discover, capacity, run, status, logs, wait or cancel for it. No shell, no forwarding, no reading a repository back, no ref or path of its own choosing. A cluster command typed on a client stops and says it belongs on the primary.",
+   "rule": "An operator machine holds no cluster credentials. Its key on the primary carries restrict and a forced command: it can push a commit into the primary's copy of a project and ask discover, capacity, run, status, logs, wait, cancel or pipeline (request, status, wait, cancel) for it. No shell, no forwarding, no reading a repository back, no ref or path of its own choosing. A cluster command typed on a client stops and says it belongs on the primary.",
    "rationale": "The primary is the one machine that owns the lab; every other machine people work at must be able to use it without being able to change it or to read another client's commits.",
    "mechanism": "test + code",
    "enforcedBy": [
@@ -335,6 +335,21 @@
     "primary-facilitator:ScriptPipeline"
    ],
    "source": "docs/runbooks/07-pipelines.md"
+  },
+  {
+   "@id": "primary-facilitator:ClientCodeOnPrimaryNeedsOperatorWord",
+   "@type": "okf:Invariant",
+   "label": "A client's commit runs nothing on the primary itself without the operator's word",
+   "rule": "What a client sends runs in jobs on the nodes and in image builds, never as a command on the primary. The one exception is a pipeline run's pipeline_build, which the manifest of the commit names and which runs on the primary outside any container: for a commit sent by a client it is refused (not usable) unless client_pipeline_build = 1 in the primary's cluster.conf. A client also cannot keep a stack, sees only its project's pipelines and stops only what it asked for.",
+   "rationale": "The client's key is restricted so that an operator machine can use the lab without a shell on the machine that owns it; a command taken from the client's commit and run there would be that shell.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestClient",
+    "primary-facilitator:TestPipeline",
+    "primary-facilitator:CliPf",
+    "primary-facilitator:ScriptPipeline"
+   ],
+   "source": "SECURITY.md"
   }
  ]
 }

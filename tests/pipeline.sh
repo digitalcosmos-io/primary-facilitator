@@ -261,6 +261,34 @@ ok 'the queued commit gets its verdict, recorded with who asked'
 expect 0 'pipeline-1 is free' 'the run that held the first pipeline is cancelled as before' on_cluster make -s pipeline-cancel NAME=pipeline-1
 rm -f "$L/pipelines/pipeline-2.tfstate"
 rm -rf "$L/pipelines/pipeline-2" "$L/pipelines/queue"
+
+# The same through the command a project's workflow uses, from the project's directory.
+CLI=$PWD/bin/primary-facilitator
+cli() { (cd "$CO" && PATH=$L/fake-bin:$PATH "$CLI" "$@"); }
+printf 'project = another-project\nnode lab-host-z\n' >"$L/pipelines/pipeline-9.conf"
+echo applied >"$L/pipelines/pipeline-9.tfstate"
+expect 0 'join the run or the request' 'primary-facilitator pipeline request --dry-run prints the plan and asks for nothing' cli pipeline request --dry-run
+[ ! -d "$L/pipelines/queue" ] || fail "a dry run queued a request"
+expect 0 '^pipeline-1 .* free ' "primary-facilitator pipeline status shows the project's pipelines" cli pipeline status
+! grep -q 'another-project' "$OUT" || fail "a project is shown the pipelines of another"
+ok 'a project is not shown the pipelines of another'
+expect fail 'usage: primary-facilitator pipeline' 'an unknown pipeline action is refused' cli pipeline bogus
+touch "$L/hang"
+PRIMARY_FACILITATOR_CLIENT=lab-client on_cluster make -s pipeline-request WAIT=0 >/dev/null
+i=0; until [ "$(awk -F' = ' '$1 == "step" { print $2 }' "$CLAIM/info" 2>/dev/null)" = stack ] || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
+expect 0 ' running .*lab-client' 'the status says which client asked for the run' cli pipeline status
+expect fail 'was asked for by lab-client; only that machine' 'a client cannot stop what another client asked for' env PRIMARY_FACILITATOR_CLIENT=other-client sh -c "cd '$CO' && PATH='$L/fake-bin':\$PATH '$CLI' pipeline cancel"
+[ -d "$CLAIM" ] || fail "the refused cancel stopped the run"
+ok 'the run goes on after a cancel that was refused'
+expect 0 'pipeline-1 is free' 'the client that asked can stop its run' env PRIMARY_FACILITATOR_CLIENT=lab-client sh -c "cd '$CO' && PATH='$L/fake-bin':\$PATH '$CLI' pipeline cancel"
+rm -f "$L/hang"
+expect 130 'cancelled (exit 130)' "primary-facilitator pipeline wait gives the log and the code of the commit's last run" cli pipeline wait
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m never-run
+expect fail 'no run and no request of commit' 'pipeline wait for a commit nobody asked about says so' cli pipeline wait
+rm -f "$L/pipelines/pipeline-9.conf" "$L/pipelines/pipeline-9.tfstate" "$L/pipelines/pipeline-1.tfstate"
+expect 94 'has no pipeline on this cluster' 'without a pipeline the command answers not usable, so a workflow falls back' cli pipeline request
+echo applied >"$L/pipelines/pipeline-1.tfstate"
+rm -rf "$L/pipelines/queue"
 expect fail 'has no applied pipeline' 'a request for a project without an applied pipeline is refused' env PROJECT=example-project sh -c "rm -f '$L/pipelines/pipeline-1.tfstate'; scripts/pipeline.sh request"
 rm -f "$L/pipelines/pipeline-1.tfstate" "$L/state/kubeconfig"
 rm -rf "$L/pipelines/pipeline-1/runs"

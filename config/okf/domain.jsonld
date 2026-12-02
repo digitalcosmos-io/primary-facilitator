@@ -42,7 +42,7 @@
    "label": "cluster.conf",
    "kind": "template",
    "path": "config/cluster.example.conf",
-   "description": "The one file the operator edits: settings of the primary, k3s, the registry and enrolment, the limit on runs per client (client_max_runs, and client.<name>.max_runs written by make client-limit), and one 'node' line per machine with its reserve.",
+   "description": "The one file the operator edits: settings of the primary, k3s, the registry and enrolment, the limit on runs per client (client_max_runs, and client.<name>.max_runs written by make client-limit), whether a client's commit may name a build command that runs on the primary (client_pipeline_build), and one 'node' line per machine with its reserve.",
    "source": "config/cluster.example.conf",
    "relatesTo": [
     {

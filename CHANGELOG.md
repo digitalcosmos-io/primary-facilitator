@@ -52,6 +52,10 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **A queue per project**: `pipeline-request` names a commit, not a pipeline. It waits its turn,
   takes the first free pipeline of the project and joins a run or a request of the same commit;
   `pipeline-status` lists what waits, `pipeline-cancel REQUEST=…` takes a request out.
+- **Pipeline runs through the command**: `primary-facilitator pipeline request | status | wait |
+  cancel`, from a project's directory, on the primary or from a client (capability
+  `pipeline-request`). A client sees its project only and stops only what it asked for; its
+  commit may name a build command that runs on the primary only with `client_pipeline_build = 1`.
 
 - **Measured machines**: `node-benchmark` records each machine's speed per core, with all cores,
   memory throughput, disk and network, using sysbench, fio and iperf3 already installed there.
