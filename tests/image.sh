@@ -84,6 +84,7 @@ expect 0 "^trunk=1 next=1 head=$REF\$" 'fetch_refs brings other branches into th
 expect 90 'could not fetch branch nope' 'a branch that does not exist is a fetch failure' run 'true' -e PRIMARY_FACILITATOR_FETCH_REFS=nope
 expect 91 'not a branch name' 'a branch name with odd characters is bad input' run 'true' -e 'PRIMARY_FACILITATOR_FETCH_REFS=main;id'
 expect 0 'primary-facilitator job <job@primary-facilitator.invalid>' 'a job has a neutral git identity' run 'git var GIT_AUTHOR_IDENT'
+expect 0 'fixture@example.invalid' "the job's identity gives way to one a command sets for itself" run 'git -c user.email=fixture@example.invalid var GIT_AUTHOR_IDENT'
 git -C "$CO" branch release/older HEAD~1
 expect 0 'fetched origin/release/\*: 2 branches' 'a pattern in fetch_refs brings every matching branch' \
   run 'git for-each-ref --format="%(refname:short)" refs/remotes/origin | sort | tr "\n" " "' -e 'PRIMARY_FACILITATOR_FETCH_REFS=release/*'

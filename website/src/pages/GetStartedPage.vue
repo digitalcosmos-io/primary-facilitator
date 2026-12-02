@@ -123,6 +123,10 @@ make node-resume
 make node-add NAME=lab-host-e ADDR=192.0.2.15 SSH_USER=agent
 make cluster-leave NODE=lab-host-b
 
+make node-prepare                    <span class="dc-code__mute"># measuring tools, fan driver, governor</span>
+make node-benchmark                  <span class="dc-code__mute"># how fast is each machine</span>
+make cluster-usage                   <span class="dc-code__mute"># reserved next to really used</span>
+
 make pipeline-plan NAME=pipeline-1   <span class="dc-code__mute"># divide a stack among the machines</span>
 make pipeline-apply NAME=pipeline-1
 make pipeline-run NAME=pipeline-1</pre>

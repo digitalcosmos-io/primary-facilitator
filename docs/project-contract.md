@@ -97,9 +97,27 @@ project must keep working, unchanged, where no facilitator is installed.
 | `PRIMARY_FACILITATOR_SIZE` | the size label chosen for this run or session (`small`, `large`, … as the profile names them) |
 | `PRIMARY_FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
 | `PRIMARY_FACILITATOR_MEMORY_MB` | memory it may plan for |
+| `PRIMARY_FACILITATOR_IMAGE` | in a job: the image it runs in, `<path>:<tag>` |
 | `PRIMARY_FACILITATOR_REGISTRY` | in a job: the address of the cluster registry, for the job's own Docker daemon to pull images the project mirrored there |
 | `PRIMARY_FACILITATOR_SHARD`, `PRIMARY_FACILITATOR_SHARDS` | in a job: which part of a stage cut into shards this job is, and of how many (1 and 1 otherwise) |
 | `PRIMARY_FACILITATOR_PIPELINE`, `PRIMARY_FACILITATOR_PIPELINE_NAMESPACE` | in a job of a pipeline run: the pipeline, and the namespace its services are in (`<service>.<namespace>`) |
+
+What else a job's environment holds, and does not:
+
+- **Git identity**: `primary-facilitator job <job@primary-facilitator.invalid>`, in the user's git
+  configuration of the job, so that a stage which commits (a merge, a fixture) can. It is not
+  exported as `GIT_AUTHOR_*` or `GIT_COMMITTER_*`: a repository's own configuration, or
+  `git -c user.email=…`, wins over it. A profile that needs another identity sets those
+  variables itself. There is no code-host sign-in in a job unless the project provides a token.
+- **Locale**: none is set (`LANG` and `LC_*` are unset, so tools behave as in `C`). The image
+  has `C`, `C.utf8` and `POSIX`. A stage that sorts or compares text and needs another locale
+  sets it in its own command.
+- **The image**: `PRIMARY_FACILITATOR_IMAGE` names the image the job runs in; it is also the
+  second line of the job's log and a column of `primary-facilitator status`. The tag is a hash
+  of everything the image is built from (base, packages, the setup script, the job script), so
+  a changed profile gives a new tag, built before the run, and an unchanged one is reused.
+- **The first fetch may be refused** for a few seconds while the cluster admits a new pod to
+  the source; the job tries again and logs why the first attempt failed.
 
 The names are fixed (`docs/integration.md` → "Names"). `PRIMARY_FACILITATOR_SIZE`, `_CPUS` and
 `_MEMORY_MB` are what a stage's command reads to choose its worker count.

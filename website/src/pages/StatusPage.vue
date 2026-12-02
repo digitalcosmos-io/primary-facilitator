@@ -102,13 +102,13 @@ const parts = [
   },
   {
     part: 'The kit a project copies, with its fall-back to local runs',
-    state: 'written',
-    note: 'Tested against a stand-in facilitator.',
+    state: 'proven',
+    note: 'A first project runs a stage through it on the cluster.',
   },
   {
     part: 'Pipelines: a stack divided among machines',
-    state: 'written',
-    note: 'Planning, applying, starting and removing a stack have run on a lab; a passing run has not.',
+    state: 'proven',
+    note: "A whole run passed with a demonstration stack. A stack of a project's own images has not run yet.",
   },
   {
     part: 'A cache of public images on the primary',
@@ -116,9 +116,19 @@ const parts = [
     note: 'Optional. Not yet used by a real job.',
   },
   {
+    part: 'Measuring machines: survey and benchmark, used when dividing a stack',
+    state: 'proven',
+    note: 'Network speed between machines is not measured yet.',
+  },
+  {
+    part: 'Fan control around work, and a table of real usage',
+    state: 'proven',
+    note: 'Fans on Apple hardware only; raising them automatically around a run is written.',
+  },
+  {
     part: 'A first project running its full verification on the cluster',
-    state: 'planned',
-    note: '',
+    state: 'written',
+    note: 'One stage runs on the cluster; not all of its checks pass there yet.',
   },
 ];
 

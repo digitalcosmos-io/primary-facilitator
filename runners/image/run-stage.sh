@@ -24,6 +24,7 @@ CHECKOUT=${PRIMARY_FACILITATOR_CHECKOUT:-/work/checkout}
 
 log "stage ${PRIMARY_FACILITATOR_STAGE:-?} of $PRIMARY_FACILITATOR_REF"
 log "size ${PRIMARY_FACILITATOR_SIZE:-unset}: ${PRIMARY_FACILITATOR_CPUS:-?} CPUs, ${PRIMARY_FACILITATOR_MEMORY_MB:-?} MB"
+log "image ${PRIMARY_FACILITATOR_IMAGE:-unknown}"
 
 # The token reaches git through an askpass helper that reads the environment: it is never an
 # argument, never in the repository's configuration, never in the remote URL.
@@ -60,6 +61,7 @@ until git -C "$CHECKOUT" fetch -q $depth origin "$PRIMARY_FACILITATOR_REF" 2>/tm
     log "could not fetch $PRIMARY_FACILITATOR_REF from the repository"
     exit 90
   fi
+  [ "$attempt" != 1 ] || log "fetch attempt 1 failed, trying again: $(tail -n 1 /tmp/fetch.err 2>/dev/null)"
   attempt=$((attempt + 1))
   sleep 3
 done
@@ -96,9 +98,16 @@ done
 set +f
 
 # Commands that need to know who they are (a merge, a tag, a test fixture that commits) get a
-# neutral identity through the environment, unless the job or the image already set one.
-export GIT_AUTHOR_NAME="${GIT_AUTHOR_NAME:-primary-facilitator job}" GIT_AUTHOR_EMAIL="${GIT_AUTHOR_EMAIL:-job@primary-facilitator.invalid}"
-export GIT_COMMITTER_NAME="${GIT_COMMITTER_NAME:-$GIT_AUTHOR_NAME}" GIT_COMMITTER_EMAIL="${GIT_COMMITTER_EMAIL:-$GIT_AUTHOR_EMAIL}"
+# neutral identity, unless the job or the image already set one. It is written to the user's git
+# configuration and not exported: an exported identity would win over the one a repository, or
+# a test fixture with `git -c user.email=…`, sets for itself.
+if [ -z "${GIT_AUTHOR_EMAIL:-}" ] && ! git config --global user.email >/dev/null 2>&1; then
+  if ! { git config --global user.name 'primary-facilitator job' && git config --global user.email job@primary-facilitator.invalid; } 2>/dev/null; then
+    # No home directory to write to: the environment is the only place left.
+    export GIT_AUTHOR_NAME='primary-facilitator job' GIT_AUTHOR_EMAIL=job@primary-facilitator.invalid
+    export GIT_COMMITTER_NAME=$GIT_AUTHOR_NAME GIT_COMMITTER_EMAIL=$GIT_AUTHOR_EMAIL
+  fi
+fi
 git -C "$CHECKOUT" -c advice.detachedHead=false checkout -q "$commit"
 log "checked out $(git -C "$CHECKOUT" rev-parse --short HEAD)"
 

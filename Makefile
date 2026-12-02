@@ -2,7 +2,8 @@
 #
 # Every target is named <group>-<action> and lives in make/<group>.mk, which also carries the
 # group's title on a "#@ <group> <title>" line. `make help` lists groups, and targets within a
-# group, in alphabetical order.
+# group, in alphabetical order; the variables a target takes, written in [brackets] at the end
+# of its description, are printed on a line of their own.
 #
 # Settings come from config/local/cluster.conf (gitignored); a VAR=value here overrides it.
 # Common variables:  DRY_RUN=1 (print what would run, change nothing)   NODE=<name> (one node only)
@@ -20,6 +21,7 @@ help:
 	@grep -hE '^[a-z0-9]+-[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | sort | awk -F ':.*## ' ' \
 	  FILENAME != "-" { if ($$0 ~ /^#@ /) { split($$0, t, " "); title[t[2]] = substr($$0, length(t[2]) + 5) } next } \
 	  { g = $$1; sub(/-.*/, "", g); if (g != last) { printf "\n%s — %s\n", g, title[g]; last = g } \
-	    printf "  %-17s %s\n", $$1, $$2 }' $(MAKEFILE_LIST) -
+	    d = $$2; o = ""; if (match(d, /( \[[^]]*\])+$$/)) { o = substr(d, RSTART + 1); d = substr(d, 1, RSTART - 1) } \
+	    printf "  %-22s %s\n", $$1, d; if (o != "") printf "  %-22s %s\n", "", o }' $(MAKEFILE_LIST) -
 	@echo
 	@echo "First cluster: primary-init -> primary-check -> node-add (per machine) -> node-enroll -> node-check -> cluster-init -> cluster-join -> cluster-registry -> cluster-status"

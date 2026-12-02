@@ -138,6 +138,7 @@ fi)
             - {name: PRIMARY_FACILITATOR_RUNNER_ID, value: "$id"}
             - {name: PRIMARY_FACILITATOR_NODE, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
             - {name: PRIMARY_FACILITATOR_SIZE, value: "$label"}
+            - {name: PRIMARY_FACILITATOR_IMAGE, value: "$image"}
             - {name: PRIMARY_FACILITATOR_CPUS, value: "$((mc / 1000 > 0 ? mc / 1000 : 1))"}
             - {name: PRIMARY_FACILITATOR_MEMORY_MB, value: "$mi"}
             - {name: PRIMARY_FACILITATOR_REGISTRY, value: "$registry"}
@@ -345,15 +346,17 @@ cmd_test_status() {
   need_project
   ns=primary-facilitator-$PROJECT
   if dry; then plan @local "kubectl get jobs,pods -n $ns"; return; fi
-  printf '%-34s %-14s %-8s %-10s %-14s %8s  %s\n' RUN STAGE SIZE STATE NODE SECONDS DETAIL
+  local run stage phase node created finished detail waiting size image end state
+  printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %s\n' RUN STAGE SIZE STATE NODE SECONDS IMAGE DETAIL
   kc -n "$ns" get pods -l "$LABEL/part=run" --sort-by=.metadata.creationTimestamp -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{.status.phase}}|{{or .spec.nodeName "-"}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.finishedAt}}|exit {{.state.terminated.exitCode}}{{end}}{{end}}{{end}}|{{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message ""}}{{end}}{{end}}
 {{end}}' | while IFS='|' read -r run stage phase node created finished detail waiting; do
     [ -n "$run" ] || continue
-    size=$(kc -n "$ns" get job "$run" -o jsonpath="{.metadata.labels.primary-facilitator/size}" 2>/dev/null || true)
+    read -r size image < <(kc -n "$ns" get job "$run" -o jsonpath="{.metadata.labels.primary-facilitator/size} {.spec.template.spec.containers[?(@.name=='runner')].image}" 2>/dev/null || true) || true
+    image=${image##*:}
     end=$( [ -n "$finished" ] && date -d "$finished" +%s 2>/dev/null || date +%s)
     case $phase in Succeeded) state=passed ;; Failed) state=FAILED ;; Pending) state=pending ;; *) state=running ;; esac
-    printf '%-34s %-14s %-8s %-10s %-14s %8s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
-      "$((end - $(date -d "$created" +%s)))" "${detail:-$waiting}"
+    printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
+      "$((end - $(date -d "$created" +%s)))" "${image:--}" "${detail:-$waiting}"
   done
 }
 

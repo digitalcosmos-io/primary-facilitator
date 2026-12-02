@@ -12,7 +12,8 @@ scripts under scripts/, which this command calls.
                                               (--on-primary: on this machine, for when the lab is off)
   primary-facilitator run --changed           the stages the project says this commit needs
   primary-facilitator wait RUN                follow a run to its end
-  primary-facilitator status | logs RUN | cancel RUN
+  primary-facilitator status [--json]         the runs of this project: stage, size, state, node, seconds, image
+  primary-facilitator logs RUN | cancel RUN
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
 
@@ -438,6 +439,26 @@ def passthrough(project, name, env_extra):
     return script("test.sh", name, env={**project.env(), **env_extra}).returncode
 
 
+def cmd_status(project, flags):
+    """The runs of this project: the table, or for a program the same rows as a list."""
+    if not structured(flags):
+        return passthrough(project, "status", {})
+    need_cluster(project)
+    done = script("test.sh", "status", env=project.env(), capture=True)
+    if done.returncode:
+        sys.stderr.write(done.stderr)
+        return done.returncode
+    names = ("run", "stage", "size", "state", "node", "seconds", "image", "detail")
+    runs = []
+    for line in done.stdout.splitlines()[1:]:
+        row = dict(zip(names, line.split(None, len(names) - 1) + [""]))
+        row["seconds"] = int(row["seconds"]) if row["seconds"].isdigit() else None
+        row["state"] = row["state"].lower()
+        runs.append(row)
+    emit({"contract": CONTRACT, "runs": runs}, flags)
+    return 0
+
+
 def cmd_project_init(project, flags):
     if not project.tree:
         fail("not inside a git repository")
@@ -486,7 +507,7 @@ def main(argv):
     if command == "run":
         return cmd_run(project, flags)
     if command == "status":
-        return passthrough(project, "status", {})
+        return cmd_status(project, flags)
     if command in ("logs", "cancel", "wait"):
         if not flags:
             fail(f"usage: primary-facilitator {command} RUN")

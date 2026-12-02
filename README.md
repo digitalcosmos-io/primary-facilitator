@@ -23,8 +23,12 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | Registering a project, checking it against the contract | done |
 | The runner image and verification stages as jobs, sized by free capacity | done for stages that need no project stack |
 | `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
-| The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | written and tested against a stub facilitator |
-| A project's full local stack inside a job; a first real consumer | planned |
+| The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | done: a first project runs a stage through it on the cluster |
+| Pipelines: a project's stack divided among the machines, service by service | done with a demonstration stack; a stack of a project's own images has not run yet |
+| A cache of public images on the primary | written; optional, not yet used by a real job |
+| Measuring machines (survey, benchmark), used when dividing a stack | done; network speed between machines is not measured yet |
+| Fan control around work, and a table of real usage (`make cluster-usage`) | done; fans on Apple hardware only, raising them automatically around a run is written |
+| A first project running its full verification on the cluster | one stage runs on the cluster; not all of its checks pass there yet |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).
 The repository as a graph: [okf/](okf/README.md).

@@ -4,6 +4,8 @@
 set -euo pipefail
 # shellcheck source=scripts/lib/common.sh
 . "$(dirname "${BASH_SOURCE[0]}")/lib/common.sh"
+# shellcheck source=scripts/lib/project.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/project.sh"
 
 # ---------------------------------------------------------------- k3s
 
@@ -296,6 +298,40 @@ machines_report() {
       printf "\n%s", lines }'
 }
 
+# What one machine is doing right now, as one line: load, processors, memory used and total (MB),
+# swap used (MB), hottest sensor (C), first fan (rpm). Read-only; FAN_DIR is replaced before use.
+USAGE_PROBE='echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} /^SwapTotal:/{st=\$2} /^SwapFree:/{sf=\$2} END{printf \"%d %d %d\", (t-a)/1024, t/1024, (st-sf)/1024}" /proc/meminfo) $(cat /sys/class/hwmon/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}" | grep . || echo -) $(cat FAN_DIR/fan1_input 2>/dev/null || echo -)"'
+
+# Reserved against really used, per machine: what jobs asked for next to what the machine is
+# doing. The reserved figures come from the cluster, the rest from each machine over SSH.
+cmd_cluster_usage() {
+  if dry; then plan @local "read-only: per machine, CPU and memory reserved by jobs (from the cluster) and load, memory, swap, temperature and fan (over SSH)"; return; fi
+  local fan_dir=${PRIMARY_FACILITATOR_FAN_DIR:-/sys/devices/platform/applesmc.768} probe cap name _addr _rest got
+  probe=${USAGE_PROBE//FAN_DIR/$fan_dir}
+  cap=$(node_capacity || true)
+  {
+    while read -r name _addr _rest; do
+      got=$(node_ssh "$name" "$probe" </dev/null 2>/dev/null) || got=''
+      printf '%s %s %s\n' "$name" "$(printf '%s\n' "$cap" | awk -v n="$name" '$1 == n { print $2, $3, $4, $5; f = 1 } END { if (!f) print "- - - -" }')" "${got:-down}"
+    done < <(nodes_selected)
+    [ -n "$NODE" ] || printf '(this-machine) - - - - %s\n' "$(sh -c "$probe" 2>/dev/null || echo down)"
+  } | awk '
+    BEGIN { printf "%-15s %5s %9s %6s %5s  %9s %11s %5s %7s %5s %6s  %s\n", "NODE", "CPUS", "RESERVED", "LOAD", "BUSY", "RESERVED", "MEMORY", "USED", "SWAP", "HOT", "FAN", "NOTE" }
+    $6 == "down" { printf "%-15s %s\n", $1, "not answering over SSH"; next }
+    {
+      rc = ($2 == "-") ? "-" : sprintf("%.1f/%.1f", ($2 - $4) / 1000, $2 / 1000)
+      rm = ($2 == "-") ? "-" : sprintf("%.1f/%.1fG", ($3 - $5) / 1024, $3 / 1024)
+      note = ""
+      if ($10 > 1024) note = note " swapping"
+      if ($6 > $7) note = note " overloaded"
+      if ($11 != "-" && $11 >= 85) note = note " hot"
+      if ($2 != "-" && $4 == $2 && $6 > 1) note = note " busy-outside-the-cluster"
+      printf "%-15s %5d %9s %6.2f %4d%%  %9s %11s %4d%% %6.1fG %4s %6s %s\n", $1, $7, rc, $6, 100 * $6 / $7, rm, sprintf("%.1f/%.1fG", $8 / 1024, $9 / 1024), 100 * $8 / $9, $10 / 1024, ($11 == "-" ? "-" : $11 "C"), $12, note
+    }'
+  say
+  say "RESERVED: what running jobs asked for, of what the machine offers. LOAD, BUSY, MEMORY, SWAP: what the machine is really doing, whoever started it."
+}
+
 cmd_cluster_status() {
   if dry; then plan @local "kubectl get nodes; per node: allocatable and requested CPU and memory"; return; fi
   local lost
@@ -396,10 +432,11 @@ case ${1:-} in
   init) cmd_cluster_init ;;
   join) cmd_cluster_join ;;
   status) cmd_cluster_status ;;
+  usage) cmd_cluster_usage ;;
   machines) machines_report ;;
   services) cmd_cluster_services ;;
   registry) cmd_cluster_registry ;;
   leave) cmd_cluster_leave ;;
   destroy) cmd_cluster_destroy ;;
-  *) die "usage: $0 init|join|status|services|registry|leave|destroy" ;;
+  *) die "usage: $0 init|join|status|usage|services|registry|leave|destroy" ;;
 esac

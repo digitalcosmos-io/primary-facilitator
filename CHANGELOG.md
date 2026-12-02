@@ -10,6 +10,11 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **Cluster**: `primary-*`, `node-*` and `cluster-*` commands take a list of machines from
   password SSH to a k3s cluster with an image registry and priority classes. Power off, reboot
   and resume of the nodes. Removing a node or the cluster is written and not yet run for real.
+- **Usage**: `make cluster-usage` shows per machine what jobs reserved next to real load, memory,
+  swap, temperature and fan speed. `node-forget` also removes what was recorded about the machine.
+- **Jobs, from a first consumer's runs**: `status --json`; the image a run used is in its log and in
+  `status`; the job's git identity is configuration, not exported variables, so a fixture's own wins;
+  a refused first fetch is logged with its reason; the job's identity and locale are in the contract.
 - **Projects**: a `key = value` profile, a check against the project contract, a namespace with a
   quota on requests, secret files loaded by name, a read-only source service for unpushed commits.
 - **Runs**: a runner image built from the profile; one stage of one commit as one job, with a

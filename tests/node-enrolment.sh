@@ -90,6 +90,11 @@ expect 0 'governor left alone\|ExecStart=-/sbin/modprobe' 'node-prepare with an 
 expect 0 'lab-host-a .*yes ' 'node-survey gathers what each machine is' make -s node-survey
 [ -s "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes/lab-host-a.facts" ] || fail "the survey was not kept on the primary"
 ok 'the survey is kept on the primary, one file per machine'
+printf 'lab-host-a 7000 13000 1000 8000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes"
+expect 0 'lab-host-a .* 6.0/7.0 ' 'cluster-usage puts what jobs reserved next to what the machine really does' env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" make -s cluster-usage
+grep -q '^(this-machine) ' "$OUT" || fail "the primary is not in the usage table"
+ok 'the usage table includes this machine'
+expect 0 'read-only' 'cluster-usage DRY_RUN contacts nothing' make -s cluster-usage DRY_RUN=1
 expect 0 'lab-host-b: sudo -n systemctl poweroff' 'node-poweroff DRY_RUN plans every cluster node' make -s node-poweroff DRY_RUN=1
 expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reboot' make -s node-reboot DRY_RUN=1 NODE=lab-host-a
 ! grep -q 'lab-host-b' "$OUT" || fail 'NODE= did not limit the reboot'

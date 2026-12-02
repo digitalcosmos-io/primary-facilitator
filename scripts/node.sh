@@ -220,7 +220,7 @@ cmd_node_check() {
 
 cmd_node_forget() {
   need_node
-  local sel name addr user _rest blob
+  local sel name addr user _rest blob f
   sel=$(nodes_selected)
   read -r name addr user _rest <<<"$sel"
   blob=$(awk '{print $2}' "$KEY.pub" 2>/dev/null || true)
@@ -237,6 +237,7 @@ cmd_node_forget() {
   awk -v n="$name" '!($1 == "node" && $2 == n)' "$CONF" >"$CONF.tmp" && cat "$CONF.tmp" >"$CONF" && rm -f "$CONF.tmp"
   [ ! -f "$KNOWN" ] || ssh-keygen -q -R "$addr" -f "$KNOWN" >/dev/null 2>&1 || true
   rm -f "$KNOWN.old"
+  for f in mac facts fan benchmark; do rm -f "$STATE/nodes/$name.$f"; done
   write_ssh_config
   say "$name: forgotten"
 }

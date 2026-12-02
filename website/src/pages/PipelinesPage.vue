@@ -25,6 +25,11 @@
               filled to the point where it swaps.
             </p>
             <p class="dc-body dc-mt-md">
+              Machines differ in more than size. Each one is measured: one core, all cores, disk
+              writes. A service that says it prefers a fast core or a fast disk is tried first on
+              the machine that measured best at it.
+            </p>
+            <p class="dc-body dc-mt-md">
               You move what you know better and accept. A move that does not fit is refused with
               the numbers. The accepted division is a small file you can read, edit and plan again.
             </p>
@@ -124,9 +129,9 @@ stage.integration.shards = 4</pre>
         <div class="dc-card dc-card--accent dc-reveal">
           <h2 class="dc-h3">Where this stands</h2>
           <p class="dc-body dc-mt-sm">
-            Planning, applying, starting a stack on its machines and removing it have run on a real
-            lab. A pipeline run with a passing verdict, and a stack built from a project's own
-            images, have not yet. A second pipeline needs machines of its own: a machine carries
+            A whole run has passed on a real lab with a small demonstration stack: two services on
+            two machines, the tests as three shards on three machines, one verdict, stack removed.
+            A stack built from a project's own images has not run yet. A second pipeline needs machines of its own: a machine carries
             one pipeline.
           </p>
           <div class="dc-cta-row dc-mt-lg">

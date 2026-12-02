@@ -157,6 +157,14 @@ const parts = [
     text: 'Stages that do not need each other start together. A stage can be cut into shards: the same command as several jobs side by side, each told which part it is.',
   },
   {
+    title: 'A measured machine',
+    text: 'Each machine is surveyed and benchmarked with standard Linux tools: one core, all cores, memory, disk. The results stay on the primary and steer where a service is placed.',
+  },
+  {
+    title: 'Fans and usage',
+    text: 'Where the hardware allows it, the lowest fan speed is raised before work and put back after. One table shows what jobs reserved next to what each machine is really doing.',
+  },
+  {
     title: 'A priority',
     text: 'A run that lands a change goes ahead of a fix, and a fix ahead of new work. What does not fit waits in the queue instead of slowing the rest.',
   },

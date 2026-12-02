@@ -128,6 +128,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdClusterUsage",
+   "@type": "okf:Entity",
+   "label": "make cluster-usage",
+   "kind": "command",
+   "group": "cluster",
+   "status": "done",
+   "description": "Read-only: per machine, what jobs reserved next to real load, memory, swap, temperature and fan [NODE=…]",
+   "path": "make/cluster.mk",
+   "subsystem": "primary-facilitator:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptCluster"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdDevLint",
    "@type": "okf:Entity",
    "label": "make dev-lint",
