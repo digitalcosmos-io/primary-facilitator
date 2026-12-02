@@ -111,6 +111,11 @@ const parts = [
     note: "A whole run passed with a demonstration stack. A stack of a project's own images has not run yet.",
   },
   {
+    part: 'A pipeline claimed while it is used, and a run owned by the primary',
+    state: 'written',
+    note: 'Status, wait, logs, cancel and a time limit. Tested against a cluster that is a script; not yet run on a lab. Requests are not queued yet.',
+  },
+  {
     part: 'A cache of public images on the primary',
     state: 'written',
     note: 'Optional. Not yet used by a real job.',
@@ -128,7 +133,7 @@ const parts = [
   {
     part: 'Operator machines as clients, sessions that outlive a terminal, a primary that can move',
     state: 'written',
-    note: 'Tested without a network; not yet run between two machines.',
+    note: 'Tested over a real SSH connection to a disposable host; not yet run between two machines of a lab.',
   },
   {
     part: 'A first project running its full verification on the cluster',

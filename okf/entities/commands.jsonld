@@ -8,7 +8,7 @@
    "kind": "command",
    "group": "client",
    "status": "written",
-   "description": "On the primary: let an operator machine use the cluster: NAME=<client> CLIENT_KEY='<its public key>'",
+   "description": "On the primary: let an operator machine use the cluster: NAME=<client> CLIENT_KEY='<its public key>' [MAX_RUNS=<runs at once>]",
    "path": "make/client.mk",
    "subsystem": "primary-facilitator:OperatorMachines",
    "source": "make/client.mk",
@@ -80,7 +80,25 @@
    "kind": "command",
    "group": "client",
    "status": "written",
-   "description": "On the primary: the clients, and the projects each has sent a commit of",
+   "description": "On the primary: the clients, their runs now, their limit and the projects each has sent a commit of",
+   "path": "make/client.mk",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "make/client.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdClientLimit",
+   "@type": "okf:Entity",
+   "label": "make client-limit",
+   "kind": "command",
+   "group": "client",
+   "status": "written",
+   "description": "On the primary: how many runs a client may have on the cluster at once: NAME=<client> MAX_RUNS=<n> (0: no limit)",
    "path": "make/client.mk",
    "subsystem": "primary-facilitator:OperatorMachines",
    "source": "make/client.mk",
@@ -98,7 +116,7 @@
    "kind": "command",
    "group": "client",
    "status": "written",
-   "description": "On the primary: take away a client's access: NAME=<client>",
+   "description": "On the primary: take away a client's access and stop keeping the commits it sent: NAME=<client>",
    "path": "make/client.mk",
    "subsystem": "primary-facilitator:OperatorMachines",
    "source": "make/client.mk",
@@ -677,7 +695,7 @@
    "kind": "command",
    "group": "pipeline",
    "status": "written",
-   "description": "The pipelines: project, nodes, services, whether applied, which service is on which node",
+   "description": "The pipelines: project, nodes, services, whether applied, free or taken, which service is on which node",
    "path": "make/pipeline.mk",
    "subsystem": "primary-facilitator:Pipelines",
    "source": "make/pipeline.mk",
@@ -749,7 +767,97 @@
    "kind": "command",
    "group": "pipeline",
    "status": "written",
-   "description": "One commit through the pipeline: images, the stack on its nodes, the test stages, one verdict, stack removed: NAME=pipeline-1 [REF=HEAD] [KEEP=1]",
+   "description": "One commit through the pipeline, as a run of the primary that outlives this terminal: images, stack, test stages, one verdict, stack removed: NAME=pipeline-1 [REF=HEAD] [KEEP=1] [WAIT=0]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineCancel",
+   "@type": "okf:Entity",
+   "label": "make pipeline-cancel",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Stop the run that holds a pipeline; its test jobs and its stack are removed and the pipeline is free: NAME=pipeline-1",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineLogs",
+   "@type": "okf:Entity",
+   "label": "make pipeline-logs",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "The log of a pipeline's newest run, or of one named in pipeline-status: NAME=pipeline-1 [RUN=…]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineRelease",
+   "@type": "okf:Entity",
+   "label": "make pipeline-release",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Give back a pipeline nobody is working on: a stack that was kept, or a run that is gone: NAME=pipeline-1",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineStatus",
+   "@type": "okf:Entity",
+   "label": "make pipeline-status",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Who holds each pipeline, for which commit, since when, at which step; with NAME= its last runs too [NAME=pipeline-1]",
+   "path": "make/pipeline.mk",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "make/pipeline.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptPipeline"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:CmdPipelineWait",
+   "@type": "okf:Entity",
+   "label": "make pipeline-wait",
+   "kind": "command",
+   "group": "pipeline",
+   "status": "written",
+   "description": "Follow a pipeline's run to its end and exit with its code: NAME=pipeline-1 [RUN=…]",
    "path": "make/pipeline.mk",
    "subsystem": "primary-facilitator:Pipelines",
    "source": "make/pipeline.mk",

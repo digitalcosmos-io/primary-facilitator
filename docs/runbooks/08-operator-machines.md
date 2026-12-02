@@ -11,8 +11,21 @@ registry and the queue. Everything else is one of two things:
 A machine can be both (a laptop that lends capacity while it is docked and is only a client
 when it is away). The primary itself can be a dedicated machine nobody sits at.
 
-State: clients, serve, restore and sessions are tested without a network (`tests/client.sh`).
-None of it has run between two real machines yet.
+The three kinds of machine, and where work for the cluster goes:
+
+```
+operator machine (a person, agent sessions)  --ssh, one restricted key-->  primary  --k3s-->  nodes
+   primary-facilitator run unit                                            builds, submits,     run the job
+   the commit travels with the request                                     streams the verdict
+```
+
+An operator machine never talks to a node and holds no cluster credentials. A cluster command
+typed there (`make test-queue`, `make cluster-status`, …) stops with a line saying it belongs on
+the primary.
+
+State: clients, serve, restore and sessions are tested (`tests/client.sh`), and the path from a
+client to a primary also over a real SSH connection to a disposable host
+(`tests/client-ssh.sh`). None of it has run between two machines of a real lab yet.
 
 ## How a client talks to the primary
 
@@ -42,7 +55,7 @@ It creates a key for this machine, links the command into `~/.local/bin` and pri
 Run that line on the primary:
 
 ```sh
-make client-add NAME=lab-client CLIENT_KEY='ssh-ed25519 AAAA… primary-facilitator-client:lab-client'
+make client-add NAME=lab-client CLIENT_KEY='ssh-ed25519 AAAA… primary-facilitator-client:lab-client'   # MAX_RUNS=<n> to limit it
 ```
 
 Back on the operator machine:
@@ -54,14 +67,24 @@ cd ~/src/example-project && primary-facilitator discover
 
 | On the primary | |
 |---|---|
-| `make client-list` | the clients, and the projects each has sent a commit of |
-| `make client-remove NAME=lab-client` | take the access away; runs it started finish |
+| `make client-list` | the clients, the runs each has now, its limit, and the projects each has sent a commit of |
+| `make client-limit NAME=lab-client MAX_RUNS=2` | at most two runs of this client at once, working or waiting for a node; `0` is no limit |
+| `make client-remove NAME=lab-client` | take the access away; runs it started finish; the commits it sent are no longer kept (git drops them after its usual two weeks, so a run still waiting can fetch its commit) |
 | `make test-status` | column FROM says which client started a run |
 
 On the operator machine, `make client-leave` removes its key and settings.
 
-What a client cannot do: change the lab, read another project's secrets, choose `--on-primary`,
-or run `--changed` (that command runs in a working tree, which the primary does not have).
+A limit for every client that has no number of its own is `client_max_runs` in
+`config/local/cluster.conf` (0, the default, is no limit). A request beyond the limit is
+answered "not usable" (exit 94), so the project's helper runs that stage on the operator
+machine instead of queueing it. The limit is checked when a run is asked for: one request that
+names several stages counts as it is submitted, not before.
+
+`run --changed` works from a client: the project's `changed_stages` command runs on the
+operator machine, where the working tree is, and the primary is asked for the stages it names.
+
+What a client cannot do: change the lab, read another project's secrets, read a repository
+back from the primary, or choose `--on-primary`.
 A project used from a client must ship its manifest (`.primary-facilitator/project.conf`);
 secrets and quotas for it stay in the primary's local profile.
 
@@ -108,5 +131,7 @@ SAME_MACHINE=1`.
 |---|---|---|
 | `not usable: the primary at … cannot be reached or refused this client` | primary off, another network, or the key was not added | `make client-check`; on the primary `make client-list` |
 | `a client may ask for: …` | something other than the command used the client's key | the key only serves the command; use a login of your own for a shell |
+| `this machine is a client of the primary at … and holds no cluster of its own` | a cluster command (`make test-*`, `make cluster-*`) typed on an operator machine | run it on the primary; in a project use `primary-facilitator run`, `status`, `logs` |
+| `client … already has N run(s) on the cluster and its limit is N` | the client's limit | wait for a run to end, or on the primary `make client-limit NAME=… MAX_RUNS=…`; the helper has already run the stage locally |
 | `commit … has not reached the primary` | `status` or `logs` before any `discover` or `run` from this client | run `primary-facilitator discover` in the project once |
 | The first run from a client takes long | the whole history of the project is pushed once | later pushes send only new commits |

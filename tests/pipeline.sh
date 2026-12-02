@@ -107,7 +107,7 @@ ok 'each test job is told where the stack is and which shard it is'
 grep -q 'priority land' "$OUT" || fail "a pipeline run is not given the landing priority"
 ok 'a pipeline run goes ahead of other work'
 expect fail 'planned but not applied' 'pipeline-run refuses a pipeline Terraform has not created' make -s pipeline-run NAME=pipeline-1
-[ ! -e "$L/pipelines/pipeline-1.busy" ] || fail "a refused run left the pipeline taken"
+[ ! -e "$L/pipelines/pipeline-1.claim" ] || fail "a refused run left the pipeline taken"
 ok 'a refused run does not leave the pipeline taken'
 if command -v kubectl >/dev/null 2>&1; then
   make -s pipeline-render NAME=pipeline-1 REF=HEAD >/dev/null
@@ -118,6 +118,99 @@ if command -v kubectl >/dev/null 2>&1; then
   grep -q "primary-facilitator/run: pipeline-1-$T" "$OUT" || fail "the stack is not labelled with its run"
   ok "the overlay of a commit takes its images from the cluster registry at the commit's tag, labelled with the run"
 fi
+
+# A run for real, against a cluster that is a script: who holds the pipeline, a run that belongs
+# to the primary, its record, cancelling, a kept stack, a run that is gone.
+mkdir -p "$L/fake-bin"
+cat >"$L/fake-bin/kubectl" <<F
+#!/bin/sh
+echo "\$*" >>"$L/kubectl.calls"
+case "\$*" in
+  *"apply -f -"*) cat >>"$L/applied" ;;
+  *"rollout status"*) [ ! -f "$L/hang" ] || sleep 300 ;;
+  *"items[0].metadata.name"*) echo pod-1 ;;
+  *exitCode*) cat "$L/stage-exit" ;;
+  *".status.phase"*) echo Succeeded ;;
+  *"spec.nodeName"*) echo lab-host-a ;;
+  *" logs "*) echo "output of the stage" ;;
+  *"get all,persistentvolumeclaims"*) cat "$L/leftover" 2>/dev/null ;;
+esac
+exit 0
+F
+chmod +x "$L/fake-bin/kubectl"
+on_cluster() { PATH=$L/fake-bin:$PATH "$@"; }
+pipeline() { NAME=pipeline-1 scripts/pipeline.sh "$@"; }
+git -C "$CO" add -A
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -m stack
+T=$(git -C "$CO" rev-parse HEAD | cut -c1-12)
+sed -i.bak 's/^pipeline_build = .*/pipeline_build = echo images built/' "$P"
+echo applied >"$L/pipelines/pipeline-1.tfstate"
+echo cluster >"$L/state/kubeconfig"
+echo 0 >"$L/stage-exit"
+CLAIM=$L/pipelines/pipeline-1.claim
+free_within() { local i=0; while [ -d "$CLAIM" ] && [ "$i" -lt "$1" ]; do sleep 0.2; i=$((i + 1)); done; [ ! -d "$CLAIM" ]; }
+
+printf 'pipeline_run_minutes = soon\n' >>"$P"
+expect fail 'must be a number of minutes' 'a time limit that is not a number is refused' make -s pipeline-run NAME=pipeline-1 DRY_RUN=1
+sed -i.bak '/^pipeline_run_minutes/d' "$P"
+expect 0 "passed (exit 0)" 'a run goes from build to verdict and is followed to its end' on_cluster make -s pipeline-run NAME=pipeline-1
+grep -q 'images built' "$OUT" && grep -q 'database ready on' "$OUT" && grep -q 'output of the stage' "$OUT" || fail "the run's log does not show its steps"
+ok "the log shows the build, the stack and the stages' output"
+[ ! -d "$CLAIM" ] || fail "a finished run left the pipeline taken"
+ok 'a finished run gives the pipeline back'
+grep -q "pipeline-run: \"pipeline-1-$T\"" "$L/applied" || fail "the test jobs do not carry the run they belong to"
+ok 'the test jobs of a run are marked with it'
+expect 0 "$T .*primary .*passed" 'pipeline-status lists the run with who asked and its verdict' on_cluster make -s pipeline-status NAME=pipeline-1
+grep -q '^pipeline-1 .* free ' "$OUT" || fail "pipeline-status does not say the pipeline is free"
+ok 'pipeline-status says the pipeline is free'
+expect 0 'images built' 'pipeline-logs prints the log of the newest run' make -s pipeline-logs NAME=pipeline-1
+expect 0 'passed (exit 0)' 'pipeline-wait on a run that has ended gives its log and its code' make -s pipeline-wait NAME=pipeline-1
+echo 3 >"$L/stage-exit"
+expect 3 'failed (exit 3)' "a failing stage is the run's exit code" on_cluster pipeline run
+expect 3 'failed (exit 3)' 'pipeline-wait repeats the code of a failed run' pipeline wait
+echo 0 >"$L/stage-exit"
+echo 'deployment.apps/database' >"$L/leftover"
+expect 0 'removing what an earlier run left' 'a run first removes what an earlier one left in the namespace' on_cluster make -s pipeline-run NAME=pipeline-1
+rm -f "$L/leftover"
+
+# Two requests in the same moment: one gets the pipeline. The stack never becomes ready here, so
+# the run that got it stays at that step.
+touch "$L/hang"
+(on_cluster make -s pipeline-run NAME=pipeline-1 WAIT=0 >"$L/first" 2>&1 || true) &
+(on_cluster make -s pipeline-run NAME=pipeline-1 WAIT=0 >"$L/second" 2>&1 || true) &
+wait
+[ "$(cat "$L/first" "$L/second" | grep -c 'is testing commit')" = 1 ] || fail "two requests at once did not end with exactly one run: $(cat "$L/first" "$L/second")"
+ok 'of two requests in the same moment exactly one gets the pipeline'
+grep -q 'is taken\|taken this moment' "$L/first" "$L/second" || fail "the request that lost was not told who holds the pipeline"
+ok 'the other is told the pipeline is taken'
+i=0; until [ "$(awk -F' = ' '$1 == "step" { print $2 }' "$CLAIM/info" 2>/dev/null)" = stack ] || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
+expect 0 "pipeline-1 .* running .*$T .*primary .* stack" 'pipeline-status shows who holds it, for which commit and at which step' make -s pipeline-status
+expect 0 ' running ' 'pipeline-list says the pipeline is taken' make -s pipeline-list
+expect fail "is taken: commit $T, asked for by primary" 'a run is refused while another holds the pipeline, with who and since when' on_cluster make -s pipeline-run NAME=pipeline-1
+expect fail 'a run is working on pipeline-1' 'pipeline-release refuses while a run is working' on_cluster make -s pipeline-release NAME=pipeline-1
+expect fail 'a run is working on pipeline-1' 'pipeline-remove refuses while a run is working' make -s pipeline-remove NAME=pipeline-1 CONFIRM=yes
+kill -0 "$(awk -F' = ' '$1 == "pid" { print $2 }' "$CLAIM/info")" || fail "the run did not outlive the command that started it"
+ok 'the run goes on after the command that asked for it has ended'
+expect 0 'pipeline-1 is free' 'pipeline-cancel stops the run and gives the pipeline back' on_cluster make -s pipeline-cancel NAME=pipeline-1
+grep -q "delete jobs -l primary-facilitator/pipeline-run=pipeline-1-$T" "$L/kubectl.calls" || fail "a cancelled run left its test jobs"
+ok "a cancelled run's test jobs are removed"
+expect 130 'cancelled (exit 130)' 'a cancelled run is recorded as cancelled, not as a failure' pipeline wait
+expect fail 'is free; nothing to cancel' 'pipeline-cancel on a free pipeline says so' make -s pipeline-cancel NAME=pipeline-1
+rm -f "$L/hang"
+
+# A kept stack keeps the pipeline; a run that is gone is taken over.
+expect 0 'stays taken' 'KEEP=1 leaves the stack up and the pipeline taken' on_cluster make -s pipeline-run NAME=pipeline-1 KEEP=1
+expect 0 ' kept ' 'pipeline-status shows the kept stack' make -s pipeline-status
+expect fail 'holds a stack that was kept' 'a run is refused while a kept stack holds the pipeline' on_cluster make -s pipeline-run NAME=pipeline-1
+expect fail 'no run is working' 'pipeline-cancel points a kept stack to pipeline-release' make -s pipeline-cancel NAME=pipeline-1
+expect 0 'pipeline-1 is free' 'pipeline-release removes the kept stack and gives the pipeline back' on_cluster make -s pipeline-release NAME=pipeline-1
+mkdir "$CLAIM"
+printf 'commit = 0000000000000000000000000000000000000001\ntag = 000000000001\nclient = lab-client\nsince = 1\nstep = stack\nrecord = gone\npid = 999999\n' >"$CLAIM/info"
+expect 0 ' abandoned .*lab-client' 'a pipeline held by a run that is gone is shown as abandoned' make -s pipeline-status
+expect 0 'left taken by a run that is gone' 'the next run takes an abandoned pipeline over' on_cluster make -s pipeline-run NAME=pipeline-1
+free_within 50 || fail "the pipeline was not given back"
+rm -f "$L/pipelines/pipeline-1.tfstate" "$L/state/kubeconfig"
+rm -rf "$L/pipelines/pipeline-1/runs"
 
 # measured speed steers the proposal
 mkdir -p "$L/state/nodes"

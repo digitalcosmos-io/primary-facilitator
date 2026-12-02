@@ -58,7 +58,8 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
 | `runners/docker/` | Docker runner (planned) |
 | `terraform/pipeline/` | the only Terraform here: the standing part of a pipeline (namespace, quota, division, node marks); see `docs/findings/pipelines-across-nodes.md` |
-| `docs/runbooks/08-operator-machines.md` | clients (operator machines that use the cluster through the primary), tmux sessions, moving the primary |
+| `docs/runbooks/08-operator-machines.md` | clients (operator machines that use the cluster through the primary), their limit on runs, tmux sessions, moving the primary |
+| `docs/runbooks/07-pipelines.md`, `docs/findings/pipelines-across-nodes.md` | pipelines: dividing a stack among nodes, the claim on a pipeline in use, a run owned by the primary; the finding's "Open" list is what is not built |
 | `consumer/` | the kit a project copies: helper, make fragment, agent instructions, graph node |
 | `bin/primary-facilitator` | the command a project's workflow uses (contract 1); Python, standard library only |
 | `Makefile`, `make/<group>.mk` | operator commands, one file per group; `make help` lists them |

@@ -16,6 +16,7 @@ dev-test: ## Run the tests: primary-* in a temporary directory, node-* against d
 	@tests/test-run.sh
 	@tests/cli.sh
 	@tests/client.sh
+	@tests/client-ssh.sh
 	@tests/consumer.sh
 	@tests/image.sh
 	@tests/node-enrolment.sh

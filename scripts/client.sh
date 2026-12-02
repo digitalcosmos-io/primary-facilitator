@@ -10,6 +10,21 @@ set -euo pipefail
 AUTHORIZED=${PRIMARY_FACILITATOR_AUTHORIZED_KEYS:-$HOME/.ssh/authorized_keys}
 MARK='primary-facilitator-client'
 
+# limit_of NAME — "N" from the client's own line, "N (default)" from client_max_runs, or "-".
+limit_of() {
+  local own all
+  own=$(conf_get "client.$1.max_runs") all=$(conf_get client_max_runs)
+  if [ -n "$own" ]; then printf '%s' "$own"; elif [ "${all:-0}" != 0 ]; then printf '%s (default)' "$all"; else printf '%s' -; fi
+}
+
+# set_limit — record MAX_RUNS for the client NAME in the configuration file.
+set_limit() {
+  [[ ${MAX_RUNS:-} =~ ^[0-9]+$ ]] || die "MAX_RUNS must be a number of runs; 0 is no limit: ${MAX_RUNS:-}"
+  if dry; then plan @local "set client.$NAME.max_runs = $MAX_RUNS in $CONF"; return; fi
+  ensure_local
+  conf_set "client.$NAME.max_runs" "$MAX_RUNS"
+}
+
 need_name() {
   [ -n "${NAME:-}" ] || die "add NAME=<the client's name>"
   [[ $NAME =~ ^[a-z0-9][a-z0-9-]{0,62}$ ]] || die "NAME must be lowercase letters, digits and '-': $NAME"
@@ -25,34 +40,62 @@ cmd_client_add() {
   [[ $key =~ ^(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9-]+)\ [A-Za-z0-9+/=]+ ]] || die "CLIENT_KEY is not a public SSH key"
   blob=$(printf '%s' "$key" | awk '{print $1, $2}')
   line="restrict,command=\"$ROOT/bin/primary-facilitator serve $NAME\" $blob $MARK:$NAME"
-  if dry; then plan @local "add to $AUTHORIZED: $line"; return; fi
+  [ -z "${MAX_RUNS:-}" ] || [[ $MAX_RUNS =~ ^[0-9]+$ ]] || die "MAX_RUNS must be a number of runs; 0 is no limit: $MAX_RUNS"
+  if dry; then plan @local "add to $AUTHORIZED: $line"; [ -z "${MAX_RUNS:-}" ] || set_limit; return; fi
   mkdir -p "${AUTHORIZED%/*}" && chmod 700 "${AUTHORIZED%/*}"
   touch "$AUTHORIZED" && chmod 600 "$AUTHORIZED"
   ! grep -q " $MARK:$NAME\$" "$AUTHORIZED" || die "a client named $NAME exists; make client-remove NAME=$NAME first"
   ! grep -qF "$blob" "$AUTHORIZED" || die "this key is already allowed on this machine (as a client or as a login key); a client needs a key of its own"
   printf '%s\n' "$line" >>"$AUTHORIZED"
+  [ -z "${MAX_RUNS:-}" ] || set_limit
   say "client $NAME may now use this primary's cluster: discover, capacity, run, status, logs, wait, cancel"
+  say "runs at once: $(limit_of "$NAME" | sed 's/^-$/no limit (make client-limit NAME='"$NAME"' MAX_RUNS=<n>)/')"
   say "On that machine: make client-check"
 }
 
 cmd_client_list() {
   if dry; then plan @local "read-only: the client lines of $AUTHORIZED"; return; fi
-  printf '%-20s %-14s %s\n' CLIENT KEY PROJECTS_SENT
+  printf '%-20s %-14s %-5s %-14s %s\n' CLIENT KEY RUNS LIMIT PROJECTS_SENT
   [ -f "$AUTHORIZED" ] || return 0
-  local name kind sent
+  local name kind sent runs
   while read -r kind name; do
     sent=$(for d in "$STATE"/sources/*/; do [ -d "$d.git" ] || continue; git -C "$d" rev-parse -q --verify "refs/primary-facilitator/$name" >/dev/null 2>&1 && basename "$d"; done | tr '\n' ' ')
-    printf '%-20s %-14s %s\n' "$name" "$kind" "${sent:--}"
+    # Runs of this client that are working or waiting for a node; "-" when no cluster answers.
+    runs=-
+    [ ! -f "$KUBECONFIG_FILE" ] || runs=$(kc --request-timeout=5s get jobs -A -l "$LABEL/client=$name" -o jsonpath='{range .items[?(@.status.active)]}x{end}' 2>/dev/null | wc -c || echo -)
+    printf '%-20s %-14s %-5s %-14s %s\n' "$name" "$kind" "$runs" "$(limit_of "$name")" "${sent:--}"
   done < <(awk -v m="$MARK:" '{ n = $NF } index(n, m) == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-)/) k = $i; print k, substr(n, length(m) + 1) }' "$AUTHORIZED")
 }
 
 cmd_client_remove() {
   need_name
-  if dry; then plan @local "remove the line ending in $MARK:$NAME from $AUTHORIZED"; return; fi
+  local d forgotten=''
+  if dry; then plan @local "remove the line ending in $MARK:$NAME from $AUTHORIZED, its limit from $CONF and the commits it sent from $STATE/sources"; return; fi
   [ -f "$AUTHORIZED" ] && grep -q " $MARK:$NAME\$" "$AUTHORIZED" || die "no client named $NAME"
   grep -v " $MARK:$NAME\$" "$AUTHORIZED" >"$AUTHORIZED.primary-facilitator-tmp" || true
   cat "$AUTHORIZED.primary-facilitator-tmp" >"$AUTHORIZED" && rm -f "$AUTHORIZED.primary-facilitator-tmp"
+  if [ -f "$CONF" ] && [ -n "$(conf_get "client.$NAME.max_runs")" ]; then
+    grep -v "^[[:space:]]*client\.$NAME\.max_runs[[:space:]]*=" "$CONF" >"$CONF.tmp" || true
+    cat "$CONF.tmp" >"$CONF" && rm -f "$CONF.tmp"
+  fi
+  # What the client sent is no longer named by anything here. The commits themselves stay until
+  # git's own housekeeping drops them (two weeks by default), so a run of them that is still
+  # waiting for a node can fetch its commit.
+  for d in "$STATE"/sources/*/; do
+    [ -d "$d.git" ] && git -C "$d" rev-parse -q --verify "refs/primary-facilitator/$NAME" >/dev/null 2>&1 || continue
+    git -C "$d" update-ref -d "refs/primary-facilitator/$NAME"
+    forgotten="$forgotten$(basename "$d") "
+  done
   say "client $NAME removed; runs it started stay until they end (make test-status)"
+  [ -z "$forgotten" ] || say "the commits it sent are no longer kept: ${forgotten% }"
+}
+
+cmd_client_limit() {
+  need_name
+  [ -n "${MAX_RUNS:-}" ] || die "usage: make client-limit NAME=$NAME MAX_RUNS=<runs at once; 0 is no limit>"
+  dry || { [ -f "$AUTHORIZED" ] && grep -q " $MARK:$NAME\$" "$AUTHORIZED"; } || die "no client named $NAME (make client-list)"
+  set_limit
+  dry || say "client $NAME: $([ "$MAX_RUNS" = 0 ] && echo 'no limit on runs at once' || echo "at most $MAX_RUNS run(s) at once; a request beyond that is answered 'not usable' and the project runs the stage locally")"
 }
 
 # The three below run on the operator machine and are done by the command itself, which needs
@@ -67,8 +110,9 @@ case ${1:-} in
   add) cmd_client_add ;;
   list) cmd_client_list ;;
   remove) cmd_client_remove ;;
+  limit) cmd_client_limit ;;
   init) cmd_client_init ;;
   check) "$ROOT/bin/primary-facilitator" client check ;;
   leave) if dry; then plan @local "remove this machine's client key and settings"; else "$ROOT/bin/primary-facilitator" client leave; fi ;;
-  *) die "usage: $0 add|list|remove|init|check|leave" ;;
+  *) die "usage: $0 add|list|remove|limit|init|check|leave" ;;
 esac

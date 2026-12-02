@@ -62,15 +62,15 @@
    "@type": "okf:Subsystem",
    "label": "A test stack divided among nodes",
    "status": "written",
-   "description": "For a stack larger than one machine: the project declares its services, the operator divides them among unequal nodes in a dialog, Terraform keeps the standing part, an overlay pins each service to its node. Running a commit through a pipeline is not built.",
+   "description": "For a stack larger than one machine: the project declares its services, the operator divides them among unequal nodes in a dialog, Terraform keeps the standing part, an overlay pins each service to its node. One commit goes through at a time: images, stack, test stages, one verdict, stack removed. A pipeline in use is held by a claim (who asked, which commit, since when, which step); the run belongs to the primary, is started detached, has a time limit, a kept log and a recorded verdict, and is watched and stopped with pipeline-status, -wait, -logs, -cancel and -release. A whole run passed on a lab with a demonstration stack; the claim and the detached run are tested against a cluster that is a script. Not built: a queue of requests, a request through the primary-facilitator command (so from a client), nodes that really belong to their pipeline (runners and ordinary jobs are not kept apart, so two pipelines are not isolated), a plan that counts the runners that fit, secrets for the stack, removal of a run's images.",
    "source": "docs/findings/pipelines-across-nodes.md"
   },
   {
    "@id": "primary-facilitator:OperatorMachines",
    "@type": "okf:Subsystem",
-   "label": "Operator machines, sessions and a movable primary",
+   "label": "Operator machines (clients), sessions and a movable primary",
    "status": "written",
-   "description": "Machines that use the cluster through the primary without being part of it: a restricted key, the commit travelling with the request, tmux sessions, restoring the configuration on a new primary. Tested without a network.",
+   "description": "The three kinds of machine: the primary owns the lab (cluster credentials, registry, runs); nodes lend processor and memory; operator machines are where people and their agent sessions work. An operator machine is a client: it holds no cluster credentials and never talks to a node. Work for the cluster is passed to the primary over one SSH key restricted to the serve command, the commit travelling with the request; the primary reads the project's manifest from that commit and answers discover, capacity, run, status, logs, wait and cancel. run --changed runs the project's listing on the client and asks for the stages it names. A client may have a limit on its runs at once (beyond it: not usable, so the project runs locally). client-remove stops keeping what the client sent. Also here: tmux sessions, and restoring the configuration on a new primary. Tested over a real SSH connection to a disposable host; not yet run between two machines of a lab. Open: a pipeline run cannot be asked for from a client; a project run both from the primary's checkout and by clients shares one source service.",
    "source": "docs/runbooks/08-operator-machines.md"
   },
   {

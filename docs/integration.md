@@ -93,6 +93,7 @@ field names and the exit codes are the contract and change only with its number.
 | `primary-facilitator capacity` | Per node: allocatable and free. Per stage: sizes, which one a run would get now, how many runs can start now (`runs_now`). For the primary itself: CPUs and memory free for local work | 0 |
 | `primary-facilitator run <stage> [--ref R] [--size S] [--priority P] [--detach]` | Submits one stage of one commit and follows it; `--detach` submits and returns the run id | the stage's own code |
 | `primary-facilitator run --changed` | Runs the stages the project's own `changed_stages` command names for this commit, side by side where they do not need each other; nothing named is "nothing to run" | the first failing stage's code · 0 |
+| `primary-facilitator run --stages A,B` | Runs just the named stages, in the order their needs allow; a stage they need that is not named is taken as passed. What a client sends after running `changed_stages` itself | the first failing stage's code · 0 |
 | `primary-facilitator wait <run>` | Follows a run submitted earlier to its end | the stage's own code |
 | `primary-facilitator status` · `logs <run>` · `cancel <run>` | Runs of this project; the full log of a run, also after it finished | 0 |
 | `primary-facilitator version` · `doctor` | The installation and its contract number; its health | 0 · 1 |
@@ -211,8 +212,13 @@ A stage is one pod on one node. A project whose test stack needs more than a mac
 declares its services in the profile and ships the stack as cluster manifests; the operator
 divides the services among the nodes of their lab as a **pipeline**
 ([runbook 7](runbooks/07-pipelines.md)). The project still decides what the stack is and what
-the tests are; the facilitator decides nothing but where there is room. Running a commit
-through a pipeline is not part of contract 1 yet.
+the tests are; the facilitator decides nothing but where there is room.
+
+A pipeline tests one commit at a time. Whoever uses it holds a claim that says who asked, for
+which commit, since when and at which step; a second request is refused and told so. The run
+belongs to the primary and goes on when the terminal that asked for it is gone. Running a
+commit through a pipeline is started with `make pipeline-run` on the primary; it is not part
+of contract 1 yet, so a project's workflow or a client cannot ask for it through the command.
 
 ## What stays out
 

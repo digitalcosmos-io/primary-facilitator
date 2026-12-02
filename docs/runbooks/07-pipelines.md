@@ -67,11 +67,42 @@ stage.integration.shards = 4
 | # | Run | You should see |
 |---|---|---|
 | 1 | `make pipeline-run NAME=pipeline-1 DRY_RUN=1` | The plan: build, apply, wait, each test job with its shard, removal |
-| 2 | `make pipeline-run NAME=pipeline-1` | `building the images`, `<service> ready on <node>` per service, `the stack is up`, each job's log, `PASSED` or `FAILED`, `removing the stack` |
+| 2 | `make pipeline-run NAME=pipeline-1` | `pipeline-1 taken for commit …`, `building the images`, `<service> ready on <node>` per service, `the stack is up`, each job's log, `removing the stack`, then `passed`, `failed`, `not-prepared`, `timed-out` or `cancelled` with the exit code |
 
-`REF=<commit>` tests another commit than the checkout's `HEAD`. `KEEP=1` leaves the stack up
-after the run. The exit code is the stages' verdict; **96** means the stack could not be built,
-applied or made ready, which is not a test failure.
+`REF=<commit>` tests another commit than the checkout's `HEAD`. The exit code is the stages'
+verdict; **96** means the stack could not be built, applied or made ready, which is not a test
+failure; **93** that the run passed its time limit; **130** that it was cancelled.
+
+## Who holds a pipeline, and a run that outlives your terminal
+
+A pipeline tests one commit at a time, so whoever uses it holds a **claim** on it: who asked,
+for which commit, since when, at which step. Two requests in the same moment cannot both get
+it; the one that loses is told who holds the pipeline.
+
+The run belongs to the primary, not to the terminal that asked: `make pipeline-run` starts it
+detached and then only follows its log. Ctrl-C, a closed terminal or a lost connection stop
+the following and leave the run alone.
+
+| Run | For |
+|---|---|
+| `make pipeline-status` | every pipeline: `free`, `running`, `kept` or `abandoned`, the commit, who asked, since when, the step (`building`, `stack`, `testing: …`, `removing`) |
+| `make pipeline-status NAME=pipeline-1` | the same, and its last ten runs with who asked, the verdict and the seconds |
+| `make pipeline-run NAME=pipeline-1 WAIT=0` | start a run and come back at once |
+| `make pipeline-wait NAME=pipeline-1` | follow the run to its end and exit with its code; for a run that has ended (`RUN=…` from the status table, or the newest), its log and its code |
+| `make pipeline-logs NAME=pipeline-1` | the log of the newest run, or `RUN=…` |
+| `make pipeline-cancel NAME=pipeline-1` | stop the run: its build, its test jobs and its stack go, the pipeline is free |
+| `make pipeline-release NAME=pipeline-1` | give back a pipeline nobody works on: a kept stack, or a run that is gone |
+
+- **A time limit for the whole run**: `pipeline_run_minutes` in the profile (default 120),
+  build and stages included. A run past it is stopped like a cancelled one and recorded as
+  `timed-out`, so a build that hangs does not hold the pipeline against everyone waiting.
+- **`KEEP=1`** leaves the stack up after the run *and the pipeline taken* (`kept`), so the next
+  run cannot start on top of it. `make pipeline-release` removes the stack and frees it.
+- **A fresh stack every time**: before it applies anything, a run removes whatever an earlier
+  run left in the pipeline's namespace.
+- **`abandoned`** is a claim whose run is gone (the primary was restarted). The next
+  `pipeline-run` takes it over and says so; `pipeline-release` frees it without running.
+- Logs and verdicts are kept under `config/local/pipelines/<name>/runs/`.
 
 ## Let measured speed steer the proposal
 
@@ -108,6 +139,10 @@ namespace with everything in it and the marks on the nodes, and deletes the save
 
 | You see | Do |
 |---|---|
+| `pipeline-1 is taken: commit …, asked for by …, at step: …` | Another run holds it. `make pipeline-wait NAME=pipeline-1` to follow it, or `make pipeline-cancel` if it should stop |
+| `pipeline-1 holds a stack that was kept (KEEP=1)` | `make pipeline-release NAME=pipeline-1` |
+| `the run took longer than … min (pipeline_run_minutes)` | Read `make pipeline-logs NAME=pipeline-1` for the step that hung; raise `pipeline_run_minutes` in the profile if the run is simply long |
+| `the run ended without recording a verdict` | The run's process was killed hard (a restart of the primary). `make pipeline-release NAME=pipeline-1`, then run again |
 | `the profile declares no service.<name>.cpus / .memory` | Add the `service.*` lines to the profile |
 | `NOT PLACED: <service> … fits on no node` | Make the service smaller in the profile, move others to make room, or add a machine |
 | `refused: … needs … ; <node> has … left` | The move does not fit; the numbers say by how much |

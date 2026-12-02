@@ -17,7 +17,9 @@ had. `make node-prepare UNDO=1` removes the unit.
 `primary-facilitator-client:<name>`, with `restrict` and a forced command. That key cannot open
 a shell or forward anything. It can push commits into the primary's copy of a project and ask
 for runs of them: so a client can make the lab **run code of its choosing**, as any operator
-can. Give a key only to a machine you would let run jobs. `make client-remove` deletes the line.
+can. Give a key only to a machine you would let run jobs. It cannot read a repository back,
+so one client never gets another's commits. `make client-limit` bounds how many runs a client
+has at once. `make client-remove` deletes the line and stops keeping the commits the client sent.
 
 ## What it does to your machines, and what that means
 

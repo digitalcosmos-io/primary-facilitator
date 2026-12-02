@@ -63,7 +63,7 @@ setting() {
 export -n NAME ADDR SSH_USER ROLE RESERVE_CPU RESERVE_MEM NODE DRY_RUN SUDO_RULE PRIMARY_ADDR \
   PRIMARY_SCHEDULABLE K3S_VERSION K3S_CHANNEL CLUSTER_CIDR SERVICE_CIDR CONFIRM AGENT_CLI CODE_HOST_CLI \
   REGISTRY_PORT IMAGE_CACHE_PORT PRIMARY_MIN_FREE_DISK BIN_DIR TO ON_PRIMARY STAGES IMAGE AS NODES ACCEPT KEEP SHOW LEVEL FAN_WORK_PERCENT FAN_AUTO UNDO NODE_TOOLS NODE_CPU_GOVERNOR PROJECT CHECKOUT REPOSITORY FORCE REF STAGE SIZE PRIORITY \
-  WAIT RUN RUN_TTL_HOURS CLIENT_KEY PRIMARY PORT FROM SAME_MACHINE PROMPT DIR 2>/dev/null || true
+  WAIT RUN RUN_TTL_HOURS CLIENT_KEY MAX_RUNS PRIMARY PORT FROM SAME_MACHINE PROMPT DIR 2>/dev/null || true
 
 DRY_RUN=${DRY_RUN:-0}
 NODE=${NODE:-}
@@ -120,8 +120,21 @@ row() { # STATUS CHECK DETAIL
 }
 have() { command -v "$1" >/dev/null 2>&1; }
 
+# client_of — the primary this machine is a client of, or nothing (make client-init).
+client_of() {
+  local file=${PRIMARY_FACILITATOR_ENDPOINT:-${XDG_CONFIG_HOME:-$HOME/.config}/primary-facilitator/endpoint.json}
+  [ -f "$file" ] || return 0
+  sed -n 's/.*"remote": *"\([^"]*\)".*/\1/p' "$file" | head -n 1
+}
+
 kc() {
-  [ -f "$KUBECONFIG_FILE" ] || die "no kubeconfig at $KUBECONFIG_FILE; run make cluster-init"
+  if [ ! -f "$KUBECONFIG_FILE" ]; then
+    # An operator machine holds no cluster credentials: work for the cluster goes to the primary.
+    local served_by
+    served_by=$(client_of)
+    [ -z "$served_by" ] || die "this machine is a client of the primary at $served_by and holds no cluster of its own: run this command on the primary; from a project here use primary-facilitator discover | capacity | run | status | logs | wait | cancel, which are passed to it"
+    die "no kubeconfig at $KUBECONFIG_FILE; run make cluster-init"
+  fi
   if command -v kubectl >/dev/null; then kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"
   else k3s kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"; fi
 }

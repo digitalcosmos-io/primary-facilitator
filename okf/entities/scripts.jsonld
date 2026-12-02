@@ -242,10 +242,28 @@
    "label": "client.sh",
    "kind": "test",
    "path": "tests/client.sh",
-   "description": "Test of operator machines as clients: the key line on the primary, the client's settings, a command passed to the primary with its commit, what serve refuses, restore, sessions.",
+   "description": "Test of operator machines as clients: the key line on the primary, the client's settings, a command passed to the primary with its commit, run --changed, the limit on runs, what serve refuses, removal, restore, sessions.",
    "subsystem": "primary-facilitator:DevGates",
    "partOf": "primary-facilitator:DirTests",
    "source": "tests/client.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptClient"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:TestClientSsh",
+   "@type": "okf:Entity",
+   "label": "client-ssh.sh",
+   "kind": "test",
+   "path": "tests/client-ssh.sh",
+   "description": "Test of a client and its primary over a real SSH connection: a disposable SSH host is the primary; what the restricted key lets through and what it refuses.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/client-ssh.sh",
    "verify": "make dev-lint dev-test",
    "relatesTo": [
     {

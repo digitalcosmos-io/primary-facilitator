@@ -137,7 +137,7 @@
    "label": "08-operator-machines.md",
    "kind": "document",
    "path": "docs/runbooks/08-operator-machines.md",
-   "description": "Operator machines as clients of the primary, agent sessions in tmux, and moving the primary to another machine.",
+   "description": "The three kinds of machine and where cluster work goes; operator machines as clients of the primary, a limit on a client's runs, run --changed from a client; agent sessions in tmux; moving the primary to another machine.",
    "subsystem": "primary-facilitator:OperatorMachines",
    "source": "docs/runbooks/08-operator-machines.md"
   },
@@ -147,7 +147,7 @@
    "label": "07-pipelines.md",
    "kind": "document",
    "path": "docs/runbooks/07-pipelines.md",
-   "description": "Dividing a project's test stack among the machines: the profile lines, the dialog, applying with Terraform, a second pipeline, removal.",
+   "description": "Dividing a project's test stack among the machines: the profile lines, the dialog, applying with Terraform, one commit through a pipeline; who holds a pipeline (the claim), a run that outlives the terminal, status, wait, logs, cancel, release, the time limit; a second pipeline, removal.",
    "subsystem": "primary-facilitator:Pipelines",
    "source": "docs/runbooks/07-pipelines.md"
   },
@@ -217,7 +217,7 @@
    "label": "pipelines-across-nodes.md",
    "kind": "document",
    "path": "docs/findings/pipelines-across-nodes.md",
-   "description": "A test stack larger than any one machine, and the pipeline that divides it among nodes with the operator.",
+   "description": "A test stack larger than any one machine, and the pipeline that divides it among nodes with the operator; one commit through a pipeline; its Open list is what is not built (queue, requests from clients, isolation of nodes, a plan that counts runners).",
    "subsystem": "primary-facilitator:Pipelines",
    "source": "docs/findings/pipelines-across-nodes.md"
   },

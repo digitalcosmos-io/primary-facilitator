@@ -1,7 +1,9 @@
 # Finding: a test stack too large for one machine, and the pipeline that divides it
 
-**Status: read from one real project's Compose files; the first half of the design is built and
-tested without a cluster; nothing has run on a lab yet.** Why "one stage, one pod, one node"
+**Status: read from one real project's Compose files; built; a whole run passed on a lab with a
+demonstration stack of public images. A stack of a project's own images has not run. The claim
+on a pipeline and the run owned by the primary are tested against a cluster that is a script,
+not yet on a lab.** Why "one stage, one pod, one node"
 stops being enough, what a pipeline is, and what is the tool's and what is the project's.
 
 ## What was found
@@ -97,8 +99,12 @@ either: it lives for one run.
 
 `make pipeline-run NAME=<pipeline> [REF=…]`, on the primary:
 
-1. **Takes the pipeline.** One commit at a time; a second run is refused and told which commit
-   holds it.
+1. **Takes the pipeline.** One commit at a time, by a claim made in one step: who asked, which
+   commit, since when, at which step. A second run is refused and told all of that. The run
+   itself belongs to the primary: it is started detached, its log and verdict are kept, and it
+   has a time limit as a whole (`pipeline_run_minutes`). `pipeline-status`, `pipeline-wait`,
+   `pipeline-logs`, `pipeline-cancel` and `pipeline-release` are how it is watched and stopped.
+   Before it starts anything it removes what an earlier run left in the namespace.
 2. **Builds the images**, if the profile has `pipeline_build`: the project's own command, in a
    clean checkout of the commit, told where to push and under which tag.
 3. **Starts the stack**: the manifests *of that commit*, through the overlay, into the
@@ -110,8 +116,9 @@ either: it lives for one run.
    side by side, each told its number.
 5. **One verdict**: the exit code of the stages. A stack that cannot be built, applied or made
    ready is exit 96 (could not prepare), never a test failure.
-6. **Removes the stack**, whatever happened, including after an interrupt. `KEEP=1` leaves it
-   up to look at.
+6. **Removes the stack**, whatever happened, including after a cancel or the time limit, whose
+   test jobs go too. `KEEP=1` leaves it up to look at and the pipeline taken until
+   `pipeline-release`.
 
 The test jobs are the jobs that already exist, so sizes, logs, the retry after running out of
 memory and the reserved exit codes are the same.
@@ -129,12 +136,26 @@ a run as a plan.
   dialog on the real nodes, `pipeline-apply` (six resources), the stack started with each
   service on the node of the division, three shards on three machines, the stack removed. The
   shards themselves failed with exit 90 for a reason outside pipelines (the primary had lost
-  its routes on the cluster's network after its interface went down; runbook 6), so a passing
-  verdict and a stack built from a project's own images are still unproven.
+  its routes on the cluster's network after its interface went down; runbook 6). A later run
+  of the demonstration stack passed. A stack built from a project's own images is still
+  unproven.
 - A node that is off or held back is not offered to the dialog (met on that run).
 - The stack gets no secrets: a service that needs a credential has no way to receive one yet.
-- A run started through the `primary-facilitator` command (so a project's workflow can ask for
-  it) is not built; today the operator starts it with make.
+- A run started through the `primary-facilitator` command (so a project's workflow, or an
+  operator machine that is a client, can ask for it) is not built; today it is started with
+  make on the primary. The claim already records who asked.
+- A request for a taken pipeline is refused, not queued: no order between operators, no joining
+  of two requests for one commit, no choice of the first free pipeline.
+- **The mark on a node does nothing yet.** Ordinary jobs still land on a pipeline's nodes, and a
+  pipeline's test runners are ordinary jobs that can land on another pipeline's nodes. The
+  quota of the pipeline's namespace covers the stack only. Two pipelines are therefore not
+  isolated from each other.
+- The division levels memory across the nodes; it does not show how many test runners of each
+  stage size the remainder holds, and it counts what a node offers, not what is free.
+- A run does not check that the nodes of the division are up before it starts the stack.
+- The images a run pushes at the commit's tag are never removed from the registry.
+- The claim, the detached run, cancel, the kept stack and the time limit are tested against a
+  cluster that is a script (`tests/pipeline.sh`); none of it has run on a lab.
 - Only the first container of a workload is given the service's size.
 - Numbers: how long image builds and stack start-up take against the time the suites save.
 - Whether a node may be shared between a pipeline and ordinary jobs when the pipeline is idle.

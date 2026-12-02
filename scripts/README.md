@@ -1,18 +1,28 @@
 # Scripts
 
-Run on the primary facilitator, one script per `make` group; see `docs/cluster-bootstrap.md`.
+Run on the primary facilitator, one script per `make` group (`make/<group>.mk`); `make help`
+lists the commands. Procedures: `docs/runbooks/`.
 
 ```
-primary.sh        primary-*: local configuration, fleet key, readiness of this machine
-node.sh           node-*: record machines, enrol them over SSH, check, forget
+primary.sh        primary-*: local configuration, fleet key, readiness of this machine, backup, restore
+node.sh           node-*: record machines, enrol them over SSH, check, prepare, benchmark, power, forget
+cluster.sh        cluster-*: install, join, inspect and remove the k3s test cluster; registry; usage
 project.sh        project-*: register a project, check it against the contract, prepare the cluster
-test.sh           test-*: run a commit's stages as jobs on the cluster; status, logs, cancel, queue
 image.sh          image-*: build the test-job image from the profile, push it to the cluster registry
-cluster.sh        cluster-*: install, join, inspect and remove the k3s test cluster
-lib/common.sh     shared: local configuration, SSH transport, dry-run, node selection
-lib/project.sh    shared by project.sh, image.sh and test.sh: reading a profile, stage sizes, node capacity
+test.sh           test-*: run a commit's stages as jobs on the cluster; status, logs, wait, cancel, queue
+pipeline.sh       pipeline-*: divide a stack among nodes, apply, render; one commit through a pipeline as
+                  a run of the primary; the claim on a pipeline; status, wait, logs, cancel, release
+pipeline-plan.py  the division dialog behind pipeline-plan
+client.sh         client-*: operator machines that use the cluster through the primary: add, limit,
+                  list, remove (on the primary); init, check, leave (on the operator machine)
+session.sh        session-*: agent sessions in tmux that outlive a terminal
+wake.py           wake a machine over the network
+check-okf.py      the gate over the knowledge graph (make dev-okf)
+lib/common.sh     shared: local configuration, SSH transport, dry-run, node selection, cluster access
+lib/project.sh    shared by project.sh, image.sh, test.sh and pipeline.sh: reading a profile, stage
+                  sizes, node capacity
 ```
 
-Node-side helpers are not implemented yet. Planned: `node-check.sh` (is this machine reachable and fit to work:
-tmux, agent CLI, sign-ins, memory, disk) and, from phase 2, `node-bootstrap.sh` (install Docker
-and prerequisites on a fresh Ubuntu LTS server).
+The command a project's workflow uses is `bin/primary-facilitator` (Python, standard library
+only); it calls these scripts. On an operator machine that is a client it passes the request
+to the primary instead.

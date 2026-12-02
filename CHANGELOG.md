@@ -18,7 +18,11 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **Operator machines**: `client-*` let another machine (macOS included) use the cluster through the
   primary over one restricted SSH key, its commit travelling with the request; `session-*` keep an
   agent running in tmux; `primary-restore` moves the configuration to a new primary. `status` says
-  which machine started a run. Tested without a network, not yet run between two machines.
+  which machine started a run. A client may be given a limit on its runs at once (`client-limit`,
+  `client_max_runs`); `run --changed` works from a client, the listing running where the tree is;
+  `run --stages A,B`; `client-remove` stops keeping what the client sent; a cluster command on a
+  client says it belongs on the primary. Tested over a real SSH connection to a disposable host
+  (`tests/client-ssh.sh`), not yet run between two machines of a lab.
 - **Projects**: a `key = value` profile, a check against the project contract, a namespace with a
   quota on requests, secret files loaded by name, a read-only source service for unpushed commits.
 - **Runs**: a runner image built from the profile; one stage of one commit as one job, with a
@@ -40,6 +44,11 @@ First usable shape, exercised on one lab of a primary and four machines.
   the standing part with Terraform, and `pipeline-run` takes one commit through: its images,
   its stack on those nodes, the test stages against it, one verdict, the stack removed. A stage
   can be cut into shards (`stage.<name>.shards`). None of this has run on a lab yet.
+- **A pipeline is claimed while it is used**: the claim is taken in one step and says who asked,
+  for which commit, since when and at which step. A run belongs to the primary and outlives the
+  terminal that asked for it; it has a time limit (`pipeline_run_minutes`), a kept log and a
+  recorded verdict. `pipeline-status`, `pipeline-wait`, `pipeline-logs`, `pipeline-cancel`,
+  `pipeline-release`. A kept stack keeps the pipeline; a run first removes what an earlier one left.
 
 - **Measured machines**: `node-benchmark` records each machine's speed per core, with all cores,
   memory throughput, disk and network, using sysbench, fio and iperf3 already installed there.

@@ -25,10 +25,11 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
 | The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | done: a first project runs a stage through it on the cluster |
 | Pipelines: a project's stack divided among the machines, service by service | done with a demonstration stack; a stack of a project's own images has not run yet |
+| A pipeline claimed while it is used; a run that belongs to the primary, with status, wait, logs, cancel and a time limit | written; tested against a cluster that is a script; not yet run on a lab. Requests are refused while it is taken, not queued; two pipelines are not yet isolated from each other |
 | A cache of public images on the primary | written; optional, not yet used by a real job |
 | Measuring machines (survey, benchmark), used when dividing a stack | done; network speed between machines is not measured yet |
 | Fan control around work, and a table of real usage (`make cluster-usage`) | done; fans on Apple hardware only, raising them automatically around a run is written |
-| Operator machines as clients of the primary, sessions in tmux, moving the primary (`client-*`, `session-*`, `primary-restore`) | written and tested without a network; not yet run between two machines |
+| Operator machines as clients of the primary, sessions in tmux, moving the primary (`client-*`, `session-*`, `primary-restore`) | written, with a limit on runs per client; tested over a real SSH connection to a disposable host; not yet run between two machines of a lab |
 | A first project running its full verification on the cluster | its first stage passes on the cluster; the full test stack does not run there yet |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).

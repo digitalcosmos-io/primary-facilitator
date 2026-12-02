@@ -42,7 +42,7 @@
    "label": "cluster.conf",
    "kind": "template",
    "path": "config/cluster.example.conf",
-   "description": "The one file the operator edits: settings of the primary, k3s, the registry and enrolment, and one 'node' line per machine with its reserve.",
+   "description": "The one file the operator edits: settings of the primary, k3s, the registry and enrolment, the limit on runs per client (client_max_runs, and client.<name>.max_runs written by make client-limit), and one 'node' line per machine with its reserve.",
    "source": "config/cluster.example.conf",
    "relatesTo": [
     {
@@ -61,7 +61,7 @@
    "label": "Project profile",
    "kind": "template",
    "path": "config/project.example.conf",
-   "description": "What the facilitator needs to know about one project: contract commands and prompts, stages with sizes, pipeline source, quota, names of secret files, the image's base, packages and setup script.",
+   "description": "What the facilitator needs to know about one project: contract commands and prompts, stages with sizes and shards, changed_stages, pipeline source, quota, names of secret files, the image's base, packages and setup script; for a pipeline: pipeline_stack, service.<name>.cpus/.memory/.with/.prefers, pipeline_build, pipeline_image.<key>, pipeline_stages, pipeline_ready_minutes, pipeline_run_minutes.",
    "source": "config/project.example.conf",
    "relatesTo": [
     {
@@ -113,7 +113,7 @@
    "label": "config/local/ (gitignored)",
    "kind": "directory",
    "path": ".gitignore",
-   "description": "cluster.conf, projects/, secrets/, ssh/ (fleet key, generated config, known hosts) and state/ (kubeconfig, server address and version, the installer, image tags). Never committed.",
+   "description": "cluster.conf, projects/, secrets/, ssh/ (fleet key, generated config, known hosts), pipelines/ (each division, its Terraform state, the claim while a pipeline is used, the log and verdict of every run) and state/ (kubeconfig, server address and version, the installer, image tags, sources/ with the commits clients sent). Never committed.",
    "source": ".gitignore",
    "relatesTo": [
     {

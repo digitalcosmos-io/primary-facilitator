@@ -63,7 +63,58 @@ grep -q "name: PRIMARY_FACILITATOR_REF, value: \"$REF\"" "$OUT" || fail "the run
 ok "the run tests the client's commit"
 [ -z "$(find "$T/state/sources" -maxdepth 1 -name 'example-project-*')" ] || fail "a served request left its tree behind"
 ok 'a served request leaves no tree behind'
-expect fail 'work on the primary only' 'a client cannot ask for --on-primary' as_client run unit --on-primary
+expect fail 'works on the primary only' 'a client cannot ask for --on-primary' as_client run unit --on-primary
+
+# run --changed: the project's listing runs on the client, where the working tree is; the primary
+# is asked for the stages it names.
+expect fail 'names no changed_stages command' 'run --changed from a client needs the manifest to name a listing' as_client run --changed --dry-run
+sed -i 's/^changed_stages =.*/changed_stages = cat .changed/' "$CO/.primary-facilitator/project.conf"
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am listing
+REF=$(git -C "$CO" rev-parse HEAD)
+echo unit >"$CO/.changed"
+expect 0 "stage unit of ${REF:0:12}" 'run --changed from a client runs the listing here and the stages on the primary' as_client run --changed --dry-run
+! grep -q 'stage integration' "$OUT" || fail "a stage the listing did not name was run"
+ok 'only the stages the listing names are run'
+: >"$CO/.changed"
+expect 0 'nothing to run' 'run --changed from a client with no stage touched asks the primary for nothing' as_client run --changed
+expect fail 'no stage' 'a stage the project does not have is refused by the primary' as_client run --stages nope --dry-run
+expect fail 'a client may ask for' 'serve still refuses --changed itself' serve "primary-facilitator example-project $REF run --changed"
+rm -f "$CO/.changed"
+
+# A limit on the runs one client may have at once. The cluster is replaced by a kubectl that
+# answers with as many active runs as the file says.
+mkdir -p "$T/fake-bin"
+cat >"$T/fake-bin/kubectl" <<F
+#!/bin/sh
+head -c "\$(cat "$T/active-runs")" /dev/zero | tr '\\0' x
+F
+chmod +x "$T/fake-bin/kubectl"
+echo cluster >"$T/state/kubeconfig"
+limited() { PATH=$T/fake-bin:$PATH as_client "$@"; }
+echo 2 >"$T/active-runs"
+expect 0 'kind: Job' 'without a limit a client with runs on the cluster may start another' limited run unit --dry-run
+expect fail 'usage: make client-limit' 'client-limit needs a number' make -s client-limit NAME=lab-client
+expect fail 'MAX_RUNS must be a number' 'client-limit refuses what is not a number' make -s client-limit NAME=lab-client MAX_RUNS=many
+expect fail 'no client named' 'client-limit refuses a client that does not exist' make -s client-limit NAME=nobody MAX_RUNS=1
+expect 0 'at most 2 run(s) at once' 'client-limit records the limit' make -s client-limit NAME=lab-client MAX_RUNS=2
+grep -q '^client.lab-client.max_runs = 2$' "$T/cluster.conf" || fail "the limit is not in the configuration file"
+ok 'the limit is a line of the configuration file'
+expect 94 'already has 2 run(s) on the cluster and its limit is 2' 'a run beyond the limit is answered not usable, so the project runs it locally' limited run unit --dry-run
+expect 0 '^usable$' 'a client at its limit can still ask what is there' limited discover
+echo 1 >"$T/active-runs"
+expect 0 'kind: Job' 'below the limit the run is accepted' limited run unit --dry-run
+expect 0 'lab-client  *ssh-ed25519  *1  *2  ' 'client-list shows the runs now and the limit' env PATH="$T/fake-bin:$PATH" make -s client-list
+expect 0 'no limit on runs at once' 'MAX_RUNS=0 takes the limit away' make -s client-limit NAME=lab-client MAX_RUNS=0
+sed -i 's/^client_max_runs = .*/client_max_runs = 1/' "$T/cluster.conf"
+expect 0 'kind: Job' "a client's own 0 wins over the default for all" limited run unit --dry-run
+sed -i '/^client.lab-client.max_runs/d' "$T/cluster.conf"
+expect 94 'its limit is 1' 'client_max_runs limits a client that has no number of its own' limited run unit --dry-run
+make -s client-limit NAME=lab-client MAX_RUNS=5 >/dev/null
+rm -f "$T/state/kubeconfig"
+
+# A machine that is a client holds no cluster: a cluster command there says where to run it.
+expect fail 'is a client of the primary at agent@primary.invalid' 'a cluster command on a client says it belongs on the primary' \
+  env PRIMARY_FACILITATOR_ENDPOINT="$CLIENT" make -s test-queue
 echo x >"$CO/untracked-and-new"
 expect 0 'kind: Job' 'uncommitted work on the client does not stop a run of its commit' as_client run unit --dry-run
 
@@ -73,10 +124,15 @@ expect fail 'a client may ask for' 'serve refuses a ref of its own choosing' ser
 expect fail 'a client may ask for' 'serve refuses a project name with a path in it' serve "primary-facilitator ../x $REF status"
 expect 94 'has not reached the primary' 'a commit the primary never received is not usable' serve "primary-facilitator example-project 0000000000000000000000000000000000000001 status"
 expect 0 'contract 1' 'serve answers the version check' serve 'primary-facilitator version'
-expect 0 'lab-client  *ssh-ed25519  *example-project' 'client-list names the projects a client has sent' make -s client-list
-expect 0 'client lab-client removed' 'client-remove takes the access away' make -s client-remove NAME=lab-client
+expect 0 'lab-client  *ssh-ed25519 .* example-project' 'client-list names the projects a client has sent' make -s client-list
+expect 0 'no longer kept: example-project' 'client-remove takes the access away and stops keeping what the client sent' make -s client-remove NAME=lab-client
 ! grep -q lab-client "$PRIMARY_FACILITATOR_AUTHORIZED_KEYS" || fail "the key line is still there"
 ok 'the key line is gone'
+! git -C "$T/state/sources/example-project" rev-parse -q --verify refs/primary-facilitator/lab-client >/dev/null || fail "the removed client's commit is still named"
+! grep -q 'client.lab-client' "$T/cluster.conf" || fail "the removed client's limit is still in the configuration"
+ok "a removed client's commits and limit are forgotten"
+[ "$(git -C "$T/state/sources/example-project" cat-file -t "$REF")" = commit ] || fail "the commit a waiting run needs was deleted at once"
+ok 'a run still waiting can fetch its commit'
 
 # Moving the configuration to another machine.
 BK=$T/../primary-facilitator-test-backup.$$

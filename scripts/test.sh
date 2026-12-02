@@ -76,7 +76,7 @@ kind: Job
 metadata:
   name: $id
   namespace: $ns
-  labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label", $LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}"}
+  labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label", $LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}"$([ -z "${PRIMARY_FACILITATOR_PIPELINE_RUN:-}" ] || printf ', %s/pipeline-run: "%s"' "$LABEL" "$PRIMARY_FACILITATOR_PIPELINE_RUN")}
   annotations: {$LABEL/ref: "$ref", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
 spec:
   backoffLimit: 0

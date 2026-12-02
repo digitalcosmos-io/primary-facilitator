@@ -66,6 +66,11 @@ Only for a project whose test stack does not fit on one machine
   (the image names its manifests use), `pipeline_stages` (the stages that test against the
   stack). A stage reads `PRIMARY_FACILITATOR_PIPELINE_NAMESPACE` to find the services, and
   `PRIMARY_FACILITATOR_SHARD` / `PRIMARY_FACILITATOR_SHARDS` when it is cut into shards.
+- **Limits of a run**: `pipeline_ready_minutes` (how long the stack may take to become ready,
+  default 10) and `pipeline_run_minutes` (how long the whole run may take, build and stages
+  included, default 120). A run past the second is stopped and the pipeline given back.
+- **What a run ends with**: the stages' own exit code; 96 when the stack could not be built,
+  applied or made ready; 93 when the run passed its time limit; 130 when it was cancelled.
 
 The division among nodes is not the project's: the operator makes it per lab.
 

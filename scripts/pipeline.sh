@@ -138,12 +138,12 @@ cmd_pipeline_apply() {
 cmd_pipeline_list() {
   local f name
   if dry; then plan @local "read-only: the pipelines under $PIPELINES"; return; fi
-  printf '%-14s %-18s %6s %9s %-9s %s\n' PIPELINE PROJECT NODES SERVICES APPLIED DIVISION
+  printf '%-14s %-18s %6s %9s %-9s %-10s %s\n' PIPELINE PROJECT NODES SERVICES APPLIED STATE DIVISION
   for f in "$PIPELINES"/*.conf; do
     [ -f "$f" ] || continue
     name=$(basename "$f" .conf)
-    printf '%-14s %-18s %6s %9s %-9s %s\n' "$name" "$(conf_get project "$f")" "$(grep -c '^node ' "$f")" "$(grep -c '^place ' "$f")" \
-      "$([ -s "$PIPELINES/$name.tfstate" ] && echo yes || echo no)" \
+    printf '%-14s %-18s %6s %9s %-9s %-10s %s\n' "$name" "$(conf_get project "$f")" "$(grep -c '^node ' "$f")" "$(grep -c '^place ' "$f")" \
+      "$([ -s "$PIPELINES/$name.tfstate" ] && echo yes || echo no)" "$(NAME=$name claim_state)" \
       "$(awk '$1 == "place" { on[$3] = on[$3] " " $2 } END { for (n in on) printf "%s:%s  ", n, on[n] }' "$f")"
   done
 }
@@ -210,63 +210,200 @@ cmd_pipeline_render() {
   say "$OVERLAY"
 }
 
+# ---------------------------------------------------------------- the claim on a pipeline
+#
+# A pipeline tests one commit at a time. Whoever uses it holds a claim: a directory beside the
+# division, made in one step so that two requests in the same moment cannot both get it. It says
+# who asked, for which commit, since when and at which step the run is. The claim stays while a
+# stack is kept (KEEP=1) and is given back by the run itself, by pipeline-cancel or by
+# pipeline-release.
+
+claim_dir() { printf '%s' "$PIPELINES/$NAME.claim"; }
+claim_get() { conf_get "$1" "$(claim_dir)/info"; }
+claim_set() { [ ! -f "$(claim_dir)/info" ] || conf_set "$1" "$2" "$(claim_dir)/info"; }
+# claim_alive — a run holds the pipeline and its process is there.
+claim_alive() {
+  local pid
+  pid=$(claim_get pid)
+  [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+# claim_state — free | running | kept | abandoned (held by a run that is gone).
+claim_state() {
+  local since
+  [ -d "$(claim_dir)" ] || { printf free; return; }
+  since=$(claim_get since)
+  if [ "$(claim_get step)" = kept ]; then printf kept
+  elif claim_alive; then printf running
+  # Just taken: the run's process is being started.
+  elif [ -z "$(claim_get pid)" ] && [ $(($(date +%s) - ${since:-0})) -lt 30 ]; then printf running
+  else printf abandoned; fi
+}
+claim_who() { printf 'commit %s, asked for by %s %s ago, at step: %s' "$(claim_get tag)" "$(claim_get client)" "$(ago "$(claim_get since)")" "$(claim_get step)"; }
+ago() {
+  local s=$(($(date +%s) - ${1:-0}))
+  if [ "$s" -ge 3600 ]; then printf '%dh%02dm' $((s / 3600)) $((s % 3600 / 60)); elif [ "$s" -ge 60 ]; then printf '%dm%02ds' $((s / 60)) $((s % 60)); else printf '%ds' "$s"; fi
+}
+
+# claim_take SHA TAG RECORD — or die saying who holds the pipeline.
+claim_take() {
+  local dir
+  dir=$(claim_dir)
+  mkdir -p "$PIPELINES"
+  case $(claim_state) in
+    running) die "$NAME is taken: $(claim_who). One commit at a time: make pipeline-status, pipeline-cancel NAME=$NAME" ;;
+    kept) die "$NAME holds a stack that was kept (KEEP=1): $(claim_who). Give it back first: make pipeline-release NAME=$NAME" ;;
+    abandoned)
+      warn "$NAME was left taken by a run that is gone ($(claim_who)); taking it over"
+      rm -rf "$dir" ;;
+  esac
+  mkdir "$dir" 2>/dev/null || die "$NAME was taken this moment by another request: make pipeline-status"
+  printf 'commit = %s\ntag = %s\nclient = %s\nsince = %s\nstep = starting\nrecord = %s\npid =\n' \
+    "$1" "$2" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date +%s)" "$3" >"$dir/info"
+}
+
+# clear_stack NAMESPACE — remove what any run put into the pipeline's namespace. The standing
+# part (quota, the recorded division) carries no run label and stays.
+clear_stack() {
+  kc -n "$1" delete all,configmaps,secrets,persistentvolumeclaims,ingresses,networkpolicies -l "$LABEL/run" \
+    --ignore-not-found --wait=true --timeout=180s >/dev/null 2>&1 || return 1
+  kc -n "$1" delete pvc --all --ignore-not-found >/dev/null 2>&1 || true
+}
+
+# latest_record — the newest run of this pipeline (its files' common path without extension).
+latest_record() {
+  local f
+  f=$(ls -1 "$PIPELINES/$NAME/runs"/*.log 2>/dev/null | tail -n 1)
+  [ -z "$f" ] || printf '%s' "${f%.log}"
+}
+
+# follow_record RECORD PID — print the run's log as it grows, until the run ends; then exit with
+# the run's own code. Leaving it (Ctrl-C) leaves the run alone: it belongs to the primary.
+follow_record() {
+  local record=$1 pid=$2 code
+  trap 'printf "\n"; say "no longer following; the run continues on the primary: make pipeline-status | pipeline-wait | pipeline-cancel NAME=$NAME"; exit 130' INT TERM
+  if [ -n "$pid" ]; then tail -n +1 -f --pid="$pid" "$record.log" 2>/dev/null || true; else cat "$record.log"; fi
+  code=$(conf_get exit "$record.result")
+  [ -n "$code" ] || { warn "the run ended without recording a verdict (was the primary restarted?): make pipeline-release NAME=$NAME"; exit 93; }
+  exit "$code"
+}
+
 # One commit through the pipeline: its images, its stack on the nodes of the division, the
-# project's test stages against that stack, one verdict, the stack removed.
+# project's test stages against that stack, one verdict, the stack removed. The run belongs to
+# the primary: it is started detached and goes on when the terminal that asked for it is gone.
 cmd_pipeline_run() {
   need_pipeline
   need_stack
-  local ns=primary-facilitator-$PROJECT-$NAME dir ref sha tag run tree build stages busy=$PIPELINES/$NAME.busy holder rc=0 s kind timeout
+  local ns=primary-facilitator-$PROJECT-$NAME dir ref sha tag build stages timeout limit record pid
   dir=$(expand_home "$(pget checkout)")
   ref=${REF:-HEAD}
   sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
   tag=$(printf '%s' "$sha" | cut -c1-12)
-  run=$NAME-$tag
   build=$(pget pipeline_build)
   stages=$(pget pipeline_stages)
   timeout=$(pget pipeline_ready_minutes)
+  limit=$(pget pipeline_run_minutes)
+  [[ ${limit:-120} =~ ^[1-9][0-9]*$ ]] || die "pipeline_run_minutes must be a number of minutes: $limit"
   [ -n "$stages" ] || die "the profile names no pipeline_stages (the stages that test against the stack)"
   if dry; then
-    plan @local "take $NAME for commit $tag (one commit at a time)"
+    plan @local "take $NAME for commit $tag (one commit at a time; the whole run may take ${limit:-120} min)"
+    plan @local "kubectl delete, in $ns, whatever an earlier run left"
     [ -z "$build" ] || plan @local "in a clean checkout of $tag: $build   (PRIMARY_FACILITATOR_IMAGE_REPOSITORY=localhost:$(registry_port)/primary-facilitator/$PROJECT PRIMARY_FACILITATOR_IMAGE_TAG=$tag)"
     plan @local "kubectl apply -k $OVERLAY   (the stack of $tag in $ns, each service on its node)"
     plan @local "wait up to ${timeout:-10} min for: $(awk '$1 == "place" { printf "%s ", $2 }' "$PIPELINE_CONF")"
     plan @local "run the stages '$stages' of $tag against the stack, priority land"
     PRIMARY_FACILITATOR_PIPELINE=$NAME PRIMARY_FACILITATOR_PIPELINE_NAMESPACE=$ns DRY_RUN=1 STAGES=$stages STAGE='' REF=$sha PRIORITY=land PROJECT=$PROJECT \
       "$ROOT/scripts/test.sh" run | grep -E 'dry-run|PRIMARY_FACILITATOR_(PIPELINE|SHARD)'
-    plan @local "kubectl delete -k $OVERLAY; delete the volume claims left in $ns   (KEEP=1 leaves the stack up)"
+    plan @local "kubectl delete -k $OVERLAY; delete the volume claims left in $ns   (KEEP=1 leaves the stack up and the pipeline taken)"
     return
   fi
   [ -s "$PIPELINES/$NAME.tfstate" ] || die "$NAME is planned but not applied: make pipeline-apply NAME=$NAME"
-  # One commit at a time: the primary is the only place a run starts from, so a file is enough.
-  mkdir -p "$PIPELINES"
-  if [ -f "$busy" ]; then
-    holder=$(cat "$busy")
-    if kill -0 "${holder%% *}" 2>/dev/null; then die "$NAME is testing commit ${holder##* } (process ${holder%% *}); one commit at a time"; fi
-    warn "$NAME was left taken by a run that is gone (commit ${holder##* }); taking it over"
+  have setsid || die "setsid is not installed on this machine (package util-linux); a run is started detached with it"
+  mkdir -p "$PIPELINES/$NAME/runs"
+  record=$PIPELINES/$NAME/runs/$(date +%Y%m%d-%H%M%S)-$tag
+  claim_take "$sha" "$tag" "$record"
+  : >"$record.log"
+  NAME=$NAME REF=$sha KEEP=${KEEP:-0} PROJECT=$PROJECT PIPELINE_RECORD=$record setsid "$0" work </dev/null >>"$record.log" 2>&1 &
+  pid=$!
+  claim_set pid "$pid"
+  if [ "${WAIT:-1}" != 1 ]; then
+    say "$NAME is testing commit $tag on the primary. make pipeline-status | pipeline-wait | pipeline-logs | pipeline-cancel NAME=$NAME"
+    return
   fi
-  printf '%s %s\n' "$$" "$tag" >"$busy"
+  follow_record "$record" "$pid"
+}
+
+# The run itself. Started by pipeline-run in a session of its own; its output is the run's log.
+cmd_pipeline_work() {
+  need_pipeline
+  need_stack
+  local ns=primary-facilitator-$PROJECT-$NAME dir sha tag run tree build stages rc=0 s kind timeout limit record=${PIPELINE_RECORD:-} claim started watchdog
+  [ -n "$record" ] && [ -d "$(claim_dir)" ] && [ "$(claim_get record)" = "$record" ] || die "work is started by pipeline-run, which takes the pipeline first"
+  claim=$(claim_dir)
+  claim_set pid "$$"
+  dir=$(expand_home "$(pget checkout)")
+  sha=$REF
+  tag=$(printf '%s' "$sha" | cut -c1-12)
+  run=$NAME-$tag
+  build=$(pget pipeline_build)
+  stages=$(pget pipeline_stages)
+  timeout=$(pget pipeline_ready_minutes)
+  limit=$(pget pipeline_run_minutes)
+  started=$(date +%s)
   tree=$(mktemp -d)
   finish() {
-    local code=$?
+    local code=$? verdict
+    trap '' INT TERM
+    # A signal can end the run inside a command whose output was being discarded; what follows
+    # belongs in the run's log.
+    exec 1>&3 2>&4
+    kill "$watchdog" 2>/dev/null || true
+    [ ! -f "$claim/timed-out" ] || { code=93; warn "[$run] stopped: the run took longer than ${limit:-120} min (pipeline_run_minutes)"; }
+    [ ! -f "$claim/cancelled" ] || { code=130; warn "[$run] cancelled"; }
+    case $code in 0) verdict=passed ;; 96) verdict=not-prepared ;; 93) verdict=no-verdict ;; 130) verdict=cancelled ;; *) verdict=failed ;; esac
+    [ ! -f "$claim/timed-out" ] || verdict=timed-out
     fans_after_work
-    if [ "${KEEP:-0}" = 1 ]; then say "[$run] KEEP=1: the stack stays in $ns; remove it with: kubectl delete -k $OVERLAY"
-    elif [ -f "$OVERLAY/kustomization.yaml" ]; then
-      say "[$run] removing the stack"
-      kc delete -k "$OVERLAY" --ignore-not-found --wait=true --timeout=180s >/dev/null 2>&1 || warn "[$run] the stack was not removed cleanly; see: kubectl -n $ns get all"
-      kc -n "$ns" delete pvc --all --ignore-not-found >/dev/null 2>&1 || true
-    fi
+    # A run stopped from outside leaves its test jobs on the cluster: they go with it.
+    case $verdict in cancelled | timed-out)
+      kc -n "primary-facilitator-$PROJECT" delete jobs -l "$LABEL/pipeline-run=$run" --ignore-not-found --wait=false >/dev/null 2>&1 || true ;;
+    esac
     git -C "$dir" worktree remove --force "$tree/src" >/dev/null 2>&1 || true
-    rm -rf "$tree" "$busy"
+    rm -rf "$tree"
+    if [ "${KEEP:-0}" = 1 ] && [ "$verdict" != cancelled ] && [ "$verdict" != timed-out ]; then
+      say "[$run] KEEP=1: the stack stays in $ns and $NAME stays taken; give it back with: make pipeline-release NAME=$NAME"
+      claim_set step kept
+      claim_set pid ''
+    else
+      claim_set step removing
+      say "[$run] removing the stack"
+      clear_stack "$ns" || warn "[$run] the stack was not removed cleanly; see: kubectl -n $ns get all"
+      rm -rf "$claim"
+    fi
+    printf 'pipeline = %s\nproject = %s\ncommit = %s\nclient = %s\nstarted = %s\nended = %s\nexit = %s\nverdict = %s\n' \
+      "$NAME" "$PROJECT" "$sha" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$started" "$(date +%s)" "$code" "$verdict" >"$record.result"
+    say "[$run] $verdict (exit $code) after $(ago "$started")"
     exit "$code"
   }
+  exec 3>&1 4>&2
   trap finish EXIT
   trap 'exit 130' INT TERM
+  # The whole run has a time limit: a build or a stage that hangs must not hold the pipeline
+  # against everyone who waits for it.
+  (sleep "$((${limit:-120} * 60))" && : >"$claim/timed-out" && kill -TERM -- "-$$") >/dev/null 2>&1 &
+  watchdog=$!
+  say "[$run] $NAME taken for commit $tag of $PROJECT, asked for by ${PRIMARY_FACILITATOR_CLIENT:-primary}; limit ${limit:-120} min"
   fans_for_work
+
+  # A fresh stack for every commit: what a run that was killed, or a kept stack, left behind goes first.
+  if [ -n "$(kc -n "$ns" get all,persistentvolumeclaims -l "$LABEL/run" -o name 2>/dev/null)" ]; then
+    say "[$run] removing what an earlier run left in $ns"
+    clear_stack "$ns" || { warn "[$run] what an earlier run left could not be removed"; exit 96; }
+  fi
 
   # The stack and the build come from the commit, never from the working tree.
   git -C "$dir" worktree add --detach "$tree/src" "$sha" >/dev/null 2>&1 || { warn "could not check out $tag"; exit 96; }
   [ -f "$tree/src/$STACK_IN/kustomization.yaml" ] || { warn "commit $tag has no $STACK_IN/kustomization.yaml"; exit 96; }
   if [ -n "$build" ]; then
+    claim_set step building
     say "[$run] building the images of $tag"
     (cd "$tree/src" && PRIMARY_FACILITATOR_COMMIT=$sha PRIMARY_FACILITATOR_IMAGE_TAG=$tag \
       PRIMARY_FACILITATOR_IMAGE_REPOSITORY=localhost:$(registry_port)/primary-facilitator/$PROJECT PRIMARY_FACILITATOR_PROJECT=$PROJECT \
@@ -277,6 +414,7 @@ cmd_pipeline_run() {
   mkdir -p "$PIPELINES/$NAME"
   cp -R "$tree/src/$STACK_IN" "$PIPELINES/$NAME/stack"
   write_overlay "$PIPELINES/$NAME/stack" "$tag" "$run"
+  claim_set step stack
   say "[$run] starting the stack in $ns"
   kc apply -k "$OVERLAY" >/dev/null || { warn "[$run] the stack could not be applied"; exit 96; }
   for s in $(awk '$1 == "place" { print $2 }' "$PIPELINE_CONF"); do
@@ -289,11 +427,96 @@ cmd_pipeline_run() {
     fi
     say "[$run] $s ready on $(awk -v s="$s" '$1 == "place" && $2 == s { print $3 }' "$PIPELINE_CONF")"
   done
+  claim_set step "testing: $stages"
   say "[$run] the stack is up; running: $stages"
-  PRIMARY_FACILITATOR_PIPELINE=$NAME PRIMARY_FACILITATOR_PIPELINE_NAMESPACE=$ns STAGES=$stages STAGE='' REF=$sha PRIORITY=land PROJECT=$PROJECT \
+  PRIMARY_FACILITATOR_PIPELINE=$NAME PRIMARY_FACILITATOR_PIPELINE_NAMESPACE=$ns PRIMARY_FACILITATOR_PIPELINE_RUN=$run STAGES=$stages STAGE='' REF=$sha PRIORITY=land PROJECT=$PROJECT \
     "$ROOT/scripts/test.sh" run || rc=$?
-  if [ "$rc" = 0 ]; then say "[$run] PASSED"; else say "[$run] FAILED with exit code $rc"; fi
   exit "$rc"
+}
+
+# The pipelines and who holds each; with NAME, that pipeline's last runs as well.
+cmd_pipeline_status() {
+  local f name only=$NAME rec n=0
+  if dry; then plan @local "read-only: the claims and the recorded runs under $PIPELINES"; return; fi
+  printf '%-14s %-18s %-10s %-13s %-12s %-9s %s\n' PIPELINE PROJECT STATE COMMIT FROM SINCE STEP
+  for f in "$PIPELINES"/*.conf; do
+    [ -f "$f" ] || continue
+    name=$(basename "$f" .conf)
+    [ -z "$only" ] || [ "$only" = "$name" ] || continue
+    NAME=$name
+    case $(claim_state) in
+      free) printf '%-14s %-18s %-10s %-13s %-12s %-9s %s\n' "$name" "$(conf_get project "$f")" free - - - - ;;
+      *) printf '%-14s %-18s %-10s %-13s %-12s %-9s %s\n' "$name" "$(conf_get project "$f")" "$(claim_state)" "$(claim_get tag)" "$(claim_get client)" "$(ago "$(claim_get since)")" "$(claim_get step)" ;;
+    esac
+  done
+  NAME=$only
+  [ -n "$only" ] || return 0
+  [ -f "$PIPELINES/$only.conf" ] || die "no pipeline $only"
+  say
+  printf '%-30s %-13s %-12s %-13s %8s\n' RUN COMMIT FROM VERDICT SECONDS
+  for rec in $(ls -1r "$PIPELINES/$only/runs"/*.result 2>/dev/null | head -n 10); do
+    n=$((n + 1))
+    printf '%-30s %-13s %-12s %-13s %8s\n' "$(basename "$rec" .result)" "$(conf_get commit "$rec" | cut -c1-12)" "$(conf_get client "$rec")" \
+      "$(conf_get verdict "$rec")" "$(($(conf_get ended "$rec") - $(conf_get started "$rec")))"
+  done
+  [ "$n" -gt 0 ] || say "(no run of $only has ended yet)"
+}
+
+# need_record — sets RECORD to the run named by RUN=, else the newest.
+need_record() {
+  need_pipeline
+  RECORD=$PIPELINES/$NAME/runs/${RUN:-}
+  [ -n "${RUN:-}" ] || RECORD=$(latest_record)
+  [ -n "$RECORD" ] && [ -f "$RECORD.log" ] || die "no such run of $NAME (make pipeline-status NAME=$NAME lists them)"
+}
+
+cmd_pipeline_logs() {
+  if dry; then plan @local "read-only: the log of a run of $NAME"; return; fi
+  need_record
+  cat "$RECORD.log"
+}
+
+# Follow the run that holds the pipeline to its end and exit with its code; for a run that has
+# ended, print its log and exit with the code it ended with.
+cmd_pipeline_wait() {
+  if dry; then plan @local "follow the run of $NAME and exit with its code"; return; fi
+  need_record
+  if [ -z "${RUN:-}" ] && [ "$(claim_state)" = running ] && [ "$(claim_get record)" = "$RECORD" ]; then follow_record "$RECORD" "$(claim_get pid)"; fi
+  follow_record "$RECORD" ''
+}
+
+cmd_pipeline_cancel() {
+  need_pipeline
+  local pid i=0
+  if dry; then plan @local "stop the run that holds $NAME, remove its test jobs and its stack, give the pipeline back"; return; fi
+  case $(claim_state) in
+    free) die "$NAME is free; nothing to cancel" ;;
+    kept | abandoned) die "no run is working on $NAME ($(claim_who)); give it back with: make pipeline-release NAME=$NAME" ;;
+  esac
+  pid=$(claim_get pid)
+  [ -n "$pid" ] || die "the run of $NAME is just starting; try again in a moment"
+  say "cancelling the run of $NAME ($(claim_who))"
+  : >"$(claim_dir)/cancelled"
+  # The run is the leader of its own process group: its build, its kubectl and its stage runs go with it.
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  while [ -d "$(claim_dir)" ] && [ "$i" -lt 240 ]; do sleep 1; i=$((i + 1)); done
+  [ ! -d "$(claim_dir)" ] || die "the run has not given $NAME back after $i s; see make pipeline-logs NAME=$NAME, then make pipeline-release NAME=$NAME"
+  say "$NAME is free"
+}
+
+# Give back a pipeline nobody is working on: a kept stack, or a run that is gone.
+cmd_pipeline_release() {
+  need_pipeline
+  local ns=primary-facilitator-$PROJECT-$NAME
+  if dry; then plan @local "kubectl delete, in $ns, what a run left; remove the claim on $NAME"; return; fi
+  case $(claim_state) in
+    free) say "$NAME is free already"; return ;;
+    running) die "a run is working on $NAME ($(claim_who)); stop it with: make pipeline-cancel NAME=$NAME" ;;
+  esac
+  say "giving $NAME back ($(claim_who))"
+  clear_stack "$ns" || warn "what was left in $ns could not be removed; see: kubectl -n $ns get all"
+  rm -rf "$(claim_dir)"
+  say "$NAME is free"
 }
 
 cmd_pipeline_remove() {
@@ -304,12 +527,13 @@ cmd_pipeline_remove() {
     plan @local "rm -rf $PIPELINE_CONF $vars $state $PIPELINES/$NAME"
     return
   fi
+  [ "$(claim_state)" != running ] || die "a run is working on $NAME ($(claim_who)); stop it first: make pipeline-cancel NAME=$NAME"
   confirm "Remove pipeline $NAME of $PROJECT, its namespace and everything running in it?"
   if [ -s "$state" ]; then
     have terraform || die "terraform is not installed; it is needed to remove what it created"
     tf destroy -input=false -auto-approve -state="$state" -var-file="$vars"
   fi
-  rm -rf "$PIPELINE_CONF" "$vars" "$state" "$state.backup" "${PIPELINES:?}/$NAME"
+  rm -rf "$PIPELINE_CONF" "$vars" "$state" "$state.backup" "${PIPELINES:?}/$NAME" "${PIPELINES:?}/$NAME.claim"
   say "removed $NAME"
 }
 
@@ -319,6 +543,12 @@ case ${1:-} in
   list) cmd_pipeline_list ;;
   render) cmd_pipeline_render ;;
   run) cmd_pipeline_run ;;
+  work) cmd_pipeline_work ;;
+  status) cmd_pipeline_status ;;
+  logs) cmd_pipeline_logs ;;
+  wait) cmd_pipeline_wait ;;
+  cancel) cmd_pipeline_cancel ;;
+  release) cmd_pipeline_release ;;
   remove) cmd_pipeline_remove ;;
-  *) die "usage: $0 plan|apply|list|render|run|remove" ;;
+  *) die "usage: $0 plan|apply|list|render|run|status|logs|wait|cancel|release|remove" ;;
 esac

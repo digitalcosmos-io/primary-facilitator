@@ -254,16 +254,21 @@ For a test stack larger than one machine ([finding](findings/pipelines-across-no
 | Command | State |
 |---|---|
 | `make pipeline-plan NAME=…` | written: the dialog that divides the project's services among the nodes |
-| `make pipeline-apply NAME=…` | written, not yet run against a cluster: Terraform creates namespace, quota, division, node marks |
+| `make pipeline-apply NAME=…` | run on a lab: Terraform creates namespace, quota, division, node marks |
 | `make pipeline-list`, `pipeline-render`, `pipeline-remove` | written |
-| `make pipeline-run NAME=… [REF=…]` | written, not yet run against a cluster: one commit's images, stack, test stages, verdict, removal |
+| `make pipeline-run NAME=… [REF=…]` | passed on a lab with a demonstration stack of public images, before it became a detached run: one commit's images, stack, test stages, verdict, removal. As a run of the primary that outlives the terminal, with a time limit: tested against a cluster that is a script |
+| `make pipeline-status`, `pipeline-wait`, `pipeline-logs`, `pipeline-cancel`, `pipeline-release` | written, tested against a cluster that is a script: the claim on a pipeline (who, which commit, since when, which step), following, stopping and giving back |
 
 Terraform is used for this and nothing else (`terraform/pipeline`); its state is kept under
 `config/local/pipelines/`. A stage may be cut into shards (`stage.<name>.shards`), in a
-pipeline or not. Still to build: secrets for the stack, and asking for a pipeline run through
-the `primary-facilitator` command.
+pipeline or not. Still to build, in this order: a queue of requests per project (wait in turn,
+first free pipeline, one run for two requests of one commit); asking for a pipeline run
+through the `primary-facilitator` command, so from a client too; nodes that really belong to
+their pipeline (runners kept to them, ordinary jobs kept off while a run holds the claim, the
+quota covering runners); a plan that shows how many runners fit and checks its nodes before a
+run; secrets for the stack; removing a run's images from the registry.
 
-## 7c. Operator machines as clients; a primary that can move — written, tested without a network
+## 7c. Operator machines as clients; a primary that can move — written, tested over real SSH
 
 The primary owns the lab; an operator machine (any system with Python 3, git and ssh) is a
 client of it. `client-init` on the machine, `client-add` on the primary: a key restricted to
@@ -273,9 +278,17 @@ answered there, so the project's helper is unchanged and no code host is involve
 backup in place on another machine without the old cluster's credentials; the cluster is formed
 again there. Procedure: [runbook 8](runbooks/08-operator-machines.md).
 
-Open: none of it has run between two real machines; a per-client limit; `run --changed` from a
-client; removing what a departed client pushed; a primary and a served project of the same name
-sharing one source service.
+A client may have a limit on its runs at once (`client-limit`, or `client_max_runs` for all):
+beyond it the answer is "not usable" and the project runs the stage locally. `run --changed`
+from a client runs the project's listing there, where the tree is, and asks the primary for the
+stages it names (`run --stages`). `client-remove` stops keeping the commits the client sent.
+A cluster command (`make test-queue`, …) on a client says that it belongs on the primary.
+`tests/client-ssh.sh` runs all of it against a real sshd in a disposable host.
+
+Open: it has not run between two machines of a real lab; the limit is checked when a run is
+asked for, so one request for several stages can pass it; a project run both from the primary's
+own checkout and by clients shares one source service, which then switches between the two
+repositories; `fetch_refs` of a project reaches only what the client sent.
 
 ## 8. Supervisor
 

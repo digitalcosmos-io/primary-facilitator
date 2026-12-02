@@ -11,6 +11,7 @@ scripts under scripts/, which this command calls.
                                               run one stage of one commit of this repository
                                               (--on-primary: on this machine, for when the lab is off)
   primary-facilitator run --changed           the stages the project says this commit needs
+  primary-facilitator run --stages A,B        just those stages, in the order their needs allow
   primary-facilitator wait RUN                follow a run to its end
   primary-facilitator status [--json]         the runs of this project: stage, size, state, node, seconds, image, started from
   primary-facilitator logs RUN | cancel RUN
@@ -60,6 +61,7 @@ SOURCES = os.path.join(STATE, "sources")
 SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
 SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
+STAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 NOT_USABLE = 94
 USAGE = 95
 NOT_PREPARED = 96
@@ -99,20 +101,24 @@ def git(*args, cwd=None):
     return done.stdout.strip() if done.returncode == 0 else ""
 
 
-def read_conf(path):
+def parse_conf(lines):
     """key = value lines, first occurrence wins, as the shell reads them."""
     values = {}
+    for line in lines:
+        line = line.split(" #")[0].strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = (part.strip() for part in line.split("=", 1))
+        values.setdefault(key, value)
+    return values
+
+
+def read_conf(path):
     try:
         with open(path) as handle:
-            for line in handle:
-                line = line.split(" #")[0].strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                key, value = (part.strip() for part in line.split("=", 1))
-                values.setdefault(key, value)
+            return parse_conf(handle)
     except OSError:
-        pass
-    return values
+        return {}
 
 
 def conf_lines(path, skip=()):
@@ -370,27 +376,43 @@ def option(flags, name, default=None):
     return flags[flags.index(name) + 1] if name in flags and flags.index(name) + 1 < len(flags) else default
 
 
+def changed_stages(listing, name, flags):
+    """The stages the project says a commit needs (changed_stages of its manifest or profile), by
+    its own listing of what the commit touches. Run where the working tree is, by the project's
+    tooling. An empty list means nothing to run, and that answer has been given."""
+    if not listing:
+        fail("this project names no changed_stages command; run a stage by name instead")
+    done = subprocess.run(listing, shell=True, capture_output=True, text=True)
+    if done.returncode != 0:
+        fail(f"the project's changed_stages command failed (exit {done.returncode}): {done.stderr.strip()[:300]}", NOT_PREPARED)
+    chosen = [line.strip() for line in done.stdout.splitlines() if line.strip() and not line.startswith("#")]
+    if not chosen:
+        print("primary-facilitator: nothing to run: this commit touches no stage", file=sys.stderr)
+        if structured(flags):
+            emit({"contract": CONTRACT, "project": name, "run": None, "stage": None, "verdict": "nothing-to-run", "exit_code": 0}, flags)
+    return chosen
+
+
+def named_stages(value):
+    chosen = [part for part in re.split(r"[,\s]+", value or "") if part]
+    if not chosen or not all(STAGE_RE.match(part) for part in chosen):
+        fail("--stages takes stage names separated by commas: --stages unit,lint")
+    return chosen
+
+
 def cmd_run(project, flags):
-    stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority", "--field"))), None)
+    stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority", "--field", "--stages"))), None)
     chosen = None
     if "--changed" in flags:
-        # The project says which of its stages a commit needs (profile: changed_stages), by its
-        # own listing of what the commit touches. Run here, in the tree, by the project's tooling.
-        listing = read_conf(project.profile).get("changed_stages") if project.profile else None
-        if not listing:
-            fail("this project's profile names no changed_stages command; run a stage by name instead")
-        done = subprocess.run(listing, shell=True, capture_output=True, text=True)
-        if done.returncode != 0:
-            fail(f"the project's changed_stages command failed (exit {done.returncode}): {done.stderr.strip()[:300]}", NOT_PREPARED)
-        chosen = [line.strip() for line in done.stdout.splitlines() if line.strip() and not line.startswith("#")]
+        chosen = changed_stages(read_conf(project.profile).get("changed_stages") if project.profile else None, project.name, flags)
         if not chosen:
-            print("primary-facilitator: nothing to run: this commit touches no stage", file=sys.stderr)
-            if structured(flags):
-                emit({"contract": CONTRACT, "project": project.name, "run": None, "stage": None, "verdict": "nothing-to-run", "exit_code": 0}, flags)
             return 0
+    elif "--stages" in flags:
+        chosen = named_stages(option(flags, "--stages"))
+    if chosen:
         stage = " ".join(chosen)
     if not stage:
-        fail("usage: primary-facilitator run STAGE | --changed [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json | --field NAME]")
+        fail("usage: primary-facilitator run STAGE | --changed | --stages A,B [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json | --field NAME]")
     on_primary = "--on-primary" in flags
     answer = discovery(project)
     # With the lab off, the operator may still run a stage on the primary itself.
@@ -543,14 +565,23 @@ def cmd_remote(remote, command, flags):
     commit = git("rev-parse", "--verify", "-q", wanted + "^{commit}")
     if not commit:
         fail(f"{wanted} is not a commit here")
-    name = next((line.split("=", 1)[1].strip() for line in git("show", f"{commit}:{MANIFEST.replace(os.sep, '/')}").splitlines()
-                 if line.split("=")[0].strip() == "name"), None)
+    manifest = parse_conf(git("show", f"{commit}:{MANIFEST.replace(os.sep, '/')}").splitlines())
+    name = manifest.get("name")
     if not name:
         return not_usable(f"commit {commit[:12]} has no {MANIFEST} with a name; a client can only run a project that ships its manifest")
     if not NAME_RE.match(name):
         fail(f"the manifest's name '{name}' is not a usable project name")
-    if "--changed" in flags or "--on-primary" in flags:
-        fail("--changed and --on-primary work on the primary only, not from a client")
+    if "--on-primary" in flags:
+        fail("--on-primary works on the primary only, not from a client")
+    if "--changed" in flags:
+        # The project's listing needs its working tree, which is here: it is run on this machine
+        # and the primary is asked for the stages it names.
+        if command != "run":
+            fail("--changed belongs to run")
+        chosen = changed_stages(manifest.get("changed_stages"), name, flags)
+        if not chosen:
+            return 0
+        flags = [flag for flag in flags if flag != "--changed"] + ["--stages", ",".join(chosen)]
     base = ssh_base(remote)
     if command in ("discover", "capacity", "run"):
         if command == "run" and "--ref" not in flags and git("status", "--porcelain"):
@@ -570,6 +601,29 @@ def cmd_remote(remote, command, flags):
     if done.returncode == 255:
         return not_usable(f"the connection to the primary at {where} failed or was lost; a run already submitted continues there")
     return done.returncode
+
+
+def client_limit(client):
+    """How many runs a client may have on the cluster at once: its own line in the configuration
+    (client.<name>.max_runs), else client_max_runs. 0 is no limit."""
+    conf = read_conf(os.path.join(LOCAL, "cluster.conf"))
+    value = conf.get(f"client.{client}.max_runs") or conf.get("client_max_runs") or "0"
+    return int(value) if value.isdigit() else 0
+
+
+def client_runs(client):
+    """The runs a client started that are working or waiting for a node; None when the cluster
+    cannot be asked (the run is then refused or accepted on its own grounds)."""
+    kubeconfig = os.path.join(STATE, "kubeconfig")
+    if not os.path.isfile(kubeconfig):
+        return None
+    try:
+        done = subprocess.run(["kubectl", "--kubeconfig", kubeconfig, "--request-timeout=5s", "get", "jobs", "-A", "-l",
+                               f"primary-facilitator/client={client}", "-o", "jsonpath={range .items[?(@.status.active)]}x{end}"],
+                              capture_output=True, text=True)
+    except OSError:
+        return None
+    return len(done.stdout.strip()) if done.returncode == 0 else None
 
 
 def cmd_serve(argv):
@@ -604,6 +658,11 @@ def cmd_serve(argv):
         for step in (["worktree", "add", "-q", "--detach", "--no-checkout", "--force", tree, commit],):
             subprocess.run(["git", "-C", repository, *step], check=True, stdout=sys.stderr)
         subprocess.run(["git", "-C", tree, "checkout", "-q", commit, "--", ".primary-facilitator"], stdout=sys.stderr, stderr=subprocess.DEVNULL)
+        if command == "run":
+            limit, active = client_limit(client), client_runs(client)
+            if limit and active is not None and active >= limit:
+                return not_usable(f"client {client} already has {active} run(s) on the cluster and its limit is {limit}; "
+                                  "wait for one to end (primary-facilitator status) or run this stage locally")
         env = {**os.environ, "PRIMARY_FACILITATOR_SERVED": "1", "PRIMARY_FACILITATOR_CLIENT": client}
         env.pop("SSH_ORIGINAL_COMMAND", None)
         ref = ["--ref", commit] if command == "run" else []

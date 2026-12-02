@@ -255,6 +255,73 @@
     "primary-facilitator:ScriptCheckOkf"
    ],
    "source": "scripts/check-okf.py"
+  },
+  {
+   "@id": "primary-facilitator:PipelineClaimedWhileUsed",
+   "@type": "okf:Invariant",
+   "label": "A pipeline in use is held by a claim",
+   "rule": "One commit at a time goes through a pipeline. Whoever uses it holds a claim taken in one step, so two requests in the same moment cannot both get it; the claim says who asked, for which commit, since when and at which step, and a refused request is told all of it. A kept stack keeps the claim until pipeline-release.",
+   "rationale": "Several operators and their agents ask for the same pipeline; without a visible, atomic claim two runs start on one stack or nobody knows who to wait for.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestPipeline",
+    "primary-facilitator:ScriptPipeline"
+   ],
+   "source": "docs/runbooks/07-pipelines.md"
+  },
+  {
+   "@id": "primary-facilitator:PipelineRunBelongsToPrimary",
+   "@type": "okf:Invariant",
+   "label": "A pipeline run belongs to the primary, not to the terminal that asked",
+   "rule": "pipeline-run starts the run detached in a session of its own and only follows its log. Leaving the command, a closed terminal or a lost connection leave the run alone; it ends by its verdict, by pipeline-cancel or by its time limit (pipeline_run_minutes), and its log and verdict are kept.",
+   "rationale": "A run removes its stack when its process ends. Tied to the requester's terminal, a closed laptop would tear a stack down mid-test; without a time limit a hung build would hold the pipeline against everyone waiting.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestPipeline",
+    "primary-facilitator:ScriptPipeline"
+   ],
+   "source": "docs/runbooks/07-pipelines.md"
+  },
+  {
+   "@id": "primary-facilitator:FreshStackPerCommit",
+   "@type": "okf:Invariant",
+   "label": "Every pipeline run starts on a fresh stack",
+   "rule": "Before it applies anything a run removes whatever an earlier run left in the pipeline's namespace; when it ends it removes its stack, and after a cancel or the time limit its test jobs too. The standing part (quota, the recorded division) carries no run label and stays.",
+   "rationale": "One run's leftovers must not decide the next run's verdict.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestPipeline",
+    "primary-facilitator:ScriptPipeline"
+   ],
+   "source": "docs/findings/pipelines-across-nodes.md"
+  },
+  {
+   "@id": "primary-facilitator:ClientKeyOnlyServes",
+   "@type": "okf:Invariant",
+   "label": "A client reaches the cluster only through the primary, with a key that only serves",
+   "rule": "An operator machine holds no cluster credentials. Its key on the primary carries restrict and a forced command: it can push a commit into the primary's copy of a project and ask discover, capacity, run, status, logs, wait or cancel for it. No shell, no forwarding, no reading a repository back, no ref or path of its own choosing. A cluster command typed on a client stops and says it belongs on the primary.",
+   "rationale": "The primary is the one machine that owns the lab; every other machine people work at must be able to use it without being able to change it or to read another client's commits.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestClientSsh",
+    "primary-facilitator:TestClient",
+    "primary-facilitator:ScriptClient",
+    "primary-facilitator:CliPf"
+   ],
+   "source": "SECURITY.md"
+  },
+  {
+   "@id": "primary-facilitator:ClientLimitFallsBackLocally",
+   "@type": "okf:Invariant",
+   "label": "A client over its limit is answered not usable",
+   "rule": "With client.<name>.max_runs or client_max_runs set, a run asked for by a client that already has that many runs on the cluster is answered exit 94 with the reason, never queued and never an error: the project's helper then runs the stage on the operator machine.",
+   "rationale": "One operator machine must not take the whole lab from the others, and a limit must not break a project's verification.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestClient",
+    "primary-facilitator:CliPf"
+   ],
+   "source": "docs/runbooks/08-operator-machines.md"
   }
  ]
 }

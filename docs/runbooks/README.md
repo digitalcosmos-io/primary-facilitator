@@ -12,8 +12,8 @@ documents each runbook links to.
 | 4 | [Run and read a verification](04-run-a-verification.md) | Day to day: start a run, read its verdict, find its log |
 | 5 | [Power and maintenance](05-power-and-maintenance.md) | Switching the lab off or on, changing a setting, freeing disk |
 | 6 | [When something is wrong](06-troubleshooting.md) | A symptom you can name: "not usable", a run that waits, exit 90 |
-| 7 | [Divide a test stack among the machines](07-pipelines.md) | A project's test stack needs more than one machine has |
-| 8 | [Operator machines, sessions, moving the primary](08-operator-machines.md) | Another machine should use the cluster, work should survive your terminal, or the primary moves to a dedicated machine |
+| 7 | [Divide a test stack among the machines](07-pipelines.md) | A project's test stack needs more than one machine has; who holds a pipeline, following, cancelling and giving back a run |
+| 8 | [Operator machines, sessions, moving the primary](08-operator-machines.md) | Another machine should use the cluster (and how many runs it may have at once), work should survive your terminal, or the primary moves to a dedicated machine |
 
 Conventions used in all of them:
 

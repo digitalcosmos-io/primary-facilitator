@@ -165,7 +165,7 @@ useReveal();
 const steps = [
   {
     title: 'Take the pipeline',
-    text: 'One commit at a time. A second run is refused and told which commit holds it.',
+    text: 'One commit at a time, by a claim that says who asked, for which commit, since when and at which step. A second request is refused and told so. The run belongs to the primary and outlives the terminal that asked for it.',
   },
   {
     title: 'Build the images',
