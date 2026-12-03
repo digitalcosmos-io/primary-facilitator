@@ -143,11 +143,11 @@ cmd_project_check() {
     n_stages=$((n_stages + 1))
     value=$(pget "stage.$s.command")
     sizes=$(stage_sizes "$s")
-    if [ -z "$value" ] || [ -z "$sizes" ] || printf '%s\n' "$sizes" | grep -qE ' (0|) | (0|)$'; then
+    if [ -z "$value" ] || [ -z "$sizes" ] || printf '%s\n' "$sizes" | grep -E ' (0|) | (0|)$' >/dev/null; then
       row MISS "stage:$s" "needs a command, and cpus and memory (or size.<label>.cpus and .memory)"; continue
     fi
     for need in $(pget "stage.$s.needs"); do
-      stages | grep -qx "$need" || row MISS "stage:$s" "needs '$need', which is not a stage"
+      stages | grep -x "$need" >/dev/null || row MISS "stage:$s" "needs '$need', which is not a stage"
     done
     if [ -d "$CHECKOUT_DIR" ] && ! resolves "$CHECKOUT_DIR" "$value"; then row MISS "stage:$s" "$value — cannot be found in the checkout"; continue; fi
     detail=$(printf '%s\n' "$sizes" | awk '{ printf "%s%s=%s/%s", (NR > 1 ? ", " : ""), $1, $2, $3 }')

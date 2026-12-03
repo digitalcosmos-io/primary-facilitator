@@ -32,7 +32,7 @@ fetch_installer() {
   if dry; then plan @local "curl -sfL $INSTALLER_URL -o $INSTALLER"; return; fi
   ensure_local
   curl -sfL "$INSTALLER_URL" -o "$INSTALLER.tmp" || die "could not download the k3s installer from $INSTALLER_URL"
-  head -n 1 "$INSTALLER.tmp" | grep -q '^#!/bin/sh' || die "downloaded installer does not look like a shell script"
+  head -n 1 "$INSTALLER.tmp" | grep '^#!/bin/sh' >/dev/null || die "downloaded installer does not look like a shell script"
   mv "$INSTALLER.tmp" "$INSTALLER"
   say "cached the k3s installer at $INSTALLER (delete it to fetch a newer one)"
 }
@@ -187,7 +187,7 @@ registries_yaml() {
 
 # port_taken PORT — true when something on this machine already listens there.
 port_taken() {
-  (ss -Hltn 2>/dev/null || true) | awk '{n=split($4,a,":"); print a[n]}' | grep -qx "$1"
+  (ss -Hltn 2>/dev/null || true) | awk '{n=split($4,a,":"); print a[n]}' | grep -x "$1" >/dev/null
 }
 
 cmd_cluster_services() {
@@ -203,7 +203,7 @@ node_registry() {
   if ! dry; then
     have=$(node_ssh "$name" "cat $K3S_REGISTRIES 2>/dev/null || true" </dev/null)
     if [ "$have" = "$want" ]; then say "$name: registry mapping already in place"; return 0; fi
-    if [ -n "$have" ] && ! printf '%s' "$have" | grep -q "$MARKER"; then
+    if [ -n "$have" ] && ! printf '%s' "$have" | grep "$MARKER" >/dev/null; then
       warn "$name: $K3S_REGISTRIES exists and was not written by this tool; not touching it"
       return 1
     fi
