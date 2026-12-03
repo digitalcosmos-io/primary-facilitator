@@ -53,6 +53,11 @@ ran_locally || { : >"$OUT"; bad 'the local command ran'; }
 PATHS=$BIN:$SYS
 stub 1 false 'the cluster does not answer' 0 0
 verify; expect 0 'running locally (the cluster does not answer)' 'an installation that is not usable gives a local run with its reason'
+cat >"$BIN/primary-facilitator" <<'STUB'
+#!/bin/sh
+echo 'primary-facilitator: the primary at runner-01 cannot be reached' >&2; exit 94
+STUB
+verify; expect 0 'running locally (the primary at runner-01 cannot be reached)' 'a discover that answers only on stderr gives its own reason, not a contract mismatch'
 stub 2 true '' 0 0
 verify; expect 0 'speaks contract 2, this helper speaks 1' 'an installation speaking another contract is not used'
 ran_locally && ok 'and the stage ran locally instead' || { : >"$OUT"; bad 'and the stage ran locally instead'; }
