@@ -232,6 +232,16 @@
    "source": "docs/findings/pipelines-across-nodes.md"
   },
   {
+   "@id": "primary-facilitator:FindingConsumingSessionObserved",
+   "@type": "okf:Entity",
+   "label": "a-consuming-session-observed.md",
+   "kind": "document",
+   "path": "docs/findings/a-consuming-session-observed.md",
+   "description": "An integrated project's agent session watched from the primary: what kept it off the cluster, and the changes that would have prevented each.",
+   "subsystem": "primary-facilitator:ConsumerInterface",
+   "source": "docs/findings/a-consuming-session-observed.md"
+  },
+  {
    "@id": "primary-facilitator:FindingFirstTestJobs",
    "@type": "okf:Entity",
    "label": "first-test-jobs.md",
