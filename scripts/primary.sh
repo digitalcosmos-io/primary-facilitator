@@ -53,7 +53,7 @@ tool() {
 # Does the cluster report disk pressure on a node right now (no cluster: no).
 have_pressure() {
   [ -f "$KUBECONFIG_FILE" ] || return 1
-  kc get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="DiskPressure")]}{.status}{"\n"}{end}{end}' 2>/dev/null | grep -qx True
+  kc get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="DiskPressure")]}{.status}{"\n"}{end}{end}' 2>/dev/null | grep -x True >/dev/null
 }
 
 cmd_primary_check() {
@@ -94,7 +94,7 @@ cmd_primary_check() {
       me=$(kc get nodes -l "$LABEL/role=primary" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
       [ -z "$me" ] || live=$(kc get --raw "/api/v1/nodes/$me/proxy/configz" 2>/dev/null || true)
     fi
-    if [ -z "$live" ] || printf '%s' "$live" | grep -q '"nodefs.available":"[0-9]*[GM]i"'; then
+    if [ -z "$live" ] || printf '%s' "$live" | grep '"nodefs.available":"[0-9]*[GM]i"' >/dev/null; then
       floor=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi)
       floor=${floor%Gi}
     else
@@ -144,7 +144,7 @@ cmd_primary_check() {
   # --- network and k3s
   addr=$(setting PRIMARY_ADDR primary_addr "")
   if [ -z "$addr" ]; then row FAIL address "primary_addr is not set — run: make primary-init"
-  elif have ip && ! ip -o -4 addr show | awk '{print $4}' | grep -q "^$addr/"; then
+  elif have ip && ! ip -o -4 addr show | awk '{print $4}' | grep "^$addr/" >/dev/null; then
     row FAIL address "$addr is not an address of this machine (now: $(detect_addr))"
   else row ok address "$addr"; fi
   if have k3s || [ -e /etc/rancher/k3s ]; then

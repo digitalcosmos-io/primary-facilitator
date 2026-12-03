@@ -49,9 +49,9 @@ offered_nodes() {
     kc get nodes -l "$LABEL/role=test" --no-headers 2>/dev/null | awk '$2 != "Ready" { printf "not offered: %s is %s\n", $1, $2 }' >&2
   fi
   node_capacity | while read -r name cpu mem _rest; do
-    printf '%s\n' "$held" | grep -qx "$name" && continue
-    [ -n "${PRIMARY_FACILITATOR_NODES_FILE:-}" ] || printf '%s\n' "$usable" | grep -qx "$name" || continue
-    [ -z "$NODES" ] || printf '%s\n' $NODES | grep -qx "$name" || continue
+    printf '%s\n' "$held" | grep -x "$name" >/dev/null && continue
+    [ -n "${PRIMARY_FACILITATOR_NODES_FILE:-}" ] || printf '%s\n' "$usable" | grep -x "$name" >/dev/null || continue
+    [ -z "$NODES" ] || printf '%s\n' $NODES | grep -x "$name" >/dev/null || continue
     printf '%s %s %s\n' "$name" "$cpu" "$mem"
   done
 }
@@ -664,6 +664,7 @@ cmd_pipeline_serve_request() {
         kv_set pipeline "$p" "$f"
         kv_set record "$record" "$f"
         kv_set state served "$f"
+        # shellcheck disable=SC2093 # deliberate: the request becomes the run (see above)
         NAME=$p REF=$sha KEEP=$(rq_get keep "$f") PROJECT=$PROJECT PIPELINE_RECORD=$record exec "$0" work >>"$record.log" 2>&1
       done
     fi

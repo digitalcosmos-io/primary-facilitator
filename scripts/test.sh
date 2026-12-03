@@ -301,12 +301,12 @@ ordered_stages() {
   # STAGES="a b" runs just those, in the order their needs allow; a stage they need that is not
   # among them is taken as already passed.
   if [ -n "${STAGES:-}" ]; then
-    for s in $STAGES; do printf '%s\n' "$all" | grep -qx "$s" || die "no stage '$s' in $PROFILE"; done
+    for s in $STAGES; do printf '%s\n' "$all" | grep -x "$s" >/dev/null || die "no stage '$s' in $PROFILE"; done
     done_list=" $(printf '%s\n' "$all" | grep -vxF "$(printf '%s\n' $STAGES)" | tr '\n' ' ')"
     all=$(printf '%s\n' "$all" | grep -xF "$(printf '%s\n' $STAGES)")
   fi
   if [ -n "$want" ]; then
-    printf '%s\n' "$all" | grep -qx "$want" || die "no stage '$want' in $PROFILE"
+    printf '%s\n' "$all" | grep -x "$want" >/dev/null || die "no stage '$want' in $PROFILE"
     printf '1 %s\n' "$want"
     return
   fi

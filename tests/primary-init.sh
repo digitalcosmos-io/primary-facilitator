@@ -33,7 +33,7 @@ expect fail 'outside this repository' 'primary-backup refuses a place inside the
 expect 0 'wrote .*primary-facilitator-local-' 'primary-backup writes one archive' make -s primary-backup TO="$B"
 F=$(ls "$B"/primary-facilitator-local-*.tar.gz)
 [ "$(stat -c %a "$F" 2>/dev/null || stat -f %Lp "$F")" = 600 ] || fail "the archive is readable by others"
-tar -tzf "$F" | grep -q 'ssh/id_ed25519$' && tar -tzf "$F" | grep -q 'cluster.conf$' || fail "the archive lacks the key or the configuration"
+tar -tzf "$F" | grep 'ssh/id_ed25519$' >/dev/null && tar -tzf "$F" | grep 'cluster.conf$' >/dev/null || fail "the archive lacks the key or the configuration"
 ok 'the archive is private and holds the key and the configuration'
 rm -rf "$B"
 printf 'all %d checks passed\n' "$n"

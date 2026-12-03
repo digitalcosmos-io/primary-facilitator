@@ -212,6 +212,16 @@
    "source": "docs/findings/stack-sizing.md"
   },
   {
+   "@id": "primary-facilitator:FindingConsumerAdoption",
+   "@type": "okf:Entity",
+   "label": "consumer-adoption.md",
+   "kind": "document",
+   "path": "docs/findings/consumer-adoption.md",
+   "description": "A running record of one project's adoption of the consumer kit: where the kit made it hard, and the improvement each point suggests.",
+   "subsystem": "primary-facilitator:ConsumerInterface",
+   "source": "docs/findings/consumer-adoption.md"
+  },
+  {
    "@id": "primary-facilitator:FindingPipelinesAcrossNodes",
    "@type": "okf:Entity",
    "label": "pipelines-across-nodes.md",

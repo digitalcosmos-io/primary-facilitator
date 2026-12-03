@@ -481,7 +481,7 @@ cmd_node_benchmark() {
     # Network: the node serves once, this machine sends for a few seconds. Skipped quietly when
     # either side has no iperf3 or the port is closed.
     net=''
-    if have iperf3 && printf '%s\n' "$out" | grep -qx 'iperf3=yes'; then
+    if have iperf3 && printf '%s\n' "$out" | grep -x 'iperf3=yes' >/dev/null; then
       node_ssh "$name" 'iperf3 -s -1 -D >/dev/null 2>&1' </dev/null || true
       sleep 1
       net=$(iperf3 -c "$addr" -t 4 -J 2>/dev/null | python3 -c 'import json, sys
@@ -605,7 +605,7 @@ cmd_node_prepare() {
     if ! dry; then
       if ! node_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then warn "$name: cannot be reached, or sudo asks for a password there (make node-enroll SUDO_RULE=1)"; failed=1; continue; fi
       have=$(node_ssh "$name" "cat $TUNING_UNIT 2>/dev/null || true" </dev/null)
-      if [ -n "$have" ] && ! printf '%s' "$have" | grep -q "$MARKER"; then warn "$name: $TUNING_UNIT exists and was not written by this tool; not touching it"; failed=1; continue; fi
+      if [ -n "$have" ] && ! printf '%s' "$have" | grep "$MARKER" >/dev/null; then warn "$name: $TUNING_UNIT exists and was not written by this tool; not touching it"; failed=1; continue; fi
     fi
     [ -z "$tools" ] || on "$name" "missing=''; for p in $tools; do dpkg -s \$p >/dev/null 2>&1 || missing=\"\$missing \$p\"; done; if [ -n \"\$missing\" ]; then sudo -n env DEBIAN_FRONTEND=noninteractive NEEDRESTART_SUSPEND=1 apt-get install -y -qq \$missing >/dev/null 2>&1 && echo \"installed:\$missing\"; else echo 'tools already installed'; fi" </dev/null || { warn "$name: the tools could not be installed"; failed=1; }
     tuning_unit "$governor" | put "$name" "$TUNING_UNIT" 0644

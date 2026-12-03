@@ -26,7 +26,7 @@ expect 0 'make-local-run' 'the make fragment runs the local command when nothing
 printf '#!/bin/sh\ncase "$1" in discover) printf "1\\ntrue\\n\\n" ;; run) echo unit-abc1234-0f0f0f ;; wait) echo "stub followed $2" ;; esac\n' >"$BIN/primary-facilitator"
 chmod 755 "$BIN/primary-facilitator"
 expect 0 'stub followed unit-abc1234-0f0f0f' 'the make fragment runs the stage on the cluster when usable' env PATH="$BIN:$SYS" make -s -C "$P" verify-unit
-! grep -vE '^\s*(#|$)' "$KIT/primary-facilitator.mk" | grep -E '^[A-Za-z_-]+ *[:?]?=' | grep -vqE '^(PRIMARY_FACILITATOR_|on-primary-facilitator)' ||
+! grep -vE '^\s*(#|$)' "$KIT/primary-facilitator.mk" | grep -E '^[A-Za-z_-]+ *[:?]?=' | grep -vE '^(PRIMARY_FACILITATOR_|on-primary-facilitator)' >/dev/null ||
   fail "the make fragment defines a name that does not carry the project's name"
 ok "every name the make fragment defines carries the project's name"
 

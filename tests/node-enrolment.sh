@@ -66,7 +66,7 @@ expect 0 'http://192.0.2.1:5001' 'cluster-registry DRY_RUN plans the registry an
 ok 'without image_cache_port no node is pointed at a cache'
 expect 0 'image-cache.yaml (port 5002' 'cluster-registry DRY_RUN plans the image cache when a port is set' \
   make -s cluster-registry DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 IMAGE_CACHE_PORT=5002
-grep -A3 'docker.io:' "$OUT" | grep -q 'http://192.0.2.1:5002' || fail "nodes are not pointed at the cache for public images"
+grep -A3 'docker.io:' "$OUT" | grep 'http://192.0.2.1:5002' >/dev/null || fail "nodes are not pointed at the cache for public images"
 ok 'with image_cache_port every node asks the cache for public images first'
 expect 0 'sysbench cpu' 'node-benchmark DRY_RUN says what it would measure' make -s node-benchmark DRY_RUN=1 NODE=lab-host-a
 expect fail 'not installed there: sysbench fio' 'node-benchmark names the tools a machine lacks and installs nothing' make -s node-benchmark NODE=lab-host-a
