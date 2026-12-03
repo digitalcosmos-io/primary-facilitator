@@ -73,6 +73,22 @@ primary-facilitator run unit                       # run one stage of the curren
 something is wrong, are in [docs/runbooks/](docs/runbooks/README.md). To undo: `make cluster-destroy`, then
 `make node-forget NODE=…` per machine.
 
+### A second machine you work at
+
+Another machine on the same network, macOS included, uses the cluster without being part of it.
+It is a **client**: it needs this repository, Python 3, git and ssh, and nothing of the cluster.
+
+```sh
+make client-init PRIMARY=agent@192.0.2.10    # on that machine; prints one line
+make client-add NAME=… CLIENT_KEY='…'        # that line, run on the primary
+make client-check                            # on that machine: the primary answers
+```
+
+After that `primary-facilitator run unit` in a project there sends the commit to the primary
+and brings the verdict back. The steps, what a client may and may not do, and what to do when
+it does not answer: [runbook 8](docs/runbooks/08-operator-machines.md). Do not run
+`primary-init` or any `cluster-*` or `node-*` command on a client: they belong on the primary.
+
 ## Safety
 
 This is a tool for **a lab you own, on a network you trust, with machines dedicated to it.**

@@ -52,6 +52,20 @@ make client-init PRIMARY=agent@192.0.2.10      # NAME=<this machine> PORT=<ssh p
 ```
 
 It creates a key for this machine, links the command into `~/.local/bin` and prints one line.
+
+Before you start, on the operator machine:
+
+| Needs | Check | If not |
+|---|---|---|
+| Python 3, git, ssh, make | `python3 --version && git --version && make --version` | macOS: `xcode-select --install` brings all of them |
+| `~/.local/bin` on `PATH` | `echo $PATH` | add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile (macOS: `~/.zprofile`) and open a new terminal; until then `primary-facilitator` is "command not found" |
+| the primary reachable over SSH | `ssh <user>@<primary address> true` asks for a password or logs in | the primary must run an SSH server and be on the same network |
+| a clone of the project, on a commit that carries `.primary-facilitator/project.conf` | `ls .primary-facilitator` in the project | take a branch from the project's current main line |
+
+Nothing else of this repository is run on a client: no `primary-init`, no `node-*`, no
+`cluster-*`. An agent session there works in the project, not here; this clone only provides
+the command. State: written and tested on Linux; a macOS client has not been run yet, so a
+failure there is a finding worth reporting.
 Run that line on the primary:
 
 ```sh
