@@ -5,6 +5,8 @@
 #
 #   test-primary-facilitator.sh [path/to/primary-facilitator.sh]
 set -uo pipefail
+# The caller's session must not decide the checks: each sets what it needs.
+unset PRIMARY_FACILITATOR_MODE PRIMARY_FACILITATOR_OFFLOAD PRIMARY_FACILITATOR_BUSY_LOAD PRIMARY_FACILITATOR_PRIORITY
 
 HELPER=${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/primary-facilitator.sh}
 [ -f "$HELPER" ] || { echo "no helper at $HELPER" >&2; exit 2; }
@@ -146,11 +148,11 @@ git -C "$TREE" rm -rq .primary-facilitator; git -C "$TREE" -c user.name=t -c use
 
 # Stopped while the run executes: the run continues, and the helper says how to reach it.
 stub 1 true '' 0 0 30
-(cd "$TREE" && env PATH="$PATHS" bash "$HELPER" run unit -- true) >"$OUT" 2>&1 &
+# exec: the subshell becomes the helper, so $! is the helper itself under every bash (3.2 too).
+(cd "$TREE" && exec env PATH="$PATHS" bash "$HELPER" run unit -- true) >"$OUT" 2>&1 &
 helper=$!
 i=0; until grep -q 'on the cluster' "$OUT" 2>/dev/null || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
 kill -TERM "$helper" 2>/dev/null
-pkill -TERM -P "$helper" 2>/dev/null
 wait "$helper" 2>/dev/null; rc=$?
 expect 130 'interrupted — run unit-abc1234-0f0f0f continues on the cluster: primary-facilitator wait' 'a stopped helper says the run continues and how to reach it'
 
