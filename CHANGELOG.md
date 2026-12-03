@@ -26,6 +26,8 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **Secrets for a pipeline's stack**: a run creates `primary-facilitator-env` (from `pipeline.env`) and
   `primary-facilitator-files` (from `pipeline_secret_file.<id>.source`) in the pipeline's namespace before
   the stack and removes them with it; names in plans and logs, contents never. Tested as a plan.
+- **Clients**: the connection to the primary is given no input of the caller's, so a command run in a
+  background job is not stopped by a key pressed in the terminal, and does not eat a script's input.
 - **Offload levels**: the helper a project copies sends work to the cluster by a level,
   `off`, `landing`, `heavy`, `busy`, `all` or `only`, set in the manifest (`offload`, and per stage
   `stage.<name>.offload = never | heavy | always`), for a session (`PRIMARY_FACILITATOR_OFFLOAD`) or

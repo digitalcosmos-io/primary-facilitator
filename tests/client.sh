@@ -65,6 +65,20 @@ ok "the run tests the client's commit"
 ok 'a served request leaves no tree behind'
 expect fail 'works on the primary only' 'a client cannot ask for --on-primary' as_client run unit --on-primary
 
+# The connection to the primary never takes the caller's input: an ssh that read the terminal
+# would stop a background job at the first key, and eat the input of a script's next command.
+cat >"$T/fake-ssh-reading" <<F
+#!/bin/sh
+for last; do :; done
+case "\$last" in git-receive-pack*) ;; *) cat >"$T/input-seen" ;; esac
+SSH_ORIGINAL_COMMAND="\$last" PRIMARY_FACILITATOR_ENDPOINT="$PRIMARY_SIDE" exec "$CLI" serve lab-client
+F
+chmod +x "$T/fake-ssh-reading"
+typed() { (cd "$CO" && printf 'typed by the operator\n' | PRIMARY_FACILITATOR_ENDPOINT=$CLIENT PRIMARY_FACILITATOR_SSH=$T/fake-ssh-reading "$CLI" "$@"); }
+expect 0 '^usable$' 'a command from a client works with input waiting on the terminal' typed discover
+[ -f "$T/input-seen" ] && [ ! -s "$T/input-seen" ] || fail "the connection to the primary read the caller's input"
+ok "the connection to the primary is given no input of the caller's"
+
 # One source repository per project, whoever asks: a run on the primary puts its commit in the
 # sources a client's commit arrives in, and the preparation of the cluster does not depend on which
 # of the two asked last (else the source service is pointed back and forth under running jobs).

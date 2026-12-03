@@ -692,7 +692,8 @@ def cmd_remote(remote, command, flags):
             print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {commit[:12]}, not the working tree", file=sys.stderr)
         # The commit travels to the primary over the same connection; it need not be on a code host.
         pushed = subprocess.run(["git", "push", "-q", "--force", f"ssh://{where}/{name}", f"{commit}:refs/primary-facilitator/{remote.get('client', 'client')}"],
-                                env={**os.environ, "GIT_SSH_COMMAND": " ".join(shlex.quote(part) for part in base)}, capture_output=True, text=True)
+                                env={**os.environ, "GIT_SSH_COMMAND": " ".join(shlex.quote(part) for part in base)}, capture_output=True, text=True,
+                                stdin=subprocess.DEVNULL)
         if pushed.returncode != 0:
             return not_usable(f"the primary at {where} cannot be reached or refused this client ({(pushed.stderr.strip().splitlines() or ['no message'])[-1]})")
     rest, skip = [], False
@@ -701,7 +702,10 @@ def cmd_remote(remote, command, flags):
             skip = flag == "--ref"
             continue
         rest.append(flag)
-    done = subprocess.run(base + [where, "--", shlex.join(["primary-facilitator", name, commit, command, *rest])])
+    # No command a client sends reads its input. Left with the caller's, ssh would read the terminal:
+    # in a background job that stops the whole job at the first key pressed, and in a script it
+    # swallows the input meant for whatever comes next.
+    done = subprocess.run(base + [where, "--", shlex.join(["primary-facilitator", name, commit, command, *rest])], stdin=subprocess.DEVNULL)
     if done.returncode == 255:
         return not_usable(f"the connection to the primary at {where} failed or was lost; a run already submitted continues there")
     return done.returncode
