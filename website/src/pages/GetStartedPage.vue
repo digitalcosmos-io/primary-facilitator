@@ -89,7 +89,8 @@ make project-capacity
 <span class="dc-code__mute"># in the project's directory</span>
 primary-facilitator discover
 primary-facilitator run unit
-primary-facilitator run --changed    <span class="dc-code__mute"># only the stages this commit needs</span></pre>
+primary-facilitator run --changed    <span class="dc-code__mute"># only the stages this commit needs</span>
+primary-facilitator benchmark        <span class="dc-code__mute"># what runs reserved against what they used</span></pre>
         </div>
       </div>
     </section>

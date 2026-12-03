@@ -131,8 +131,10 @@ stage.integration.shards = 4</pre>
           <p class="dc-body dc-mt-sm">
             A whole run has passed on a real lab with a small demonstration stack: two services on
             two machines, the tests as three shards on three machines, one verdict, stack removed.
-            A stack built from a project's own images has not run yet. A second pipeline needs machines of its own: a machine carries
-            one pipeline.
+            A stack built from a project's own images has not run yet. The claim, the queue,
+            requests from operator machines and the closing of a pipeline's machines are written
+            and tested against a simulated cluster, not yet run on a lab. A second pipeline needs
+            machines of its own: a machine carries one pipeline.
           </p>
           <div class="dc-cta-row dc-mt-lg">
             <q-btn
@@ -165,7 +167,11 @@ useReveal();
 const steps = [
   {
     title: 'Take the pipeline',
-    text: 'One commit at a time, by a claim that says who asked, for which commit, since when and at which step. A request that names only the commit waits its turn for the first free pipeline, and two requests for one commit are one run. The run belongs to the primary and outlives the terminal that asked for it.',
+    text: "One commit at a time, by a claim that says who asked, for which commit, since when and at which step. A request that names only the commit waits its turn for the first free pipeline, and two requests for one commit are one run. A project's workflow asks with one command, from the primary or from an operator machine. The run belongs to the primary and outlives the terminal that asked for it.",
+  },
+  {
+    title: 'Close its machines',
+    text: 'The run first checks that every machine of the division is up. For its length those machines take nothing but this run; work already there finishes, and other runs are sized as if the machines were full. Between runs they are ordinary lab machines.',
   },
   {
     title: 'Build the images',
@@ -177,7 +183,7 @@ const steps = [
   },
   {
     title: 'Run the tests',
-    text: 'Ordinary jobs on whatever the services left free. A stage cut into shards runs as several jobs side by side.',
+    text: "Ordinary jobs, kept to the pipeline's own machines, on whatever the services left free. A stage cut into shards runs as several jobs side by side.",
   },
   {
     title: 'One verdict',

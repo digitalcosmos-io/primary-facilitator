@@ -166,7 +166,11 @@ const parts = [
   },
   {
     title: 'A measured machine',
-    text: 'Each machine is surveyed and benchmarked with standard Linux tools: one core, all cores, memory, disk. The results stay on the primary and steer where a service is placed.',
+    text: 'Each machine is surveyed and benchmarked with standard Linux tools: one core, all cores, memory, disk. The results stay on the primary and steer where a service is placed. A stage that waits on one core or on disk can say so, and its job leans to the machine measured fastest at that.',
+  },
+  {
+    title: 'A record of what runs cost',
+    text: 'Every finished run leaves one line of text on the primary: what it reserved, where it ran, how long it waited and ran, and the processor time and peak memory it really used. One command prints the summary per stage and machine, so a person or an agent sizes a stage from measurements instead of guesses.',
   },
   {
     title: 'Fans and usage',
