@@ -143,6 +143,30 @@ run nowhere else.
 After a restart of the primary in the middle of a run the taint is still there (the pipeline
 shows `abandoned`): `make pipeline-release NAME=…` removes it, and so does the next run.
 
+## Credentials for the services of the stack
+
+A service that needs a password, a key or a token receives it from one of two Secrets that a
+run creates in the pipeline's namespace before the stack, and removes with it.
+
+| Step | Do | Expect |
+|---|---|---|
+| 1 | Variables: write them as `KEY=value` lines into `config/local/secrets/<project>/pipeline.env` on the primary (mode 600) | the Secret `primary-facilitator-env`, one key per variable |
+| 2 | Files: put each under `config/local/secrets/<project>/` and name it in the project's local profile, `pipeline_secret_file.<id>.source = <file name>` | the Secret `primary-facilitator-files`, the file under the key `<id>` |
+| 3 | In the project's manifests, name the two: `envFrom: [{secretRef: {name: primary-facilitator-env}}]`, or a volume with `secret: {secretName: primary-facilitator-files}` | a workload that names a Secret that is not there does not start; `optional: true` lets it |
+| 4 | `make pipeline-run NAME=<pipeline> DRY_RUN=1` | a line `secrets in <namespace>, removed with the stack: …` with names only |
+| 5 | `make project-check` | a row `secret:pipeline.env` and a row `stack-secret:<id>` per file |
+
+- **Names are printed, contents never**: not in the plan, not in the run's log, not on a command
+  line. kubectl reads the files itself.
+- **A named file that is missing stops the run before it takes the pipeline.** A source must be
+  a file under the project's secrets directory.
+- **The stack does not get the jobs' secrets**, and the jobs do not get the stack's: `env` and
+  `secret_file.*` are for jobs, `pipeline.env` and `pipeline_secret_file.*` for services. A value
+  both need is written twice.
+- **Use credentials made for the lab.** A Secret is readable on every node that runs a pod using
+  it, and by anyone who can read the cluster's configuration on the primary.
+- With `KEEP=1` the Secrets stay with the kept stack until `make pipeline-release`.
+
 ## Limits and leftovers
 
 - **A time limit for the whole run**: `pipeline_run_minutes` in the profile (default 120),

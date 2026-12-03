@@ -379,6 +379,19 @@
     "primary-facilitator:LibProject"
    ],
    "source": "docs/runbooks/04-run-a-verification.md"
+  },
+  {
+   "@id": "primary-facilitator:StackSecretsLiveWithTheRun",
+   "@type": "okf:Invariant",
+   "label": "A stack's credentials exist in the cluster only for its run, and only by name in what is printed",
+   "rule": "The services of a pipeline's stack receive credentials from two Secrets (primary-facilitator-env from secrets/<project>/pipeline.env, primary-facilitator-files from pipeline_secret_file.<id>.source) that a run creates in the pipeline's namespace before the stack, labelled with the run, and that go with the stack. A named file that is missing, or a source outside the project's secrets directory, stops the run before it takes the pipeline. Plans and logs name the Secrets and never show contents; the jobs' secrets are not given to the stack.",
+   "rationale": "A credential left in a namespace outlives the reason it was put there, and one shared between jobs and services reaches code that never needed it.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestPipeline",
+    "primary-facilitator:ScriptPipeline"
+   ],
+   "source": "docs/runbooks/07-pipelines.md"
   }
  ]
 }

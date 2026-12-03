@@ -140,7 +140,12 @@ a run as a plan.
   of the demonstration stack passed. A stack built from a project's own images is still
   unproven.
 - A node that is off or held back is not offered to the dialog (met on that run).
-- The stack gets no secrets: a service that needs a credential has no way to receive one yet.
+- **Secrets for the stack**: a run creates two Secrets in the pipeline's namespace before the
+  stack, from `config/local/secrets/<project>/pipeline.env` and the files the profile names
+  (`pipeline_secret_file.<id>.source`), labelled with the run and removed with it; the project's
+  manifests name them. Tested against a cluster that is a script; no real service has started
+  with one yet. Not in it: a secret per service (every service of the stack may name both), and
+  rotation.
 - **Asked for through the command** (`primary-facilitator pipeline request | status | wait |
   cancel`), on the primary or from an operator machine that is a client; a client's commit that
   names a `pipeline_build` needs the operator's word, since that command runs on the primary.

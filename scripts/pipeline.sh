@@ -296,6 +296,50 @@ nodes_ready() {
   return "$bad"
 }
 
+# Secrets of the stack. A service receives a credential from one of two Secrets a run creates in
+# the pipeline's namespace before the stack, and removes with it:
+#   primary-facilitator-env    the variables of config/local/secrets/<project>/pipeline.env
+#   primary-facilitator-files  one key per pipeline_secret_file.<id>.source, a file in that directory
+# The project's manifests name them (envFrom, a secret volume). They are apart from the secrets
+# of the jobs on purpose: a service gets what is named for the stack and nothing else.
+STACK_ENV=primary-facilitator-env
+STACK_FILES=primary-facilitator-files
+stack_secret_ids() { awk -F'[.= ]' '/^pipeline_secret_file\.[A-Za-z0-9_-]+\.source/ { if (!seen[$2]++) print $2 }' "$PROFILE"; }
+stack_secret_source() { printf '%s' "$SECRETS/$PROJECT/$(pget "pipeline_secret_file.$1.source")"; }
+
+# stack_secrets_check — every file the profile names for the stack exists; says which does not.
+stack_secrets_check() {
+  local id src bad=0
+  for id in $(stack_secret_ids); do
+    src=$(pget "pipeline_secret_file.$id.source")
+    case $src in '' | /* | *..*) warn "pipeline_secret_file.$id.source must name a file under $SECRETS/$PROJECT/, not '$src'"; bad=1; continue ;; esac
+    [ -f "$SECRETS/$PROJECT/$src" ] || { warn "secret file of the stack missing: $SECRETS/$PROJECT/$src (pipeline_secret_file.$id.source)"; bad=1; }
+  done
+  return "$bad"
+}
+
+# stack_secrets_names — what a run would give the stack, by name only.
+stack_secrets_names() {
+  local out=''
+  [ ! -f "$SECRETS/$PROJECT/pipeline.env" ] || out="$STACK_ENV (pipeline.env)"
+  [ -z "$(stack_secret_ids)" ] || out="${out:+$out, }$STACK_FILES ($(stack_secret_ids | tr '\n' ' ' | sed 's/ $//'))"
+  printf '%s' "$out"
+}
+
+# stack_secrets NAMESPACE RUN — create them, labelled with the run so that they go with its stack.
+# The contents are read by kubectl from the files and are never printed.
+stack_secrets() {
+  local ns=$1 run=$2 id args=()
+  labelled() { awk -v l="$LABEL/run" -v r="$run" '{ print } /^metadata:/ { print "  labels:"; print "    " l ": \"" r "\"" }'; }
+  if [ -f "$SECRETS/$PROJECT/pipeline.env" ]; then
+    kc -n "$ns" create secret generic "$STACK_ENV" --from-env-file="$SECRETS/$PROJECT/pipeline.env" --dry-run=client -o yaml | labelled | kc apply -f - >/dev/null || return 1
+  fi
+  for id in $(stack_secret_ids); do args+=("--from-file=$id=$(stack_secret_source "$id")"); done
+  if [ "${#args[@]}" -gt 0 ]; then
+    kc -n "$ns" create secret generic "$STACK_FILES" "${args[@]}" --dry-run=client -o yaml | labelled | kc apply -f - >/dev/null || return 1
+  fi
+}
+
 # clear_stack NAMESPACE — remove what any run put into the pipeline's namespace. The standing
 # part (quota, the recorded division) carries no run label and stays.
 clear_stack() {
@@ -345,6 +389,8 @@ cmd_pipeline_run() {
     plan @local "kubectl taint nodes … $LABEL/pipeline=$NAME:NoSchedule   (the nodes take nothing but this run until it ends)"
     plan @local "kubectl delete, in $ns, whatever an earlier run left"
     [ -z "$build" ] || plan @local "in a clean checkout of $tag: $build   (PRIMARY_FACILITATOR_IMAGE_REPOSITORY=localhost:$(registry_port)/primary-facilitator/$PROJECT PRIMARY_FACILITATOR_IMAGE_TAG=$tag)"
+    stack_secrets_check || die "a secret file of the stack is missing"
+    [ -z "$(stack_secrets_names)" ] || plan @local "secrets in $ns, removed with the stack: $(stack_secrets_names)   (contents read by kubectl, never printed)"
     plan @local "kubectl apply -k $OVERLAY   (the stack of $tag in $ns, each service on its node)"
     plan @local "wait up to ${timeout:-10} min for: $(awk '$1 == "place" { printf "%s ", $2 }' "$PIPELINE_CONF")"
     plan @local "run the stages '$stages' of $tag against the stack, priority land"
@@ -354,6 +400,7 @@ cmd_pipeline_run() {
     return
   fi
   [ -s "$PIPELINES/$NAME.tfstate" ] || die "$NAME is planned but not applied: make pipeline-apply NAME=$NAME"
+  stack_secrets_check || die "a secret file of the stack is missing; nothing was started"
   have setsid || die "setsid is not installed on this machine (package util-linux); a run is started detached with it"
   mkdir -p "$PIPELINES/$NAME/runs"
   record=$PIPELINES/$NAME/runs/$(date +%Y%m%d-%H%M%S)-$tag
@@ -459,6 +506,10 @@ cmd_pipeline_work() {
   cp -R "$tree/src/$STACK_IN" "$PIPELINES/$NAME/stack"
   write_overlay "$PIPELINES/$NAME/stack" "$tag" "$run"
   claim_set step stack
+  if [ -n "$(stack_secrets_names)" ]; then
+    if ! stack_secrets_check || ! stack_secrets "$ns" "$run"; then warn "[$run] the secrets of the stack could not be created"; exit 96; fi
+    say "[$run] secrets for the stack: $(stack_secrets_names)"
+  fi
   say "[$run] starting the stack in $ns"
   kc apply -k "$OVERLAY" >/dev/null || { warn "[$run] the stack could not be applied"; exit 96; }
   for s in $(awk '$1 == "place" { print $2 }' "$PIPELINE_CONF"); do

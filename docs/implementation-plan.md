@@ -264,9 +264,11 @@ For a test stack larger than one machine ([finding](findings/pipelines-across-no
 Terraform is used for this and nothing else (`terraform/pipeline`); its state is kept under
 `config/local/pipelines/`. A stage may be cut into shards (`stage.<name>.shards`), in a
 pipeline or not. `primary-facilitator pipeline request | status | wait | cancel` asks from a
-project's directory, on the primary or from a client (written, tested as a plan). Still to
+project's directory, on the primary or from a client (written, tested as a plan). The services
+of a stack receive credentials as two Secrets a run creates and removes (`pipeline.env`,
+`pipeline_secret_file.<id>.source`; written, tested as a plan). Still to
 build, in this order: a plan that shows how many runners fit, and a check that the nodes have
-the room the plan counted on; secrets for the stack; removing a run's images from the registry; `--json` for the
+the room the plan counted on; removing a run's images from the registry; `--json` for the
 pipeline commands and their use in the consumer kit's helper.
 
 ## 7c. Operator machines as clients; a primary that can move — written, tested over real SSH

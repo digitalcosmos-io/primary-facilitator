@@ -23,6 +23,9 @@ First usable shape, exercised on one lab of a primary and four machines.
   `run --stages A,B`; `client-remove` stops keeping what the client sent; a cluster command on a
   client says it belongs on the primary. Tested over a real SSH connection to a disposable host
   (`tests/client-ssh.sh`), not yet run between two machines of a lab.
+- **Secrets for a pipeline's stack**: a run creates `primary-facilitator-env` (from `pipeline.env`) and
+  `primary-facilitator-files` (from `pipeline_secret_file.<id>.source`) in the pipeline's namespace before
+  the stack and removes them with it; names in plans and logs, contents never. Tested as a plan.
 - **Offload levels**: the helper a project copies sends work to the cluster by a level,
   `off`, `landing`, `heavy`, `busy`, `all` or `only`, set in the manifest (`offload`, and per stage
   `stage.<name>.offload = never | heavy | always`), for a session (`PRIMARY_FACILITATOR_OFFLOAD`) or

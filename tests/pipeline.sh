@@ -128,6 +128,7 @@ cat >"$L/fake-bin/kubectl" <<F
 echo "\$*" >>"$L/kubectl.calls"
 case "\$*" in
   *"apply -f -"*) cat >>"$L/applied" ;;
+  *"create secret generic"*) printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: made-by-the-test\n' ;;
   *"rollout status"*) [ ! -f "$L/hang" ] || sleep 300 ;;
   *"items[0].metadata.name"*) echo pod-1 ;;
   *exitCode*) cat "$L/stage-exit" ;;
@@ -173,6 +174,38 @@ grep -q "taint nodes $N1 primary-facilitator/pipeline:NoSchedule-" "$L/kubectl.c
 ok "a pipeline's nodes are closed to other work for the run and opened after it"
 grep -q 'tolerations, value: \[{key: primary-facilitator/pipeline, operator: Equal, value: pipeline-1' "$L/pipelines/pipeline-1/overlay/kustomization.yaml" || fail "the stack is not let onto its own nodes"
 ok "the stack's services are let onto the closed nodes"
+
+# Secrets of the stack: named in the profile, files on the primary, in the pipeline's namespace
+# for the length of the run, and never in what is printed.
+grep -q 'create secret generic' "$L/kubectl.calls" && fail "a run without secrets for the stack created one"
+ok 'a stack that names no secret gets none'
+mkdir -p "$L/secrets/example-project"
+printf 'DATABASE_PASSWORD=not-a-real-password\n' >"$L/secrets/example-project/pipeline.env"
+printf 'not-a-real-key\n' >"$L/secrets/example-project/service-account.json"
+printf 'pipeline_secret_file.service-account.source = service-account.json\npipeline_secret_file.missing.source = absent.pem\n' >>"$P"
+expect fail 'secret file of the stack missing: .*absent.pem' 'a secret file the profile names and that is not there stops the plan' make -s pipeline-run NAME=pipeline-1 DRY_RUN=1
+expect fail 'nothing was started' 'and stops a run before it takes the pipeline' on_cluster make -s pipeline-run NAME=pipeline-1
+[ ! -d "$CLAIM" ] || fail "a run refused for a missing secret took the pipeline"
+sed -i.bak 's|^pipeline_secret_file.missing.source = .*|pipeline_secret_file.missing.source = ../outside|' "$P"
+expect fail 'must name a file under' 'a secret source outside the secrets directory is refused' make -s pipeline-run NAME=pipeline-1 DRY_RUN=1
+sed -i.bak '/^pipeline_secret_file.missing/d' "$P"
+expect 0 'secrets in primary-facilitator-example-project-pipeline-1, removed with the stack: primary-facilitator-env (pipeline.env), primary-facilitator-files (service-account)' 'the plan names the secrets of the stack' make -s pipeline-run NAME=pipeline-1 DRY_RUN=1
+grep -q 'not-a-real' "$OUT" && fail "the plan printed the contents of a secret"
+ok 'the plan prints names, never contents'
+: >"$L/kubectl.calls"; : >"$L/applied"
+expect 0 "passed (exit 0)" 'a run with secrets for the stack passes' on_cluster make -s pipeline-run NAME=pipeline-1
+grep -q 'secrets for the stack: primary-facilitator-env (pipeline.env), primary-facilitator-files (service-account)' "$OUT" || fail "the run's log does not name the secrets it gave the stack"
+grep -q 'not-a-real' "$OUT" "$L/kubectl.calls" && fail "the contents of a secret reached the log or a command line"
+ok "the run's log names them and nothing shows their contents"
+grep -q -- "-n primary-facilitator-example-project-pipeline-1 create secret generic primary-facilitator-env --from-env-file=$L/secrets/example-project/pipeline.env" "$L/kubectl.calls" || fail "the environment secret was not created in the pipeline's namespace"
+grep -q -- "create secret generic primary-facilitator-files --from-file=service-account=$L/secrets/example-project/service-account.json" "$L/kubectl.calls" || fail "the file secret was not created under the id's key"
+ok "both secrets are created in the pipeline's namespace from the files on the primary"
+grep -q "primary-facilitator/run: \"pipeline-1-$T\"" "$L/applied" || fail "the secrets do not carry the run's label"
+[ "$(grep -n 'create secret generic' "$L/kubectl.calls" | head -n 1 | cut -d: -f1)" -lt "$(grep -n 'apply -k' "$L/kubectl.calls" | head -n 1 | cut -d: -f1)" ] || fail "the stack was applied before its secrets"
+grep -q 'delete all,configmaps,secrets,.* -l primary-facilitator/run' "$L/kubectl.calls" || fail "the secrets are not removed with the stack"
+ok 'they are there before the stack, carry its run and go with it'
+expect fail 'ok    stack-secret:service-account' 'project-check lists the secrets of the stack (the example profile fails on other rows)' make -s project-check PROJECT=example-project
+rm -rf "$L/secrets/example-project"; sed -i.bak '/^pipeline_secret_file/d' "$P"
 expect 0 "$T .*primary .*passed" 'pipeline-status lists the run with who asked and its verdict' on_cluster make -s pipeline-status NAME=pipeline-1
 grep -q '^pipeline-1 .* free ' "$OUT" || fail "pipeline-status does not say the pipeline is free"
 ok 'pipeline-status says the pipeline is free'

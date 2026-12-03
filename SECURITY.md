@@ -66,6 +66,11 @@ Files a project's stages need are loaded into the cluster only when its profile 
 `config/local/secrets/<project>/`. Loading them copies them to every node that runs a job of that
 project. Decide per file; do not load production credentials into a lab.
 
+The services of a pipeline's stack get their own: `pipeline.env` and the files named by
+`pipeline_secret_file.<id>.source`, from the same directory, as two Secrets in the pipeline's
+namespace for the length of one run. The secrets of the jobs are not given to the stack. Names
+appear in plans and logs; contents do not.
+
 ## Reporting a problem
 
 Open a private security advisory on the repository, or write to the maintainer named in

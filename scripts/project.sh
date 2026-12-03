@@ -172,6 +172,12 @@ cmd_project_check() {
     else row ok "secret:$id" "$src -> $tgt"; fi
   done
   [ ! -f "$SECRETS/$PROJECT/env" ] || row ok secret:env "environment file present"
+  [ ! -f "$SECRETS/$PROJECT/pipeline.env" ] || row ok secret:pipeline.env "environment file for the services of a pipeline stack present"
+  for id in $(awk -F'[.= ]' '/^pipeline_secret_file\.[A-Za-z0-9_-]+\.source/ { if (!seen[$2]++) print $2 }' "$PROFILE"); do
+    src=$(pget "pipeline_secret_file.$id.source")
+    if [ -z "$src" ] || [ ! -f "$SECRETS/$PROJECT/$src" ]; then row MISS "stack-secret:$id" "$SECRETS/$PROJECT/$src does not exist"
+    else row ok "stack-secret:$id" "$src, for the services of a pipeline stack"; fi
+  done
 
   [ "$FAILED" = 0 ] || die "$PROJECT does not meet the contract yet; fix the MISS rows above"
   say "$PROJECT meets the required part of the contract. Next: make project-sync PROJECT=$PROJECT"

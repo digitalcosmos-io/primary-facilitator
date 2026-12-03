@@ -173,7 +173,7 @@ class Project:
             self.name, self.source = values.get("name"), "manifest"
             self.enabled = values.get("enabled", "1") != "0"
             lines = [f"checkout = {self.checkout}"]
-            lines += [line for line in conf_lines(overlay) if line.split("=")[0].strip() in LOCAL_KEYS[1:] or line.startswith("secret_file.")] if overlay else []
+            lines += [line for line in conf_lines(overlay) if line.split("=")[0].strip() in LOCAL_KEYS[1:] or line.startswith(("secret_file.", "pipeline_secret_file."))] if overlay else []
             lines += conf_lines(manifest, skip=LOCAL_KEYS)
             os.makedirs(os.path.join(STATE, "profiles"), exist_ok=True)
             self.profile = os.path.join(STATE, "profiles", f"{self.name}.conf")
