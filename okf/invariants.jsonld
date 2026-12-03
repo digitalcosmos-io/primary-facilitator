@@ -222,7 +222,7 @@
    "@id": "primary-facilitator:RunTestsACommit",
    "@type": "okf:Invariant",
    "label": "A run tests a commit, never a working tree",
-   "rule": "The command resolves the tree it runs in to its commit, a linked worktree to its own; the consumer helper keeps a stage local while anything is uncommitted, and refuses under cluster mode.",
+   "rule": "The command resolves the tree it runs in to its commit, a linked worktree to its own; the consumer helper keeps a stage local while anything is uncommitted, and refuses at offload level only.",
    "rationale": "A verdict on the last commit, read as a verdict on the working tree, is a false green or a false red.",
    "mechanism": "test",
    "enforcedBy": [

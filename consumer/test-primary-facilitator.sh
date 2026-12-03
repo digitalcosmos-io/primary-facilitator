@@ -93,6 +93,57 @@ verify; expect 0 'running locally (uncommitted changes' 'a linked worktree with 
 rm "$TREE/uncommitted-file"
 TREE=$MAIN
 
+# How much goes to the cluster: a level, set on the call, for the session or in the manifest.
+# offload [helper options…] — like verify, for stage "unit", with ENVS in the environment.
+offload() {
+  rm -f "$RAN"
+  # shellcheck disable=SC2086
+  (cd "$TREE" && env PATH="$PATHS" ${ENVS:-} bash "$HELPER" run "$@" unit -- sh -c "echo local-run; touch '$RAN'") >"$OUT" 2>&1
+  rc=$?
+}
+manifest() { mkdir -p "$TREE/.primary-facilitator"; printf '%s\n' "$@" >"$TREE/.primary-facilitator/project.conf"; git -C "$TREE" add -A; git -C "$TREE" -c user.name=t -c user.email=t@example.invalid commit -q -m manifest; }
+on_cluster() { if [ "$rc" = 0 ] && grep -q 'run unit-abc1234-0f0f0f on the cluster' "$OUT" && ! ran_locally; then ok "$1"; else bad "$1"; fi; }
+stub 1 true '' 0 0
+offload --offload off; expect 0 'local-run' 'offload off runs locally'
+grep -q 'stub followed' "$OUT" && bad 'offload off never asks the installation' || ok 'offload off never asks the installation'
+offload --offload landing; expect 0 'running locally (offload is landing (--offload landing) and this is not a landing run)' 'level landing keeps an ordinary run local and says why'
+offload --offload landing --priority land; on_cluster 'level landing sends a landing run to the cluster'
+ENVS=PRIMARY_FACILITATOR_PRIORITY=land offload --offload landing; on_cluster 'the priority can come from the environment'
+offload --offload heavy; expect 0 'the stage is not marked heavy' 'level heavy keeps an unmarked stage local'
+manifest 'stage.unit.offload = heavy'
+offload --offload heavy; on_cluster 'level heavy sends a stage marked heavy'
+offload --offload landing; expect 0 'not a landing run' 'a heavy stage stays local at level landing'
+manifest 'stage.unit.offload = always'
+offload --offload landing; on_cluster 'a stage marked always goes at every level'
+offload --offload off; expect 0 'local-run' 'but not at level off'
+manifest 'offload = heavy'
+ENVS=PRIMARY_FACILITATOR_BUSY_LOAD=0 offload --offload busy; on_cluster 'level busy sends an unmarked stage while this machine is loaded'
+ENVS=PRIMARY_FACILITATOR_BUSY_LOAD=100000 offload --offload busy; expect 0 'this machine is not loaded' 'and keeps it local while it is not'
+offload; expect 0 'offload is heavy (offload = heavy in the manifest)' 'the manifest sets the level when nothing else does'
+ENVS=PRIMARY_FACILITATOR_OFFLOAD=all offload; on_cluster 'the environment overrules the manifest'
+ENVS=PRIMARY_FACILITATOR_OFFLOAD=all offload --offload off; expect 0 'local-run' 'the call overrules the environment'
+ENVS=PRIMARY_FACILITATOR_MODE=auto offload; on_cluster 'the earlier switch still works and overrules the manifest'
+manifest 'offload = all' 'stage.unit.offload = never'
+offload; expect 0 'running locally (stage.unit.offload = never)' 'a stage marked never stays local at level all'
+ENVS=PRIMARY_FACILITATOR_OFFLOAD=only offload; expect 0 'stage.unit.offload = never' 'and when the session asks for only'
+offload --offload all; on_cluster 'the call overrules never'
+offload --offload heavy; expect 0 'stage.unit.offload = never' 'a call below all does not'
+manifest 'offload = only'
+stub 1 false 'no test node is ready' 0 0
+offload; expect 94 'not run — no test node is ready' 'level only from the manifest never runs locally'
+offload --offload all; expect 0 'running locally (no test node is ready)' 'and the call can lower it'
+stub 1 true '' 0 0
+offload --offload sometimes; expect 95 'must be off, landing, heavy, busy, all or only' 'an unknown level is a usage error, exit 95'
+offload --priority urgent; expect 95 'must be new, fix or land' 'an unknown priority is a usage error, exit 95'
+manifest 'stage.unit.offload = maybe'
+offload; expect 95 'must be never, heavy or always' "an unknown word for a stage is a usage error, exit 95"
+manifest 'offload = landing' 'stage.unit.offload = heavy'
+(cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status unit) >"$OUT" 2>&1; rc=$?
+expect 0 '^local (offload is landing (offload = landing in the manifest) and this is not a landing run)$' 'status for a stage says what decided'
+(cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status --offload heavy unit) >"$OUT" 2>&1; rc=$?
+expect 0 '^cluster (stage.unit.offload = heavy)$' 'status takes the level of a call'
+git -C "$TREE" rm -rq .primary-facilitator; git -C "$TREE" -c user.name=t -c user.email=t@example.invalid commit -q -m 'no manifest'
+
 # Stopped while the run executes: the run continues, and the helper says how to reach it.
 stub 1 true '' 0 0 30
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" run unit -- true) >"$OUT" 2>&1 &

@@ -6,7 +6,7 @@ read them, own them. Design: `../docs/integration.md`.
 
 | File | Copy it to | Does |
 |---|---|---|
-| `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run <stage> -- <local command>`: the cluster when usable and the tree is committed, else the local command; one line says which. `status`; `version` |
+| `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>`: the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `status [<stage>]`; `version` |
 | `test-primary-facilitator.sh` | next to it | The helper's own assertion suite. It needs only bash, git and the helper, and stands in for the cluster with a stub it writes itself. Run it after copying and after every update |
 | `primary-facilitator.mk` | next to it | `$(call on-primary-facilitator,<stage>,<local command>)` for a Makefile, and a `primary-facilitator-status` target. Every name it defines carries the project's name |
 | `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `logs`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
@@ -21,9 +21,37 @@ The full procedure, with what to expect at each step: `../docs/runbooks/03-integ
    a commit in a fresh clone, with what it needs (`docs/project-contract.md`).
 2. Copy `primary-facilitator.sh` and its suite `test-primary-facilitator.sh`, run the suite, and
    wrap **one** verify entry point, outside your own test lock. Leave the rest alone.
-3. `PRIMARY_FACILITATOR_MODE=local` must behave exactly as before the change. Check that first.
+3. `PRIMARY_FACILITATOR_OFFLOAD=off` must behave exactly as before the change. Check that first.
 4. `primary-facilitator.sh status`, then run the wrapped command: it says where the stage ran.
 5. Add the agent instructions. Wrap further entry points once the first has run for a while.
+
+## How much goes to the cluster
+
+A level, from nothing to everything. The default is `all`.
+
+| Level | Goes to the cluster |
+|---|---|
+| `off` | Nothing; the facilitator is never asked |
+| `landing` | A run made with the landing priority (`--priority land`) |
+| `heavy` | Also the stages marked `stage.<name>.offload = heavy` |
+| `busy` | Also every other stage, while this machine is loaded |
+| `all` | Every stage; a failure of the cluster itself is followed by a local run |
+| `only` | Every stage, the cluster or nothing |
+
+The level is the first of these that is set:
+
+1. `--offload LEVEL` on the call. It overrules everything else; with `all` or `only` it also
+   sends a stage marked `never`.
+2. `PRIMARY_FACILITATOR_OFFLOAD=LEVEL`, for a session.
+3. `PRIMARY_FACILITATOR_MODE`, the earlier switch: `local` is `off`, `auto` is `all`, `cluster`
+   is `only`.
+4. `offload = LEVEL` in the manifest.
+
+A stage says in the manifest where it belongs: `stage.<name>.offload = never` (always local: a
+check shorter than sending it away), `heavy`, or `always` (the cluster at every level but
+`off`). "Loaded" is the one-minute load per core at or above `offload_busy_load` in the
+manifest, or `PRIMARY_FACILITATOR_BUSY_LOAD` (default 0.7). `status <stage>` prints what would
+happen now and what decided it.
 
 ## What the helper guarantees
 
@@ -32,13 +60,16 @@ Each line is a case in `test-primary-facilitator.sh`.
 - **Not usable means local.** No `primary-facilitator` on `PATH`, an installation that is not
   usable, or one speaking another contract: the local command runs, with one line saying why.
 - **The cluster tests a commit, the local command tests the tree.** With anything uncommitted,
-  `auto` runs locally and says so, and `cluster` refuses (exit 94). The same in a linked worktree.
+  every level but `only` runs locally and says so, and `only` refuses (exit 94). The same in a linked worktree.
 - **A red test is a red test.** A stage that fails on the cluster fails the command with the
   stage's own exit code, 2 and 3 included. It is not re-run locally.
-- **A cluster failure is not the stage's.** Exit 90 to 99 from the cluster: under `auto` the
-  local command runs instead; under `cluster` the code is returned and nothing runs locally.
-- **Its own codes do not collide with a stage's**: 94 for "not usable" under `cluster`, 95 for a
+- **A cluster failure is not the stage's.** Exit 90 to 99 from the cluster: below level `only`
+  the local command runs instead; at `only` the code is returned and nothing runs locally.
+- **Its own codes do not collide with a stage's**: 94 for "not usable" at level `only`, 95 for a
   wrong call.
+- **The level is what was set nearest the call.** The call overrules the session, the session
+  the manifest; a stage marked `never` leaves only when the call itself says `all` or `only`.
+  A local run names what decided it.
 - **A stopped helper does not stop the run.** The run id is on the first line it prints; when it
   is interrupted it says the run continues and names `primary-facilitator wait`, `logs` and
   `cancel` for it. It does not cancel: a time limit on the caller should not waste the run.

@@ -5,28 +5,47 @@
 # Copy this file into your project (it has no dependency on primary-facilitator's repository) and
 # call it from the command that verifies a change:
 #
-#   primary-facilitator.sh run <stage> -- <the command that runs this stage locally …>
-#   primary-facilitator.sh status      one line: where a stage would run right now, and why
+#   primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <the command
+#                                      that runs this stage locally …>
+#   primary-facilitator.sh status [--offload LEVEL] [--priority P] [<stage>]
+#                                      one line: where a stage would run right now, and why
 #   primary-facilitator.sh version     this helper's version and the contract it speaks
 #
-# PRIMARY_FACILITATOR_MODE chooses:
-#   auto (default)   the cluster when a primary-facilitator is usable for this project AND this
-#                    tree has nothing uncommitted, else locally; a failure of the cluster itself
-#                    also falls back to locally
-#   local            always locally; primary-facilitator is never asked
-#   cluster          the cluster or nothing: never a silent local run
+# HOW MUCH GOES TO THE CLUSTER is a level, from nothing to everything:
+#   off      nothing; primary-facilitator is never asked
+#   landing  only a run made with the landing priority (--priority land)
+#   heavy    also the stages the project marks heavy
+#   busy     also every other stage, while this machine is loaded
+#   all      every stage; a failure of the cluster itself falls back to locally (the default)
+#   only     every stage, the cluster or nothing: never a silent local run
+#
+# The level is the first of these that is set:
+#   --offload LEVEL                    on this call; overrules everything below, a stage's
+#                                      `never` included when LEVEL is all or only
+#   PRIMARY_FACILITATOR_OFFLOAD=LEVEL  for a session
+#   PRIMARY_FACILITATOR_MODE           the earlier switch: local = off, auto = all, cluster = only
+#   offload = LEVEL                    in the project's .primary-facilitator/project.conf
+#
+# A stage says in the same file where it belongs:
+#   stage.<name>.offload = never    always locally (a check shorter than sending it away)
+#   stage.<name>.offload = heavy    to the cluster from level heavy up
+#   stage.<name>.offload = always   to the cluster at every level but off
+#   (not set)                       to the cluster from level busy up
+#
+# "Loaded" is the one-minute load per core at or above offload_busy_load in that file, or
+# PRIMARY_FACILITATOR_BUSY_LOAD (default 0.7).
 #
 # WHAT RUNS WHERE. The cluster tests a COMMIT (the one this tree is on); the local command tests
 # the WORKING TREE. They are the same thing only when nothing is uncommitted, so with uncommitted
-# changes `auto` runs locally and says so, and `cluster` refuses.
+# changes every level but `only` runs locally and says so, and `only` refuses.
 #
 # YOUR OWN TEST LOCK. If your project serialises local test runs with a lock, take it INSIDE the
 # local command, not around this helper: a stage on the cluster does not use this machine and
 # must not make other sessions wait for it.
 #
 # EXIT CODE. The stage's own, wherever it ran. 90-99 are never a verdict on the code:
-#   90-93  the cluster failed (under `auto` the local command then runs instead)
-#   94     `cluster` mode and no usable primary-facilitator, or uncommitted changes
+#   90-93  the cluster failed (below level `only` the local command then runs instead)
+#   94     level `only` and no usable primary-facilitator, or uncommitted changes
 #   95     this helper was called wrongly
 #
 # INTERRUPTED. If this helper is stopped (Ctrl-C, a time limit) the run CONTINUES on the cluster.
@@ -62,38 +81,126 @@ EOT
 # Is anything uncommitted here (changed, staged or untracked)? Not a git tree: no.
 uncommitted() { [ -n "$(git status --porcelain 2>/dev/null || true)" ]; }
 
+# manifest KEY — the value of KEY in this tree's manifest; nothing when there is none.
+manifest() {
+  local top
+  top=$(git rev-parse --show-toplevel 2>/dev/null) || return 0
+  [ -f "$top/.primary-facilitator/project.conf" ] || return 0
+  awk -v k="$1" '{ line = $0; sub(/^[ \t]+/, "", line)
+    if (index(line, k) == 1) { rest = substr(line, length(k) + 1)
+      if (rest ~ /^[ \t]*=/) { sub(/^[ \t]*=[ \t]*/, "", rest); sub(/[ \t\r]+$/, "", rest); v = rest } } }
+    END { print v }' "$top/.primary-facilitator/project.conf"
+}
+
+is_level() { case $1 in off | landing | heavy | busy | all | only) return 0 ;; esac; return 1; }
+
+# The one-minute load of this machine per core.
+load_per_core() {
+  local load cores
+  load=$(LC_ALL=C uptime 2>/dev/null | sed -n 's/.*load averages*: *\([0-9.]*\).*/\1/p')
+  cores=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+  awk -v l="${load:-0}" -v n="${cores:-1}" 'BEGIN { printf "%.2f", l / (n > 0 ? n : 1) }'
+}
+
+# level — sets LEVEL, FROM (where it was set) and FORCED (1: on this call). OFFLOAD_FLAG is --offload.
+level() {
+  local m
+  FORCED=0
+  if [ -n "$OFFLOAD_FLAG" ]; then LEVEL=$OFFLOAD_FLAG FROM="--offload $OFFLOAD_FLAG" FORCED=1
+  elif [ -n "${PRIMARY_FACILITATOR_OFFLOAD:-}" ]; then LEVEL=$PRIMARY_FACILITATOR_OFFLOAD FROM="PRIMARY_FACILITATOR_OFFLOAD=$LEVEL"
+  elif [ -n "${PRIMARY_FACILITATOR_MODE:-}" ]; then
+    FROM="PRIMARY_FACILITATOR_MODE=$PRIMARY_FACILITATOR_MODE"
+    case $PRIMARY_FACILITATOR_MODE in
+      local) LEVEL=off ;; auto) LEVEL=all ;; cluster) LEVEL=only ;;
+      *) say "PRIMARY_FACILITATOR_MODE must be auto, local or cluster"; exit "$USAGE" ;;
+    esac
+  else
+    m=$(manifest offload)
+    if [ -n "$m" ]; then LEVEL=$m FROM="offload = $m in the manifest"; else LEVEL=all FROM='the default'; fi
+  fi
+  is_level "$LEVEL" || { say "the offload level must be off, landing, heavy, busy, all or only, not '$LEVEL' ($FROM)"; exit "$USAGE"; }
+  case $PRIORITY in '' | new | fix | land) ;; *) say "the priority must be new, fix or land, not '$PRIORITY'"; exit "$USAGE" ;; esac
+}
+
+# decide STAGE — sets WHERE (cluster | local) and WHY, from the level and what the stage says.
+decide() {
+  local stage=$1 class='' limit load
+  [ -z "$stage" ] || class=$(manifest "stage.$stage.offload")
+  case $class in '' | never | heavy | always) ;; *) say "stage.$stage.offload must be never, heavy or always, not '$class'"; exit "$USAGE" ;; esac
+  WHERE=local WHY="offload is $LEVEL: $FROM"
+  [ "$LEVEL" = off ] && return 0
+  if [ "$class" = never ]; then
+    case $FORCED$LEVEL in 1all | 1only) WHERE=cluster WHY="$FROM overrules stage.$stage.offload = never" ;; *) WHY="stage.$stage.offload = never" ;; esac
+    return 0
+  fi
+  case $LEVEL in all | only) WHERE=cluster WHY="offload is $LEVEL: $FROM"; return 0 ;; esac
+  if [ "$class" = always ]; then WHERE=cluster WHY="stage.$stage.offload = always"; return 0; fi
+  if [ "$PRIORITY" = land ]; then WHERE=cluster WHY='a landing run'; return 0; fi
+  if [ "$LEVEL" = landing ]; then WHY="offload is landing ($FROM) and this is not a landing run"; return 0; fi
+  if [ "$class" = heavy ]; then WHERE=cluster WHY="stage.$stage.offload = heavy"; return 0; fi
+  if [ "$LEVEL" = heavy ]; then WHY="offload is heavy ($FROM) and the stage is not marked heavy"; return 0; fi
+  limit=${PRIMARY_FACILITATOR_BUSY_LOAD:-$(manifest offload_busy_load)}
+  limit=${limit:-0.7} load=$(load_per_core)
+  if awk -v a="$load" -v t="$limit" 'BEGIN { exit !(a + 0 >= t + 0) }'; then WHERE=cluster WHY="this machine is loaded: $load per core, limit $limit"
+  else WHY="offload is busy ($FROM) and this machine is not loaded: $load per core, limit $limit"; fi
+}
+
+# options ARGS… — takes --offload and --priority off the front; the rest is left in REST.
+options() {
+  OFFLOAD_FLAG='' PRIORITY=${PRIMARY_FACILITATOR_PRIORITY:-}
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --offload) [ $# -ge 2 ] || { say "--offload needs a level"; exit "$USAGE"; }; OFFLOAD_FLAG=$2; shift 2 ;;
+      --offload=*) OFFLOAD_FLAG=${1#*=}; shift ;;
+      --priority) [ $# -ge 2 ] || { say "--priority needs new, fix or land"; exit "$USAGE"; }; PRIORITY=$2; shift 2 ;;
+      --priority=*) PRIORITY=${1#*=}; shift ;;
+      *) break ;;
+    esac
+  done
+  REST=("$@")
+}
+
 cmd_status() {
   local reason
-  case ${PRIMARY_FACILITATOR_MODE:-auto} in
-    local) echo "local (PRIMARY_FACILITATOR_MODE=local)" ;;
-    *)
-      if ! reason=$(unusable_reason); then echo "local ($reason)"
-      elif uncommitted; then echo "local (uncommitted changes: the cluster would test the last commit, not this tree)"
-      else echo "cluster"; fi ;;
-  esac
+  options "$@"
+  level
+  decide "${REST[0]:-}"
+  if [ "$WHERE" = local ]; then echo "local ($WHY)"
+  elif ! reason=$(unusable_reason); then echo "local ($reason)"
+  elif uncommitted; then echo "local (uncommitted changes: the cluster would test the last commit, not this tree)"
+  elif [ "$LEVEL" = all ] && [ "$FORCED" = 0 ] && [ "$FROM" = 'the default' ]; then echo "cluster"
+  else echo "cluster ($WHY)"; fi
 }
 
 cmd_run() {
-  local stage=${1:-} mode=${PRIMARY_FACILITATOR_MODE:-auto} reason rc=0 id=''
+  local stage reason rc=0 id='' strict=0
+  options "$@"
+  set -- ${REST[@]+"${REST[@]}"}
+  stage=${1:-}
   if [ -z "$stage" ] || [ "${2:-}" != -- ] || [ $# -lt 3 ]; then
-    say "usage: primary-facilitator.sh run <stage> -- <local command …>"
+    say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …>"
     exit "$USAGE"
   fi
   shift 2
-  case $mode in auto | local | cluster) ;; *) say "PRIMARY_FACILITATOR_MODE must be auto, local or cluster"; exit "$USAGE" ;; esac
-  if [ "$mode" = local ]; then exec "$@"; fi
+  level
+  decide "$stage"
+  if [ "$WHERE" = local ]; then
+    [ "$LEVEL" = off ] || say "$stage: running locally ($WHY)"
+    exec "$@"
+  fi
+  [ "$LEVEL" != only ] || strict=1
 
   reason=''
   if ! reason=$(unusable_reason); then :
   elif uncommitted; then reason="uncommitted changes: the cluster would test the last commit, not this tree"
   fi
   if [ -n "$reason" ]; then
-    if [ "$mode" = cluster ]; then say "$stage: not run — $reason"; exit "$NOT_USABLE"; fi
+    if [ "$strict" = 1 ]; then say "$stage: not run — $reason"; exit "$NOT_USABLE"; fi
     say "$stage: running locally ($reason)"
     exec "$@"
   fi
 
-  id=$(primary-facilitator run "$stage" --detach --field run) || rc=$?
+  id=$(primary-facilitator run "$stage" --detach --field run ${PRIORITY:+--priority "$PRIORITY"}) || rc=$?
   if [ "$rc" = 0 ] && [ -n "$id" ]; then
     say "$stage: run $id on the cluster"
     trap 'say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM
@@ -104,7 +211,7 @@ cmd_run() {
   fi
   case $rc in
     9[0-9])
-      if [ "$mode" = cluster ]; then say "$stage: the cluster failed (exit $rc); this is not a verdict on the code"; exit "$rc"; fi
+      if [ "$strict" = 1 ]; then say "$stage: the cluster failed (exit $rc); this is not a verdict on the code"; exit "$rc"; fi
       say "$stage: the cluster failed (exit $rc), not the stage — running locally instead"
       exec "$@" ;;
   esac
@@ -113,7 +220,7 @@ cmd_run() {
 
 case ${1:-} in
   run) shift; cmd_run "$@" ;;
-  status) cmd_status ;;
+  status) shift; cmd_status "$@" ;;
   version) echo "primary-facilitator.sh $KIT_VERSION (contract $CONTRACT)" ;;
-  *) say "usage: primary-facilitator.sh run <stage> -- <local command …> | status | version"; exit "$USAGE" ;;
+  *) say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …> | status [<stage>] | version"; exit "$USAGE" ;;
 esac

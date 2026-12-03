@@ -16,7 +16,7 @@
    "@id": "REPLACE-WITH-YOUR-PREFIX:VerificationExecutor",
    "@type": "okf:Entity",
    "label": "Where a verification stage runs",
-   "description": "The project's verify commands run a stage on a primary-facilitator cluster when one is usable on this machine, and locally otherwise. The stages and their sizes are declared in the manifest; the choice is made by the helper, never by an agent.",
+   "description": "The project's verify commands run a stage on a primary-facilitator cluster when one is usable on this machine, and locally otherwise. The stages and their sizes are declared in the manifest; how much goes to the cluster is an offload level set in the manifest, for a session or on one call; the choice is made by the helper, never by an agent.",
    "path": ".primary-facilitator/project.conf",
    "source": [".primary-facilitator/project.conf", "tools/primary-facilitator/primary-facilitator.sh"],
    "relatesTo": [

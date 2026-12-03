@@ -94,7 +94,7 @@
    "@type": "okf:Subsystem",
    "label": "The interface a project's workflow uses",
    "status": "done",
-   "description": "Discovery (the primary-facilitator command on PATH, primary-facilitator discover, a well-known file), a versioned machine-readable interface, the manifest in the project. Run from a real project's directory for discovery, capacity and runs; the manifest and the consumer kit are tested against throwaway projects. A first project carrying a manifest is planned.",
+   "description": "Discovery (the primary-facilitator command on PATH, primary-facilitator discover, a well-known file), a versioned machine-readable interface, the manifest in the project. Run from a real project's directory for discovery, capacity and runs; the manifest and the consumer kit are tested against throwaway projects. The helper a project copies sends work by an offload level (off, landing, heavy, busy, all, only) set in the manifest, for a session or on one call, the call overruling the rest; a stage can be marked never, heavy or always. A first project carrying a manifest is planned.",
    "source": "docs/integration.md"
   },
   {
