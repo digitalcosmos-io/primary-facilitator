@@ -63,7 +63,8 @@ cmd_image_build() {
   fi
   mkdir -p "$IMAGES"
   say "$NAME:$TAG" >"$IMAGES/$PROJECT"
-  say "Next: make image-push PROJECT=$PROJECT"
+  # A run pushes the image itself; the hint is for an operator who built by hand.
+  [ -n "${PRIMARY_FACILITATOR_PROFILE:-}" ] || say "Next: make image-push PROJECT=$PROJECT"
 }
 
 in_registry() { # NAME TAG

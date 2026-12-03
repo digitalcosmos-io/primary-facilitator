@@ -263,8 +263,10 @@ spec:
     requests.memory: "${qm:-4000Gi}"
 YAML
   }
-  # pipeline_source = primary: jobs fetch commits (pushed or not) from this machine's checkout,
-  # through a read-only git service that only pods of the cluster can reach.
+  # pipeline_source = primary: jobs fetch commits (pushed or not) from the project's sources on
+  # this machine, through a read-only git service that only pods of the cluster can reach. One
+  # repository whoever asks: a run here puts its commit there, a client's commit arrives there, so
+  # the service is never pointed elsewhere while a job of the other side is fetching.
   source_manifest() {
     local image
     image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
@@ -297,6 +299,10 @@ spec:
                     "--export-all", "--base-path=/src", "--informative-errors", "/src"]
           ports:
             - {containerPort: 9418}
+          # The service sends a job here only once the daemon accepts connections.
+          readinessProbe:
+            tcpSocket: {port: 9418}
+            periodSeconds: 2
           resources:
             requests: {cpu: 50m, memory: 64Mi}
           volumeMounts:
@@ -305,7 +311,7 @@ spec:
             - {name: repository, mountPath: /src/$PROJECT, readOnly: true}
       volumes:
         - name: repository
-          hostPath: {path: "$(expand_home "$(pget checkout)")/.git", type: Directory}
+          hostPath: {path: "$STATE/sources/$PROJECT/.git", type: Directory}
 ---
 apiVersion: v1
 kind: Service
@@ -345,11 +351,12 @@ YAML
     plan @local "kubectl apply   (namespace $ns, quota cpu ${qc:-unbounded}, memory ${qm:-unbounded})"
     [ "${#args[@]}" = 0 ] || plan @local "secret $ns/files <- $(secret_ids | tr '\n' ' ')(file contents read by kubectl, never printed)"
     [ ! -f "$SECRETS/$PROJECT/env" ] || plan @local "secret $ns/env <- $SECRETS/$PROJECT/env"
-    [ "$(pget pipeline_source)" != primary ] || plan @local "kubectl apply   (read-only git service $ns/source over $(pget checkout), reachable from pods only)"
+    [ "$(pget pipeline_source)" != primary ] || plan @local "kubectl apply   (read-only git service $ns/source over $STATE/sources/$PROJECT, reachable from pods only)"
     return
   fi
   manifest | kc apply -f -
   if [ "$(pget pipeline_source)" = primary ]; then
+    [ -d "$STATE/sources/$PROJECT/.git" ] || git init -q "$STATE/sources/$PROJECT"
     source_manifest | kc apply -f -
     kc -n "$ns" rollout status deployment/source --timeout=180s
   else

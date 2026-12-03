@@ -61,7 +61,7 @@
    "@id": "primary-facilitator:SourceIsRepositoryOnly",
    "@type": "okf:Invariant",
    "label": "A job reads a project's repository, and only that",
-   "rule": "The source service mounts the checkout's .git directory, never the working tree, and a network policy admits only pods of the project's own namespace.",
+   "rule": "The source service mounts the .git directory of the project's sources on the primary (config/local/state/sources/<project>), never a working tree, and a network policy admits only pods of the project's own namespace.",
    "rationale": "A working tree holds gitignored credentials, and one project's jobs have no business reading another's source.",
    "mechanism": "code",
    "enforcedBy": [

@@ -165,6 +165,11 @@ class Project:
                 overlay = candidate
         if manifest:
             values = read_conf(manifest)
+            # A commit sent by a client is checked out under the sources, which no overlay names:
+            # the overlay of the project's name then applies, so its quota is the same whoever asks.
+            named = os.path.join(projects, f"{values.get('name')}.conf")
+            if not overlay and values.get("name") and os.path.isfile(named):
+                overlay = named
             self.name, self.source = values.get("name"), "manifest"
             self.enabled = values.get("enabled", "1") != "0"
             lines = [f"checkout = {self.checkout}"]
@@ -185,8 +190,30 @@ class Project:
         return {**os.environ, "PRIMARY_FACILITATOR_PROFILE": self.profile, "PRIMARY_FACILITATOR_TREE": self.tree}
 
     def digest(self):
-        with open(self.profile, "rb") as handle:
-            return hashlib.sha256(handle.read()).hexdigest()[:16]
+        """What the cluster is prepared from. Not the checkout: the primary's own clone and the
+        sources a client's commit arrives in are two checkouts of one project, and a run from either
+        must not prepare the project again (the source service serves the sources for both)."""
+        with open(self.profile) as handle:
+            kept = [line for line in handle if line.split("=")[0].strip() != "checkout"]
+        return hashlib.sha256("".join(kept).encode()).hexdigest()[:16]
+
+    def publish(self, ref):
+        """On the primary, put a commit of this clone, and its branches, into the project's sources:
+        the one repository the cluster fetches from, where a client's commit arrives too."""
+        if SERVED or read_conf(self.profile).get("pipeline_source") != "primary":
+            return
+        repository = os.path.join(SOURCES, self.name)
+        if os.path.realpath(self.checkout) == os.path.realpath(repository):
+            return
+        if not os.path.isdir(os.path.join(repository, ".git")):
+            os.makedirs(repository, exist_ok=True)
+            subprocess.run(["git", "init", "-q", repository], check=True, stdout=sys.stderr)
+        # Nothing is ever checked out there; a branch named like its HEAD may still be updated.
+        subprocess.run(["git", "-C", repository, "config", "receive.denyCurrentBranch", "ignore"], check=True)
+        done = subprocess.run(["git", "-C", self.tree, "push", "-q", "--force", repository, f"{ref}:refs/primary-facilitator/primary",
+                               "+refs/heads/*:refs/heads/*", "+refs/remotes/origin/*:refs/remotes/origin/*"], capture_output=True, text=True)
+        if done.returncode != 0:
+            fail(f"could not put commit {ref[:12]} into {repository}: {(done.stderr.strip().splitlines() or ['no message'])[-1]}", NOT_PREPARED)
 
 
 def script(name, *args, env=None, capture=False):
@@ -445,6 +472,7 @@ def cmd_run(project, flags):
     if "--ref" not in flags and git("status", "--porcelain"):
         print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {ref[:12]}, not the working tree", file=sys.stderr)
     if not dry:
+        project.publish(ref)
         ensure(project, quiet=as_json)
     env = project.env()
     if chosen:
@@ -564,6 +592,7 @@ def cmd_pipeline(project, flags):
     if "--ref" not in rest and not SERVED and git("status", "--porcelain"):
         print(f"primary-facilitator: this tree has uncommitted changes; the pipeline tests commit {ref[:12]}, not the working tree", file=sys.stderr)
     if not dry:
+        project.publish(ref)
         ensure(project, quiet=False)
     env.update({"WAIT": "0" if "--detach" in rest else "1", "KEEP": "1" if "--keep" in rest else "0"})
     if dry:
@@ -851,4 +880,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    sys.exit(main(sys.argv[1:]))
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        # Interrupting only stops following: a job already on the cluster runs to its verdict.
+        print("\nprimary-facilitator: stopped following; a run already submitted continues on the cluster. "
+              "Its id is on the first [primary-facilitator] or [<id>] line: primary-facilitator wait <id> (or cancel <id>)", file=sys.stderr)
+        sys.exit(130)

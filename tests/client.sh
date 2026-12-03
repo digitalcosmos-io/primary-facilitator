@@ -65,10 +65,35 @@ ok "the run tests the client's commit"
 ok 'a served request leaves no tree behind'
 expect fail 'works on the primary only' 'a client cannot ask for --on-primary' as_client run unit --on-primary
 
+# One source repository per project, whoever asks: a run on the primary puts its commit in the
+# sources a client's commit arrives in, and the preparation of the cluster does not depend on which
+# of the two asked last (else the source service is pointed back and forth under running jobs).
+facts() { # DIR — "digest" of the project there, after publishing HEAD when it is not served
+  (cd "$1" && python3 -c '
+import importlib.machinery, importlib.util, sys
+loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+spec = importlib.util.spec_from_loader("cli", loader); cli = importlib.util.module_from_spec(spec); loader.exec_module(cli)
+project = cli.Project(); project.publish(cli.git("rev-parse", "HEAD")); print(project.digest())' "$CLI")
+}
+sed 's/^pipeline_source = .*/pipeline_source = primary/' "$CO/.primary-facilitator/project.conf" >"$T/manifest" &&
+  mv "$T/manifest" "$CO/.primary-facilitator/project.conf"
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am 'source on the primary'
+HERE=$(facts "$CO")
+[ "$(git -C "$T/state/sources/example-project" rev-parse refs/primary-facilitator/primary)" = "$(git -C "$CO" rev-parse HEAD)" ] ||
+  fail "a run on the primary did not put its commit into the project's sources"
+git -C "$T/state/sources/example-project" rev-parse -q --verify refs/heads/main >/dev/null || fail "the primary's branches are not in the sources"
+ok "a run on the primary puts its commit and branches into the project's sources"
+SERVED_TREE=$T/state/sources/example-project-served
+git -C "$T/state/sources/example-project" worktree add -q --detach "$SERVED_TREE" refs/primary-facilitator/primary
+THERE=$(PRIMARY_FACILITATOR_SERVED=1 facts "$SERVED_TREE")
+git -C "$T/state/sources/example-project" worktree remove --force "$SERVED_TREE"
+[ -n "$HERE" ] && [ "$HERE" = "$THERE" ] || fail "a client's run and a run on the primary prepare the cluster differently ($HERE / $THERE)"
+ok "a client's run and a run on the primary need no new preparation of the cluster"
+
 # run --changed: the project's listing runs on the client, where the working tree is; the primary
 # is asked for the stages it names.
 expect fail 'names no changed_stages command' 'run --changed from a client needs the manifest to name a listing' as_client run --changed --dry-run
-sed -i 's/^changed_stages =.*/changed_stages = cat .changed/' "$CO/.primary-facilitator/project.conf"
+sed -i.bak 's/^changed_stages =.*/changed_stages = cat .changed/' "$CO/.primary-facilitator/project.conf"
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am listing
 REF=$(git -C "$CO" rev-parse HEAD)
 echo unit >"$CO/.changed"
@@ -105,9 +130,9 @@ echo 1 >"$T/active-runs"
 expect 0 'kind: Job' 'below the limit the run is accepted' limited run unit --dry-run
 expect 0 'lab-client  *ssh-ed25519  *1  *2  ' 'client-list shows the runs now and the limit' env PATH="$T/fake-bin:$PATH" make -s client-list
 expect 0 'no limit on runs at once' 'MAX_RUNS=0 takes the limit away' make -s client-limit NAME=lab-client MAX_RUNS=0
-sed -i 's/^client_max_runs = .*/client_max_runs = 1/' "$T/cluster.conf"
+sed -i.bak 's/^client_max_runs = .*/client_max_runs = 1/' "$T/cluster.conf"
 expect 0 'kind: Job' "a client's own 0 wins over the default for all" limited run unit --dry-run
-sed -i '/^client.lab-client.max_runs/d' "$T/cluster.conf"
+sed -i.bak '/^client.lab-client.max_runs/d' "$T/cluster.conf"
 expect 94 'its limit is 1' 'client_max_runs limits a client that has no number of its own' limited run unit --dry-run
 make -s client-limit NAME=lab-client MAX_RUNS=5 >/dev/null
 rm -f "$T/state/kubeconfig"
@@ -138,7 +163,7 @@ printf 'pipeline_build = make images\n' >>"$CO/.primary-facilitator/project.conf
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am build
 REF=$(git -C "$CO" rev-parse HEAD)
 expect 94 'the operator has not allowed that' "a client's commit may not name a command that runs on the primary, by default" as_client pipeline request --dry-run
-sed -i 's/^client_pipeline_build = .*/client_pipeline_build = 1/' "$T/cluster.conf"
+sed -i.bak 's/^client_pipeline_build = .*/client_pipeline_build = 1/' "$T/cluster.conf"
 expect 0 'in a clean checkout\|join the run or the request' 'with client_pipeline_build = 1 the operator allows it' as_client pipeline request --dry-run
 echo 2 >"$T/active-runs"; echo cluster >"$T/state/kubeconfig"
 make -s client-limit NAME=lab-client MAX_RUNS=2 >/dev/null

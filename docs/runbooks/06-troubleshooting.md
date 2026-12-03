@@ -48,6 +48,14 @@ Nothing has to be rebuilt: the stored images are still on disk.
   `make project-sync PROJECT=<project>`.
 - A single refusal in the first seconds is normal and retried: the log says
   `fetched on attempt 2`.
+- Before each run, the facilitator updates the project's namespace and source service (`resourcequota/runs configured`,
+  `deployment.apps/source configured`, "old replicas pending termination") on nearly
+  every run, and jobs sometimes cannot find their commit: the primary is older than the
+  change that serves one repository per project (`config/local/state/sources/<project>`) to
+  both clients and runs on the primary. Update the primary's clone; the next run prepares the
+  project once more, then no more until the manifest or the image changes.
+- Ctrl-C on `primary-facilitator run` stops following, not the run: `primary-facilitator wait
+  <id>` picks it up, `cancel <id>` stops it.
 
 ## Exit 93 — no verdict
 
