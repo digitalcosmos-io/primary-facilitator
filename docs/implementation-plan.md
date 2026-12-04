@@ -235,6 +235,9 @@ Added since the first runs, each from something that went wrong for real:
 - **One verdict per stage and commit**: a stage that passed for a commit is answered from that
   run and takes no node (`--fresh`, `FRESH=1` or `verdict_reuse = off` to run it again). Tested
   as a plan and proven on a lab. A run still going is not joined.
+- **A stage's own time limit** (`stage.<name>.timeout_minutes`), and **what its Docker daemon
+  has** told to a job that starts containers (`PRIMARY_FACILITATOR_DOCKER_CPUS`,
+  `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB`). Tested as a plan; asked for by the first consumer.
 - **A stage cut into shards** (`stage.<name>.shards`) becomes that many jobs, each preferring
   a node the others are not on. The run has one id; `wait`, `logs` and `cancel` on it cover
   every shard, and it passes when all of them pass. Tested as a plan; not yet run by a project.
