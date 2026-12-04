@@ -22,7 +22,7 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | Forming the cluster, the image registry, priorities | done; removing a node or the cluster is written, not yet run for real |
 | Registering a project, checking it against the contract | done |
 | The runner image and verification stages as jobs, sized by free capacity | done for stages that need no project stack; a stage cut into shards spreads over machines under one run id |
-| A stage that passed for a commit is answered from that run, not run again | done on a lab; a run that is still going is not joined yet |
+| A stage that passed for a commit is answered from that run, not run again | done on a lab; a request while the same stage of the commit is running follows that run (written, tested against a scripted cluster) |
 | `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
 | The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | done: a first project runs its gates through it on the cluster, from the primary and from a second machine; `project kit` keeps its copy current and `project audit` names what still runs locally |
 | Pipelines: a project's stack divided among the machines, service by service | done with a demonstration stack; a stack of a project's own images has not run yet |

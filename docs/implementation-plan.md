@@ -234,7 +234,7 @@ Added since the first runs, each from something that went wrong for real:
   `run --changed` (or `STAGES="a b"`) runs those. Tested as a plan.
 - **One verdict per stage and commit**: a stage that passed for a commit is answered from that
   run and takes no node (`--fresh`, `FRESH=1` or `verdict_reuse = off` to run it again). Tested
-  as a plan and proven on a lab. A run still going is not joined.
+  as a plan and proven on a lab. A request while the same stage of the commit is running follows that run, with the same image and stage (`state/going/`); tested against a scripted cluster.
 - **A stage's own time limit** (`stage.<name>.timeout_minutes`), and **what its Docker daemon
   has** told to a job that starts containers (`PRIMARY_FACILITATOR_DOCKER_CPUS`,
   `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB`). Tested as a plan; asked for by the first consumer.

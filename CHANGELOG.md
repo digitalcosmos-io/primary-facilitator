@@ -16,8 +16,8 @@ First usable shape, exercised on one lab of a primary and four machines.
   own level, read by the helper. `project audit` names a level set for the machine or carried in
   a session's environment.
 - **One verdict per stage and commit**: a stage that passed for a commit is answered from that
-  run and takes no node (`--fresh`, `verdict_reuse = off`). Run on a lab. A run still going is
-  not joined.
+  run and takes no node (`--fresh`, `verdict_reuse = off`). Run on a lab. A request while the same
+  stage of the commit is still running follows that run instead of starting another.
 - **Stages that start containers**: `stage.<name>.timeout_minutes`; the job is told what its own
   Docker daemon has (`PRIMARY_FACILITATOR_DOCKER_CPUS`, `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB`).
 - **Measurements**: `benchmark` names a size that reserves far more than its runs used.

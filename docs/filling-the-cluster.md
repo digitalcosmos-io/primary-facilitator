@@ -63,8 +63,9 @@ In this order; each is useful without the next.
    stage that passed for the commit returns that run, with one line saying so, before the
    commit or the project is put on the cluster; `--fresh` asks again, `verdict_reuse = off`
    turns it off. It holds while the runner image and the stage are as they were and the run's
-   log is kept. Only a pass is kept: a red stage runs again. **Not built: joining a run that
-   is still going**; a second request during it starts a second run. This is the largest saving
+   log is kept. Only a pass is kept: a red stage runs again. A request while the same stage
+   of the commit is still running follows that run (written and tested against a scripted
+   cluster; not yet run on a lab). This is the largest saving
    with several clients, and the only one that needs no change in any project.
 2. **Requests that match use — built.** `benchmark` has reserved against used and, under
    `Sizes worth a look`, a line per size and node when the memory reserved is more than twice
@@ -112,7 +113,7 @@ by measurements as each step lands.
 | Case | Today | After |
 |---|---|---|
 | The same commit verified again after it passed | a run each time | one run; the rest answered from it |
-| The same commit asked for twice at the same moment | two runs | two runs, until a running run can be joined |
+| The same commit asked for twice at the same moment | two runs | one run; the second request follows it |
 | A ten-minute, six-CPU stage, many clients | 4 at once | 4 at once at `speed`; up to 8 at half speed at `throughput`, once it reserves 2 GiB |
 | A suite with seven services, an hour on one machine | not on the cluster | 4 shards of 4 CPUs on three nodes; expected a quarter of the time or less |
 | A stack that fits no node | not on the cluster | one pipeline over all nodes |

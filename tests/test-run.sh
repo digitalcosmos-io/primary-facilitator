@@ -169,6 +169,42 @@ ok 'a run records what its whole pod reserved, and that it started containers'
 expect 0 'unit small on lab-host-a starts containers: USED_CPUS and PEAK_MB are its runner alone' 'the summary says so instead of suggesting a size' env PATH="$FAKE:$PATH" make -s project-benchmark
 ! grep -q 'unit small on lab-host-a reserves' "$OUT" || fail "a size was suggested from the runner's figures alone"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks"
+
+# One run per stage and commit while it is going: a second request follows it.
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
+G=$PRIMARY_FACILITATOR_LOCAL_DIR/state/going/example-project/unit
+mkdir -p "$G"
+KEY=$(printf '%s\n%s\n%s\n%s\n' "$(cat "$PRIMARY_FACILITATOR_LOCAL_DIR/state/images/example-project")" \
+  "$(sed -n 's/^stage\.unit\.command = //p' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf" | head -n 1)" \
+  "$(sed -n 's/^stage\.unit\.shards = //p' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf" | head -n 1)" \
+  "$(sed -n 's/^stage\.unit\.inner_docker = //p' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf" | head -n 1)" | cksum | cut -d' ' -f1)
+printf 'run = unit-going-1\njobs = unit-going-1\nkey = %s\nsize = small\ncpus = 2\nmemory = 4Gi\n' "$KEY" >"$G/$SHA"
+CALLS=$PRIMARY_FACILITATOR_LOCAL_DIR/kubectl-calls
+mv "$FAKE/kubectl" "$FAKE/kubectl-follow"
+cat >"$FAKE/kubectl" <<F
+#!/bin/sh
+echo "\$*" >>"$CALLS"
+case "\$*" in
+  *"get job unit-going-1"*"metadata.name}|"*) printf 'unit-going-1|'; exit 0 ;;
+  *"get job"*"metadata.name}|"*) exit 1 ;;
+esac
+exec "$FAKE/kubectl-follow" "\$@"
+F
+chmod +x "$FAKE/kubectl"
+expect 0 '\[unit-going-1\] joined: stage unit' 'a request for a stage of a commit that is running follows that run' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit
+grep -q '\[unit-going-1\] PASSED' "$OUT" || fail "the joined run was not followed to its verdict"
+! grep -q apply "$CALLS" || fail "a joined request submitted a job"
+ok 'and nothing is submitted for it'
+grep -q '^run = unit-going-1$' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts/example-project/unit/$SHA" || fail "the joined run's verdict was not kept"
+ok "the joined run's verdict is kept"
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
+expect 0 'is running as unit-going-1, which this request would follow' 'DRY_RUN says it would follow the run' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit DRY_RUN=1
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'FRESH=1 starts another run beside one that is going' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit DRY_RUN=1 FRESH=1
+sed -i.bak 's/^jobs = .*/jobs = unit-gone-1/' "$G/$SHA"
+: >"$CALLS"
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'a run that is no longer going is not joined' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit DRY_RUN=1
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/going" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CALLS"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" "$FAKE"
 
 expect 0 'No run of this project has been recorded yet' 'project-benchmark says so when nothing was recorded' make -s project-benchmark

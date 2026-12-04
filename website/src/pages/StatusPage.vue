@@ -98,7 +98,7 @@ const parts = [
   {
     part: 'A stage that passed for a commit is answered from that run, not run again',
     state: 'proven',
-    note: 'A run that is still going is not joined yet.',
+    note: 'A request while the same stage of the commit is still running follows that run; not yet run on a lab.',
   },
   {
     part: 'The command a project uses: discovery, capacity, runs',
