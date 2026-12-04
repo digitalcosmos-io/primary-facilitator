@@ -103,6 +103,7 @@ project must keep working, unchanged, where no facilitator is installed.
 | `PRIMARY_FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
 | `PRIMARY_FACILITATOR_MEMORY_MB` | memory it may plan for |
 | `PRIMARY_FACILITATOR_DOCKER_CPUS`, `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB` | in a job of a stage with `inner_docker = 1`: the share of the size its own Docker daemon has, which is what the containers the stage starts may use between them. The CPUs may carry a decimal (`3.2`) |
+| (a path named in `stage.<name>.cache`) | in a job: a directory kept on the node between runs of that stage, per project and stage; empty on a node the stage has not run on |
 | `PRIMARY_FACILITATOR_IMAGE` | in a job: the image it runs in, `<path>:<tag>` |
 | `PRIMARY_FACILITATOR_REGISTRY` | in a job: the address of the cluster registry, for the job's own Docker daemon to pull images the project mirrored there |
 | `PRIMARY_FACILITATOR_SHARD`, `PRIMARY_FACILITATOR_SHARDS` | in a job: which part of a stage cut into shards this job is, and of how many (1 and 1 otherwise) |
