@@ -261,7 +261,7 @@ follow_run() {
     sleep 2
   done
   code=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.terminated.exitCode}' 2>/dev/null || true)
-  FACTS=$(kc -n "$ns" get pod "$pod" -o go-template='{{.spec.nodeName}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{range .spec.containers}}{{if eq .name "runner"}}{{.resources.requests.cpu}}|{{.resources.requests.memory}}{{end}}{{end}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.startedAt}}|{{.state.terminated.finishedAt}}{{end}}{{end}}{{end}}' 2>/dev/null || true)
+  FACTS=$(kc -n "$ns" get pod "$pod" -o go-template='{{.spec.nodeName}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{range .spec.containers}}{{.resources.requests.cpu}}+{{end}}|{{range .spec.containers}}{{.resources.requests.memory}}+{{end}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.startedAt}}|{{.state.terminated.finishedAt}}{{end}}{{end}}{{end}}' 2>/dev/null || true)
   why=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.containerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].lastState.terminated.reason}' 2>/dev/null || true)
   # Running out of memory or time is about the size or the limit, not about the code under test.
   # A stage killed from outside could not remove its clone and the inputs placed in it; the pod

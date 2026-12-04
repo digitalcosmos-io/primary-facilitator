@@ -138,7 +138,10 @@ Read it before changing a stage's size or cutting a stage in parts:
   preference: with that node full the job runs elsewhere.
 
 The usage comes from the job's own accounting, printed as its last log line (`used: …`). It
-does not include containers a stage starts in its private Docker daemon. Runs from before this
+does not include containers a stage starts in its private Docker daemon. For such a stage the
+record's last column says `inner`, what it reserved is the whole pod (runner and daemon), and
+the summary lists it under "Read with care" and suggests no size: size it from the suite's
+own figures. Runs from before this
 was recorded have no usage. The files are plain text and yours: delete `runs.tsv` to start over.
 
 ## Find a run again

@@ -142,6 +142,7 @@ cat >"$FAKE/kubectl" <<F
 #!/bin/sh
 case "\$*" in
   *"get job"*go-template*) printf 'unit|small|$SHA' ;;
+  *"get pod "*go-template*) printf 'lab-host-a|unit|small|1600m+400m+|1536Mi+512Mi+|2026-01-01T10:00:00Z|2026-01-01T10:00:05Z|2026-01-01T10:01:05Z' ;;
   *"get pods"*) echo unit-wait-1-pod ;;
   *logs*) echo 'the stage ran' ;;
   *status.phase*) echo Succeeded ;;
@@ -154,6 +155,14 @@ chmod +x "$FAKE/kubectl"
 expect 0 '\[unit-wait-1\] PASSED' 'test-wait on a run that passed ends with 0' env PATH="$FAKE:$PATH" make -s test-wait RUN=unit-wait-1
 grep -q '^run = unit-wait-1$' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts/example-project/unit/$SHA" || fail "a run followed with test-wait did not leave its verdict"
 ok 'and its verdict is kept for the next request'
+# Its line in the record: the whole pod's reservation (runner and Docker daemon), marked as a
+# stage that starts containers; the summary then makes no size suggestion from the runner alone.
+grep -q "$(printf 'unit-wait-1\tunit\tsmall\tlab-host-a\t2000\t2048\t5\t60\tpassed')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the run's record does not carry what the whole pod reserved: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
+grep -q "$(printf '\tinner$')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "a run of a stage that starts containers is not marked"
+ok 'a run records what its whole pod reserved, and that it started containers'
+expect 0 'unit small on lab-host-a starts containers: USED_CPUS and PEAK_MB are its runner alone' 'the summary says so instead of suggesting a size' env PATH="$FAKE:$PATH" make -s project-benchmark
+! grep -q 'unit small on lab-host-a reserves' "$OUT" || fail "a size was suggested from the runner's figures alone"
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" "$FAKE"
 
 expect 0 'No run of this project has been recorded yet' 'project-benchmark says so when nothing was recorded' make -s project-benchmark
@@ -186,7 +195,7 @@ facts='lab-host-a|unit|large|6|5Gi|2026-01-02T10:00:00Z|2026-01-02T10:00:05Z|202
 record "$facts" unit-zzz-9 0 || fail "a finished run could not be recorded"
 PRIMARY_FACILITATOR_CLIENT=lab-client record "$facts" unit-zzz-9 0 || fail "a second follower of the run failed"
 [ "$(grep -c 'unit-zzz-9' "$B/runs.tsv")" = 1 ] || fail "a run followed from two places is in the record twice"
-grep -q "unit-zzz-9	unit	large	lab-host-a	6000	5120	5	600	passed	-	-	primary\$" "$B/runs.tsv" || fail "the run's line is not what it reserved and how long it took"
+grep -q "unit-zzz-9	unit	large	lab-host-a	6000	5120	5	600	passed	-	-	primary	-\$" "$B/runs.tsv" || fail "the run's line is not what it reserved and how long it took"
 ok 'a run followed from two places is recorded once, by the first'
 grep -q '^unit  *large  *lab-host-a  *4  *3 ' "$B/summary.txt" || fail "the summary was not written again with the run"
 [ ! -e "$B/.recording" ] && [ -z "$(find "$B" -name 'summary.txt.*')" ] || fail "recording left something behind"
