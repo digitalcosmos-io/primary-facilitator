@@ -69,6 +69,11 @@ expect 0 'name: PRIMARY_FACILITATOR_FETCH_REFS, value: "main"' 'the job is told 
 printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"
 printf 'stage.lint.shards = 3\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 expect 0 'shard 3 of 3' 'a stage cut into shards is submitted as that many jobs' make -s test-run DRY_RUN=1 STAGE=lint
+printf 'stage.lint.on_shard_failure = sometimes\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect fail 'on_shard_failure must be stop or finish' 'an unknown on_shard_failure is refused before anything is submitted' make -s test-run DRY_RUN=1 STAGE=lint
+sed -i.bak 's/^stage.lint.on_shard_failure = .*/stage.lint.on_shard_failure = stop/' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect 0 'shard 3 of 3' 'on_shard_failure = stop is accepted' make -s test-run DRY_RUN=1 STAGE=lint
+sed -i.bak '/^stage.lint.on_shard_failure/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 grep -qE 'run lint-[0-9a-f]{7}-[0-9a-f]{6}-s1:' "$OUT" && grep -qE 'run lint-[0-9a-f]{7}-[0-9a-f]{6}-s3:' "$OUT" || fail "the shards of a run are not named after one group id"
 [ "$(grep -c 'primary-facilitator/group: "lint-' "$OUT")" = 9 ] || fail "every shard's job and pod must carry the group label"
 [ "$(grep -c 'podAntiAffinity:' "$OUT")" = 3 ] || fail "the shards do not prefer nodes apart from each other"

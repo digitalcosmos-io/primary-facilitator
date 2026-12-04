@@ -430,7 +430,7 @@ result() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base known f jobs
+  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base known sentinels group by f jobs
   local -A passes=() passed_as=() passed_size=()
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
@@ -485,6 +485,7 @@ cmd_test_run() {
       # A stage cut into shards runs as that many jobs side by side; each is told which it is.
       shards=$(pget "stage.$stage.shards")
       [[ ${shards:-1} =~ ^[1-9][0-9]*$ ]] || die "stage.$stage.shards must be a number: $shards"
+      shards_stop_on_failure "$stage" || true  # refuses an unknown value before anything is submitted
       # The shards of one run share a group id, which is what a caller is given and waits on.
       GROUP=''
       base=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
@@ -508,10 +509,21 @@ cmd_test_run() {
       done
     done
     started=$(date +%s)
+    # A stage that stops at its first red shard: one sentinel per sharded run of the wave.
+    sentinels=''
+    for group in $(printf '%s\n' "$submitted" | awk '$1 ~ /-s[0-9]+$/ { g = $1; sub(/-s[0-9]+$/, "", g); print g " " $2 }' | sort -u | tr ' ' ':'); do
+      shards_stop_on_failure "${group#*:}" || continue
+      shard_sentinel "${group%%:*}" &
+      sentinels="$sentinels $!"
+    done
     while read -r id stage label cpus mem SHARD joined; do
       [ -n "$id" ] || continue
       rc=0
       follow "$id" || rc=$?
+      if [ "$rc" != 0 ] && by=$(stopped_by "$id" "${id%-s*}") && [ -n "$by" ]; then
+        say "[$id] stopped: shard $by of the run failed"
+        continue
+      fi
       # A joined run killed for memory is submitted again by whoever started it: follow that one.
       if [ "$ENDED" = out-of-memory ] && [ "$joined" = joined ]; then
         known=''
@@ -554,6 +566,8 @@ cmd_test_run() {
         [ "$first_rc" != 0 ] || first_rc=$rc
       fi
     done <<<"$submitted"
+    # shellcheck disable=SC2086 # process ids
+    [ -z "$sentinels" ] || { kill $sentinels 2>/dev/null || true; wait $sentinels 2>/dev/null || true; }
     # A stage has passed when every job of it has: one for a stage, all the shards of one cut
     # into shards. That verdict answers the next request for this stage of this commit.
     for stage in "${!passes[@]}"; do
@@ -619,6 +633,53 @@ cmd_test_logs() {
 
 # Follow a run that was submitted earlier (detached, or by a command that was interrupted) to its
 # end, and exit with the stage's own code.
+# ---- a sharded run that stops when one shard fails -------------------------------------------
+# stage.<name>.on_shard_failure = stop: when one shard ends with a verdict on the code (its own
+# exit code, not 90 to 99, not a kill for memory), the shards still going are stopped, so the red
+# verdict is given at once instead of after the slowest shard. The default, finish, lets every
+# shard run to its end, for a project that wants every failure of the suite in one run.
+stopped_file() { printf '%s/stopped/%s/%s' "$STATE" "$PROJECT" "$1"; }
+# shards_stop_on_failure STAGE — whether a failing shard of this stage stops the others.
+shards_stop_on_failure() {
+  case $(pget "stage.$1.on_shard_failure") in
+    '' | finish) return 1 ;;
+    stop) return 0 ;;
+    *) die "stage.$1.on_shard_failure must be stop or finish, not '$(pget "stage.$1.on_shard_failure")'" ;;
+  esac
+}
+# shard_sentinel GROUP — in the background while the shards are followed: the first shard that
+# ends red stops the shards still going, and each one stopped is written down, so whoever follows
+# it reports it as stopped and not as a failure of its own.
+shard_sentinel() {
+  local group=$1 ns=primary-facilitator-$PROJECT lines red going name phase code reason
+  mkdir -p "$(dirname "$(stopped_file "$group")")"
+  while :; do
+    lines=$(kc -n "$ns" get pods -l "$LABEL/group=$group" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}} {{.status.phase}} {{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.exitCode}} {{.state.terminated.reason}}{{end}}{{end}}{{end}}
+{{end}}' 2>/dev/null) || { sleep 5; continue; }
+    red='' going=''
+    while read -r name phase code reason; do
+      [ -n "$name" ] || continue
+      case $phase in
+        Succeeded | Failed)
+          # A verdict on the code: the stage's own code, not the cluster's 90 to 99, not a kill.
+          if [ -n "$code" ] && [ "$code" != 0 ] && [ "$reason" != OOMKilled ] && { [ "$code" -lt 90 ] || [ "$code" -gt 99 ]; }; then red=$name; fi ;;
+        *) going="$going $name" ;;
+      esac
+    done <<<"$lines"
+    if [ -n "$red" ]; then
+      for name in $going; do
+        printf '%s %s\n' "$name" "$red" >>"$(stopped_file "$group")"
+        kc -n "$ns" delete job "$name" --wait=false >/dev/null 2>&1 || true
+      done
+      return 0
+    fi
+    [ -n "$going" ] || return 0
+    sleep 5
+  done
+}
+# stopped_by RUN GROUP — the shard whose failure stopped this one, or nothing.
+stopped_by() { awk -v r="$1" '$1 == r { print $2; exit }' "$(stopped_file "$2")" 2>/dev/null || true; }
+
 # members RUN — the jobs of a run cut into shards (RUN is its group id), one per line; nothing for
 # a run of one job.
 members() { kc -n "primary-facilitator-$PROJECT" get jobs -l "$LABEL/group=$1" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | sort || true; }
@@ -637,17 +698,21 @@ verdict_of_wait() {
 }
 
 cmd_test_wait() {
-  local rc=0 m all first_rc=0
+  local rc=0 m all first_rc=0 stage='' sentinel='' by
   need_run
   if dry; then plan @local "follow run $RUN in primary-facilitator-$PROJECT and exit with its code"; return; fi
   # A run cut into shards: follow every shard; the run passes when all of them pass.
   all=$(members "$RUN")
   if [ -n "$all" ]; then
+    stage=$(kc -n "primary-facilitator-$PROJECT" get job "${all%%[[:space:]]*}" -o go-template='{{index .metadata.labels "primary-facilitator/stage"}}' 2>/dev/null || true)
+    if [ -n "$stage" ] && shards_stop_on_failure "$stage"; then shard_sentinel "$RUN" & sentinel=$!; fi
     for m in $all; do
       rc=0
       follow "$m" || rc=$?
+      if [ "$rc" != 0 ] && by=$(stopped_by "$m" "$RUN") && [ -n "$by" ]; then say "[$m] stopped: shard $by of the run failed"; continue; fi
       if [ "$rc" = 0 ]; then say "[$m] PASSED"; else say "[$m] FAILED with exit code $rc"; [ "$first_rc" != 0 ] || first_rc=$rc; fi
     done
+    [ -z "$sentinel" ] || { kill "$sentinel" 2>/dev/null || true; wait "$sentinel" 2>/dev/null || true; }
     if [ "$first_rc" = 0 ]; then
       say "[$RUN] PASSED, all $(printf '%s\n' "$all" | wc -l | tr -d ' ') shards"
       verdict_of_wait "$RUN" "${all%%[[:space:]]*}" || true

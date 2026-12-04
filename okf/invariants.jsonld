@@ -397,7 +397,7 @@
    "@id": "primary-facilitator:ShardsAreOneRun",
    "@type": "okf:Invariant",
    "label": "A stage cut into shards is one run with one id and one verdict",
-   "rule": "stage.<name>.shards = N submits N jobs for one commit, each told which part it is (PRIMARY_FACILITATOR_SHARD of PRIMARY_FACILITATOR_SHARDS) and each preferring a node the others are not on. They share the run's id (<id>-s1, -s2 …); wait, logs and cancel on that id cover every shard, and the run passes only when every shard passes.",
+   "rule": "stage.<name>.shards = N submits N jobs for one commit, each told which part it is (PRIMARY_FACILITATOR_SHARD of PRIMARY_FACILITATOR_SHARDS) and each preferring a node the others are not on. They share the run's id (<id>-s1, -s2 …); wait, logs and cancel on that id cover every shard, and the run passes only when every shard passes. With stage.<name>.on_shard_failure = stop, the first shard that ends with the stage's own red code stops the shards still going, which are reported as stopped and not as failures of their own, and the run gives its verdict at once; a shard ended by 90 to 99 or killed for memory stops nothing.",
    "rationale": "A consumer that had to follow N ids would have to know how a stage is cut, which is the project's manifest and not the caller's business; and shards left on one node gain nothing over an uncut stage.",
    "mechanism": "test + code",
    "enforcedBy": [
