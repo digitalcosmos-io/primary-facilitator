@@ -99,18 +99,30 @@ nodes_for_run() {
 # benchmark_summary — the project's record of measurements as text for a person or an agent:
 # per stage and node what runs reserved against what they used, and the machines as measured.
 benchmark_summary() {
-  local runs=$STATE/benchmarks/$PROJECT/runs.tsv f
+  local runs=$STATE/benchmarks/$PROJECT/runs.tsv f st inner_stages=' '
   printf 'Measurements of project %s on this cluster. Written %s from %s\n' "$PROJECT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$runs"
   printf 'One line per stage, size and node. USED_CPUS is CPU time over wall time: about 1 means the stage did one thing at a time.\n'
   printf 'PEAK_MB is the most memory the stage held, without the containers of a stage that starts its own.\n\n'
   if [ -s "$runs" ]; then
+    # Stages that start containers, by the profile: a run recorded before the record said so
+    # is then read the same way.
+    for st in $(tail -n +2 "$runs" | cut -f3 | sort -u); do
+      [ "$(pget "stage.$st.inner_docker" 2>/dev/null || true)" != 1 ] || inner_stages="$inner_stages$st "
+    done
     printf '%-18s %-8s %-12s %5s %6s %8s %8s %8s %9s %9s %9s %8s\n' STAGE SIZE NODE RUNS PASSED MEDIAN_S MIN_S MAX_S RESERVED USED_CPUS RESERV_MB PEAK_MB
-    awk -F'\t' 'NR > 1 { print $3 "\t" $4 "\t" $5 "\t" $9 "\t" $0 }' "$runs" | sort -t "$(printf '\t')" -k1,1 -k2,2 -k3,3 -k4,4n | awk -F'\t' '
+    awk -F'\t' 'NR > 1 { print $3 "\t" $4 "\t" $5 "\t" $9 "\t" $0 }' "$runs" | sort -t "$(printf '\t')" -k1,1 -k2,2 -k3,3 -k4,4n | awk -F'\t' -v inner_stages="$inner_stages" '
       function flush(   med) {
         if (!n) return
         med = (n % 2) ? s[(n + 1) / 2] : int((s[n / 2] + s[n / 2 + 1]) / 2)
         printf "%-18s %-8s %-12s %5d %6d %8d %8d %8d %9.1f %9s %9d %8s\n", st, sz, nd, n, ok, med, s[1], s[n], rc / 1000, (cw ? sprintf("%.1f", cs / cw) : "-"), rm, (pk ? pk : "-")
         # A size that asks for far more than its runs used keeps other runs off the node.
+        # For a stage that starts containers the figures used are those of the runner alone:
+        # the suite runs in the daemon beside it, so they say nothing about its size.
+        if (inner) {
+          notes = notes sprintf("  %s %s on %s starts containers: USED_CPUS and PEAK_MB are its runner alone, not the suite; size it from the suite'"'"'s own figures\n", st, sz, nd)
+          n = ok = cs = cw = pk = oom = inner = 0
+          return
+        }
         if (pk && rm > 2 * pk && !oom) {
           want = int((pk * 1.5 + 255) / 256) * 256; if (want < 512) want = 512
           hints = hints sprintf("  %s %s on %s reserves %d MB and peaked at %d MB: %d MB would hold it\n", st, sz, nd, rm, pk, want)
@@ -120,12 +132,13 @@ benchmark_summary() {
         n = ok = cs = cw = pk = oom = 0
       }
       { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
+        if ($18 == "inner" || index(inner_stages, " " $1 " ")) inner = 1
         s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
         # No less memory is suggested for a size that has run out of it.
         if ($14 == "out-of-memory") oom = 1
         if ($15 != "-" && $13 > 0) { cs += $15; cw += $13 }
         if ($16 != "-" && $16 + 0 > pk) pk = $16 + 0 }
-      END { flush(); if (hints) printf "\nSizes worth a look (the manifest is the project'"'"'s to change; a stage that starts containers holds more than PEAK_MB shows):\n%s", hints }'
+      END { flush(); if (notes) printf "\nRead with care:\n%s", notes; if (hints) printf "\nSizes worth a look (the manifest is the project'"'"'s to change; a stage that starts containers holds more than PEAK_MB shows):\n%s", hints }'
     printf '\nLast runs:\n'
     { head -n 1 "$runs"; tail -n +2 "$runs" | tail -n 15; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
   else
@@ -147,10 +160,17 @@ benchmark_summary() {
 # summary beside it is written again from it every time. A run is followed by whoever waits for
 # it, from the primary and from clients at once: the first to get here records it, once.
 record_run() {
-  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used cs peak secs queued result tries=0
+  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used cs peak secs queued result tries=0 part total_cpu=0 total_mem=0 parts=0 inner
   [ -n "${FACTS:-}" ] || return 0
   IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
   [ -n "$started" ] && [ -n "$finished" ] || return 0
+  # What a run reserved is its whole pod: the runner and, for a stage that starts containers,
+  # its Docker daemon; the cluster gives one figure per container, joined by "+". (Only the
+  # runner was counted, so such a stage looked as if it reserved a fifth of its size.) What it
+  # used is still the runner's alone, and the last column says when that is not the whole story.
+  for part in ${cpu//+/ }; do total_cpu=$((total_cpu + $(to_millicpu "$part"))); parts=$((parts + 1)); done
+  for part in ${mem//+/ }; do total_mem=$((total_mem + $(to_mi "$part"))); done
+  if [ "$parts" -gt 1 ]; then inner=inner; else inner=-; fi
   secs=$(($(date -d "$finished" +%s) - $(date -d "$started" +%s)))
   queued=$(($(date -d "$started" +%s) - $(date -d "$created" +%s)))
   used=$(grep -a '^\[run-stage\] used: ' "$log" 2>/dev/null | tail -n 1 || true)
@@ -165,10 +185,10 @@ record_run() {
     [ "$tries" -lt 50 ] || break
     sleep 0.1
   done
-  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\n' >"$dir/runs.tsv"
+  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\n' >"$dir/runs.tsv"
   if ! cut -f2 "$dir/runs.tsv" | grep -qxF -- "$id"; then
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
-      "$(to_millicpu "$cpu")" "$(to_mi "$mem")" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >>"$dir/runs.tsv"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
+      "$total_cpu" "$total_mem" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$inner" >>"$dir/runs.tsv"
     benchmark_summary >"$dir/summary.txt.$$" && mv -f "$dir/summary.txt.$$" "$dir/summary.txt"
   fi
   rmdir "$dir/.recording" 2>/dev/null || true
