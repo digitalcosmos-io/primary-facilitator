@@ -467,7 +467,7 @@ cmd_test_run() {
       [ "${passes[$stage]}" = "${shards:-1}" ] || continue
       id=${passed_as[$stage]}
       [ "${shards:-1}" = 1 ] || id=${id%-s*}
-      verdict_record "$stage" "$sha" "$id" "${passed_size[$stage]}"
+      verdict_record "$stage" "$sha" "$id" "${passed_size[$stage]}" || true
       unset "passes[$stage]"
     done
     # A stage that failed stops the stages that need it: later waves are not started.
@@ -532,10 +532,14 @@ members() { kc -n "primary-facilitator-$PROJECT" get jobs -l "$LABEL/group=$1" -
 # verdict_of_wait RUN JOB — a run that was submitted and left (WAIT=0) passed while being
 # followed: keep its verdict too. The stage, the size and the commit are read from the job.
 verdict_of_wait() {
-  local stage size sha
-  IFS='|' read -r stage size sha < <(kc -n "primary-facilitator-$PROJECT" get job "$2" -o go-template='{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{index .metadata.annotations "primary-facilitator/ref"}}' 2>/dev/null || true)
+  local facts stage size sha
+  # Nothing here may change the exit code of the wait: the run has its verdict already. (It did:
+  # `read` answers 1 for a last line without a newline, which is what a go-template prints, and
+  # under set -e that ended a passed wait with 1.)
+  facts=$(kc -n "primary-facilitator-$PROJECT" get job "$2" -o go-template='{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{index .metadata.annotations "primary-facilitator/ref"}}' 2>/dev/null) || return 0
+  IFS='|' read -r stage size sha <<<"$facts" || true
   [ -n "$stage" ] && [ ${#sha} = 40 ] || return 0
-  verdict_record "$stage" "$sha" "$1" "$size"
+  verdict_record "$stage" "$sha" "$1" "$size" || true
 }
 
 cmd_test_wait() {
@@ -552,7 +556,7 @@ cmd_test_wait() {
     done
     if [ "$first_rc" = 0 ]; then
       say "[$RUN] PASSED, all $(printf '%s\n' "$all" | wc -l | tr -d ' ') shards"
-      verdict_of_wait "$RUN" "${all%%[[:space:]]*}"
+      verdict_of_wait "$RUN" "${all%%[[:space:]]*}" || true
     else say "[$RUN] FAILED with exit code $first_rc"; fi
     exit "$first_rc"
   fi
@@ -560,7 +564,7 @@ cmd_test_wait() {
     die "no run $RUN here (see make test-status); a finished run is removed a day after it ends, its log stays: make test-logs RUN=$RUN"
   fi
   follow "$RUN" || rc=$?
-  if [ "$rc" = 0 ]; then say "[$RUN] PASSED"; verdict_of_wait "$RUN" "$RUN"; else say "[$RUN] FAILED with exit code $rc"; fi
+  if [ "$rc" = 0 ]; then say "[$RUN] PASSED"; verdict_of_wait "$RUN" "$RUN" || true; else say "[$RUN] FAILED with exit code $rc"; fi
   exit "$rc"
 }
 
