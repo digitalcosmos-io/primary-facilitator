@@ -1,6 +1,6 @@
 # Design: several clients filling the cluster
 
-**State: proposed. Nothing in "What to build" exists yet; "What exists" is in the tree today.**
+**State: proposed. Of "What to build", step 2 exists; "What exists" is in the tree today.**
 The aim: several machines and sessions verify at the same time, the cluster's CPUs are busy
 while anyone is waiting, and every choice can be made from the command line. Where the numbers
 come from: `findings/a-consuming-session-observed.md`, one lab of four unequal nodes.
@@ -63,10 +63,10 @@ In this order; each is useful without the next.
    joins it; one that has a verdict returns it, with one line saying so. `--fresh` asks again.
    Kept for as long as the run's log is kept. This is the largest saving with several clients,
    and the only one that needs no change in any project.
-2. **Requests that match use.** `benchmark` already has reserved against used. Add a line per
-   stage when the memory reserved is more than twice the peak, or the CPUs used are under half
-   of those reserved, with the size it suggests. The project changes its manifest; nothing is
-   resized behind its back.
+2. **Requests that match use — built.** `benchmark` has reserved against used, and a line per
+   size when the memory reserved is more than twice the peak, or the CPUs used are under half
+   of those reserved, with the manifest line that would fit, after three measured runs. The
+   project changes its manifest; nothing is resized behind its back.
 3. **A policy for sizes, set by the operator.** `size_policy` in the cluster's configuration:
    `speed` (today: the largest size that fits) or `throughput` (the smallest size while another
    run of any project is waiting, the largest when none is). `--size` on a call still overrules.

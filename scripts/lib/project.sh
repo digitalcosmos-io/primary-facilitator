@@ -99,7 +99,7 @@ nodes_for_run() {
 # benchmark_summary — the project's record of measurements as text for a person or an agent:
 # per stage and node what runs reserved against what they used, and the machines as measured.
 benchmark_summary() {
-  local runs=$STATE/benchmarks/$PROJECT/runs.tsv f
+  local runs=$STATE/benchmarks/$PROJECT/runs.tsv f inner
   printf 'Measurements of project %s on this cluster. Written %s from %s\n' "$PROJECT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$runs"
   printf 'One line per stage, size and node. USED_CPUS is CPU time over wall time: about 1 means the stage did one thing at a time.\n'
   printf 'PEAK_MB is the most memory the stage held, without the containers of a stage that starts its own.\n\n'
@@ -117,6 +117,40 @@ benchmark_summary() {
         if ($15 != "-" && $13 > 0) { cs += $15; cw += $13 }
         if ($16 != "-" && $16 + 0 > pk) pk = $16 + 0 }
       END { flush() }'
+    printf '\nRequests against use (a size with three or more measured runs at what it reserves now; the\n'
+    printf 'manifest is the project'"'"'s to change, nothing is resized here):\n'
+    # A stage that starts its own containers holds memory this record does not see.
+    inner=$(tail -n +2 "$runs" | cut -f3 | sort -u | while read -r f; do [ "$(pget "stage.$f.inner_docker")" = 1 ] && printf '%s ' "$f"; done || true)
+    awk -F'\t' -v inner="$inner" '
+      BEGIN { c = split(inner, a, " "); for (i = 1; i <= c; i++) own[a[i]] = 1 }
+      FNR == 1 { next }
+      { k = $3 FS $4 }
+      NR == FNR { rc[k] = $6; rm[k] = $7; next }
+      !(k in seen) { seen[k] = 1; order[++keys] = k }
+      $6 != rc[k] || $7 != rm[k] { next }
+      $10 == "out-of-memory" { oom[k] = 1 }
+      $11 == "-" || $12 == "-" || $9 <= 0 { next }
+      { m[k]++; cs[k] += $11; cw[k] += $9; if ($12 + 0 > pk[k]) pk[k] = $12 + 0 }
+      END {
+        for (i = 1; i <= keys; i++) {
+          k = order[i]; split(k, p, FS)
+          if (m[k] < 3) continue
+          measured++
+          key = "stage." p[1] (p[2] == "-" ? "" : ".size." p[2])
+          if (!oom[k] && !(p[1] in own) && rm[k] > 2 * pk[k]) {
+            said++
+            printf "%s %s: reserves %d MB, the most a run held is %d MB: %s.memory = %dMi holds one and a half times that\n", p[1], p[2], rm[k], pk[k], key, int((pk[k] * 1.5 + 511) / 512) * 512
+          }
+          used = cs[k] / cw[k]
+          if (used * 2 < rc[k] / 1000) {
+            said++
+            want = int(used) + (used > int(used)); if (want < 1) want = 1
+            printf "%s %s: reserves %.1f CPUs, its runs used %.1f: %s.cpus = %d covers that, if its workers follow the CPUs it is given\n", p[1], p[2], rc[k] / 1000, used, key, want
+          }
+        }
+        if (!measured) print "too few measured runs to say"
+        else if (!said) print "nothing reserves more than twice what it used"
+      }' "$runs" "$runs"
     printf '\nLast runs:\n'
     { head -n 1 "$runs"; tail -n +2 "$runs" | tail -n 15; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
   else
