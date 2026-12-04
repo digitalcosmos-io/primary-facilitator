@@ -110,13 +110,20 @@ benchmark_summary() {
         if (!n) return
         med = (n % 2) ? s[(n + 1) / 2] : int((s[n / 2] + s[n / 2 + 1]) / 2)
         printf "%-18s %-8s %-12s %5d %6d %8d %8d %8d %9.1f %9s %9d %8s\n", st, sz, nd, n, ok, med, s[1], s[n], rc / 1000, (cw ? sprintf("%.1f", cs / cw) : "-"), rm, (pk ? pk : "-")
+        # A size that asks for far more than its runs used keeps other runs off the node.
+        if (pk && rm > 2 * pk) {
+          want = int((pk * 1.5 + 255) / 256) * 256; if (want < 512) want = 512
+          hints = hints sprintf("  %s %s on %s reserves %d MB and peaked at %d MB: %d MB would hold it\n", st, sz, nd, rm, pk, want)
+        }
+        if (cw && cs / cw < rc / 2000)
+          hints = hints sprintf("  %s %s on %s reserves %.1f CPUs and used %.1f: its command does not use what the size gives it\n", st, sz, nd, rc / 1000, cs / cw)
         n = ok = cs = cw = pk = 0
       }
       { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
         s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
         if ($15 != "-" && $13 > 0) { cs += $15; cw += $13 }
         if ($16 != "-" && $16 + 0 > pk) pk = $16 + 0 }
-      END { flush() }'
+      END { flush(); if (hints) printf "\nSizes worth a look (the manifest is the project'"'"'s to change; a stage that starts containers holds more than PEAK_MB shows):\n%s", hints }'
     printf '\nLast runs:\n'
     { head -n 1 "$runs"; tail -n +2 "$runs" | tail -n 15; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
   else

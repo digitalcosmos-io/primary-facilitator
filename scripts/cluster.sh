@@ -300,7 +300,7 @@ machines_report() {
 
 # What one machine is doing right now, as one line: load, processors, memory used and total (MB),
 # swap used (MB), hottest sensor (C), first fan (rpm). Read-only; FAN_DIR is replaced before use.
-USAGE_PROBE='echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} /^SwapTotal:/{st=\$2} /^SwapFree:/{sf=\$2} END{printf \"%d %d %d\", (t-a)/1024, t/1024, (st-sf)/1024}" /proc/meminfo) $(cat /sys/class/hwmon/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}" | grep . || echo -) $(cat FAN_DIR/fan1_input 2>/dev/null || echo -)"'
+USAGE_PROBE='echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} /^SwapTotal:/{st=\$2} /^SwapFree:/{sf=\$2} END{printf \"%d %d %d\", (t-a)/1024, t/1024, (st-sf)/1024}" /proc/meminfo) $(cat /sys/class/hwmon/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}" | grep . || echo -) $(cat FAN_DIR/fan1_input 2>/dev/null || echo -) $(cut -d" " -f2 /proc/loadavg)"'
 
 # Reserved against really used, per machine: what jobs asked for next to what the machine is
 # doing. The reserved figures come from the cluster, the rest from each machine over SSH.
@@ -325,7 +325,9 @@ cmd_cluster_usage() {
       if ($10 > 1024) note = note " swapping"
       if ($6 > $7) note = note " overloaded"
       if ($11 != "-" && $11 >= 85) note = note " hot"
-      if ($2 != "-" && $4 == $2 && $6 > 1) note = note " busy-outside-the-cluster"
+      # Working with nothing reserved, and not just the fading load of a run that has ended:
+      # then the one-minute load is well under the five-minute one.
+      if ($2 != "-" && $4 == $2 && $6 > 1 && $6 >= 0.8 * $13) note = note " busy-outside-the-cluster"
       printf "%-15s %5d %9s %6.2f %4d%%  %9s %11s %4d%% %6.1fG %4s %6s %s\n", $1, $7, rc, $6, 100 * $6 / $7, rm, sprintf("%.1f/%.1fG", $8 / 1024, $9 / 1024), 100 * $8 / $9, $10 / 1024, ($11 == "-" ? "-" : $11 "C"), $12, note
     }'
   say

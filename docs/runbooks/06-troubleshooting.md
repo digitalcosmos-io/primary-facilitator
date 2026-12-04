@@ -58,7 +58,7 @@ Nothing has to be rebuilt: the stored images are still on disk.
   `kubectl --kubeconfig config/local/state/kubeconfig -n primary-facilitator-<project> get pods`, then
   `make project-sync PROJECT=<project>`.
 - A single refusal in the first seconds is normal and retried: the log says
-  `fetched on attempt 2`.
+  `fetched the commit on try 2`.
 - Before each run, the facilitator updates the project's namespace and source service (`resourcequota/runs configured`,
   `deployment.apps/source configured`, "old replicas pending termination") on nearly
   every run, and jobs sometimes cannot find their commit: the primary is older than the

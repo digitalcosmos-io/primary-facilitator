@@ -63,12 +63,12 @@ until git -C "$CHECKOUT" fetch -q $depth origin "$PRIMARY_FACILITATOR_REF" 2>/tm
   fi
   if [ "$attempt" = 1 ]; then
     why=$(grep -v '^[[:space:]]*$' /tmp/fetch.err 2>/dev/null | tail -n 1 || true)
-    log "fetch attempt 1 failed, trying again: ${why:-git gave no message}"
+    log "waiting for the source to let this job in (first try: ${why:-git gave no message})"
   fi
   attempt=$((attempt + 1))
   sleep 3
 done
-[ "$attempt" = 1 ] || log "fetched on attempt $attempt"
+[ "$attempt" = 1 ] || log "fetched the commit on try $attempt"
 # Remembered now: every later fetch moves FETCH_HEAD.
 commit=$(git -C "$CHECKOUT" rev-parse FETCH_HEAD)
 

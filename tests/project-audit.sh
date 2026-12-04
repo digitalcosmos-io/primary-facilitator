@@ -10,7 +10,9 @@ CO=$PRIMARY_FACILITATOR_LOCAL_DIR/example-project
 # The operator's own agent settings must not reach the test.
 export HOME=$PRIMARY_FACILITATOR_LOCAL_DIR/home
 mkdir -p "$HOME" "$CO/tools" "$CO/.claude"
+unset PRIMARY_FACILITATOR_OFFLOAD PRIMARY_FACILITATOR_MODE # the caller's own level is not what is tested
 in_project() { (cd "$CO" && "$CLI" "$@"); }
+in_project_forced() { (cd "$CO" && PRIMARY_FACILITATOR_OFFLOAD=only "$CLI" "$@"); }
 commit() { git -C "$CO" add -A && git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -m "$1"; }
 git -C "$CO" init -q -b main
 
@@ -90,6 +92,8 @@ printf 'offload = landing\n' | cat - "$CO/.primary-facilitator/project.conf" >"$
 expect any 'forced in settings .*PRIMARY_FACILITATOR_OFFLOAD' 'a level forced in agent settings is named' in_project project audit
 grep -q 'WARN  offload .*landing' "$OUT" || fail "a level that keeps stages local is not pointed out"
 ok 'a manifest level below all is pointed out'
+grep -q 'forced in this shell' "$OUT" && fail "a level is reported as forced in a shell that sets none"
+expect any 'forced in this shell .*PRIMARY_FACILITATOR_OFFLOAD=only' 'a level carried in the environment of the session is named' in_project_forced project audit
 expect any '"rows"' 'project audit --json answers' in_project project audit --json
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["contract"] == 1 and isinstance(d["ready"], bool)' "$OUT" || fail "the json answer lacks contract or ready"
 ok 'the json answer carries the contract and whether the project is ready'

@@ -108,6 +108,9 @@ printf 'cpus=8\nmem_gb=15\ncpu_single=1400\ncpu_all=8000\ndisk_sync_write_iops=7
   printf '2026-01-01T12:00:00Z\tunit-ccc-3\tunit\tlarge\tlab-host-a\t6000\t5120\t5\t800\tpassed\t-\t-\tprimary\n'
 } >"$B/runs.tsv"
 expect 0 '^unit  *large  *lab-host-a  *3  *2  *1000  *800  *1200  *6.0  *1.1  *5120  *1400$' 'project-benchmark sums a stage per size and node: runs, median, reserved against used' make -s project-benchmark
+grep -q 'unit large on lab-host-a reserves 5120 MB and peaked at 1400 MB: 2304 MB would hold it' "$OUT" || fail "a size that reserves far more memory than it used is not pointed out"
+grep -q 'unit large on lab-host-a reserves 6.0 CPUs and used 1.1' "$OUT" || fail "a size that reserves far more CPUs than it used is not pointed out"
+ok 'project-benchmark points out a size that reserves far more than its runs used'
 grep -q '^lab-host-a  *8  *15  *1400  *8000  *700  *2026-01-01' "$OUT" || fail "the machines as measured are not in the summary"
 grep -q 'unit-bbb-2 .*exit-2 .*lab-client' "$OUT" || fail "the last runs are not listed"
 ok 'the summary lists the last runs and the machines as measured'
