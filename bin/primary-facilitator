@@ -28,6 +28,9 @@ scripts under scripts/, which this command calls.
   primary-facilitator pipeline cancel [--ref R]  stop it, or take it out of the queue
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
+  primary-facilitator project audit [--json]  read-only: what keeps this project's work off the cluster
+  primary-facilitator project kit [--dir D] [--mk-dir M] [--dry-run]
+                                              put this installation's consumer kit into the project, or update it
   primary-facilitator client init USER@HOST   make this operator machine a client of a primary elsewhere:
                                               every command above is then passed to that primary, and
                                               the commit under test travels with it (client check | leave)
@@ -629,6 +632,185 @@ def cmd_project_init(project, flags):
     return 0
 
 
+# ---------------------------------------------------------------- how a project is associated
+
+KIT = os.path.join(ROOT, "consumer")
+KIT_FILES = ("primary-facilitator.sh", "test-primary-facilitator.sh", "primary-facilitator.mk")
+CONTAINER_WORDS = re.compile(r"(?:^|[\s;&|(`$\"'])(?:(?:docker|podman)\s+(?:run|exec|compose|build|start|create)\b|docker-compose\s|\S*stack-exec(?:\.sh)?\s)", re.M)
+VERIFY_WORDS = re.compile(r"test|verify|check|\bci\b|^ci|lint|suite|smoke|e2e")
+WRAPPED_WORDS = re.compile(r"on-primary-facilitator|primary-facilitator(\.sh)?\s+run\b")
+
+
+def tracked(tree):
+    return [f for f in git("-C", tree, "ls-files").split("\n") if f]
+
+
+def make_targets(tree, files):
+    """(file, target, recipe) for every rule in the project's Makefiles and make fragments."""
+    rules = []
+    for name in files:
+        base = os.path.basename(name)
+        if not (base in ("Makefile", "makefile", "GNUmakefile") or base.endswith(".mk")):
+            continue
+        try:
+            lines = open(os.path.join(tree, name), errors="replace").read().split("\n")
+        except OSError:
+            continue
+        target, recipe = None, []
+        for line in lines + [""]:
+            head = re.match(r"^([A-Za-z0-9_./%-][A-Za-z0-9_./%$()-]*)\s*:(?![=:])", line)
+            if line.startswith("\t") and target:
+                recipe.append(line)
+                continue
+            if target and recipe:
+                rules.append((name, target, "\n".join(recipe)))
+            target, recipe = (head.group(1), []) if head and not line.startswith(".PHONY") else (None, [])
+    return rules
+
+
+def code_lines(text):
+    """The text without comment lines, so a script that only mentions containers is not counted."""
+    return "\n".join(l for l in text.split("\n") if not l.lstrip().startswith(("#", "//", "*")))
+
+
+def starts_containers(tree, recipe, files, seen):
+    """Does this recipe, or a script of the project it names, start containers?"""
+    if CONTAINER_WORDS.search(code_lines(recipe)):
+        return "the recipe"
+    for word in re.findall(r"[A-Za-z0-9_./-]+\.(?:sh|py|mjs|js|bash)", recipe):
+        path = os.path.normpath(word.lstrip("./"))
+        if path in seen or path not in files:
+            continue
+        seen.add(path)
+        try:
+            if CONTAINER_WORDS.search(code_lines(open(os.path.join(tree, path), errors="replace").read())):
+                return path
+        except OSError:
+            pass
+    return ""
+
+
+def audit_rows(project, flags=()):
+    tree, rows = project.tree, []
+    files = set(tracked(tree))
+    def row(state, item, detail):
+        rows.append({"state": state, "item": item, "detail": detail})
+    # The manifest and its level.
+    manifest = os.path.join(tree, MANIFEST)
+    conf = read_conf(manifest) if os.path.exists(manifest) else None
+    if conf is None:
+        row("MISS", "manifest", f"no {MANIFEST}: primary-facilitator project init")
+    else:
+        level = conf.get("offload", "all") or "all"
+        if conf.get("enabled", "1") == "0":
+            row("WARN", "manifest", "enabled = 0: the facilitator is off for this project")
+        row("ok" if level in ("all", "only") else "WARN", "offload",
+            f"{level}" + ("" if level in ("all", "only") else ": not every stage goes to the cluster when one is available; all sends every stage and keeps the local fallback"))
+        stages = sorted({k.split(".")[1] for k in conf if k.startswith("stage.") and k.count(".") >= 2})
+        docker = [s for s in stages if conf.get(f"stage.{s}.inner_docker") == "1"]
+        row("ok" if stages else "MISS", "stages", ", ".join(stages) or "none: describe the project's verification as stages")
+        row("ok" if docker else "WARN", "stages with containers", ", ".join(docker) or "none marked inner_docker = 1; a suite that starts containers stays on this machine")
+    # The kit copied into the project, against this installation's.
+    for name in KIT_FILES:
+        copies = sorted(f for f in files if os.path.basename(f) == name)
+        if not copies:
+            row("MISS" if name != "test-primary-facilitator.sh" else "WARN", f"kit {name}", "not in the project: primary-facilitator project kit")
+            continue
+        for copy in copies:
+            mine, theirs = open(os.path.join(KIT, name), "rb").read(), open(os.path.join(tree, copy), "rb").read()
+            if mine == theirs:
+                row("ok", f"kit {name}", f"{copy}, the same as this installation's")
+            elif name == "primary-facilitator.sh" and b"PRIMARY_FACILITATOR_OFFLOAD" not in theirs:
+                row("MISS", f"kit {name}", f"{copy} predates offload levels and ignores PRIMARY_FACILITATOR_OFFLOAD: primary-facilitator project kit")
+            else:
+                row("WARN", f"kit {name}", f"{copy} differs from this installation's: primary-facilitator project kit (or diff it with {os.path.join(KIT, name)})")
+    # Make targets that start containers without going through the helper.
+    rules, wrapped, unwrapped = make_targets(tree, sorted(files)), 0, []
+    for name, target, recipe in rules:
+        if WRAPPED_WORDS.search(recipe):
+            wrapped += 1
+            continue
+        if not VERIFY_WORDS.search(target):
+            continue
+        why = starts_containers(tree, recipe, files, set())
+        if why:
+            unwrapped.append(f"{target} ({name}, through {why})")
+    row("ok" if wrapped else "MISS", "wrapped targets", f"{wrapped} make target(s) go through the helper")
+    for entry in unwrapped[:15]:
+        row("WARN", "starts containers here", entry)
+    if len(unwrapped) > 15:
+        row("WARN", "starts containers here", f"… and {len(unwrapped) - 15} more (--json lists every one)")
+    rows.append({"state": "info", "item": "verification targets", "detail": f"{len(unwrapped)} start containers without the helper", "targets": unwrapped})
+    # A level forced on agent sessions overrules the manifest.
+    for settings in (os.path.join(tree, ".claude", "settings.json"), os.path.join(tree, ".claude", "settings.local.json"),
+                     os.path.join(os.path.expanduser("~"), ".claude", "settings.json")):
+        try:
+            env = json.load(open(settings)).get("env", {})
+        except (OSError, ValueError, AttributeError):
+            continue
+        forced = sorted(k for k in env if k.startswith("PRIMARY_FACILITATOR_"))
+        if forced:
+            row("WARN", "forced in settings", f"{settings}: {', '.join(forced)} overrule the manifest for every session; remove them and let offload decide")
+    # Agents told how verification runs.
+    guidance = [f for f in files if os.path.basename(f) in ("AGENTS.md", "CLAUDE.md") and f.count("/") <= 1]
+    told = [f for f in guidance if "primary-facilitator" in open(os.path.join(tree, f), errors="replace").read()]
+    row("ok" if told else "WARN", "agent instructions", ", ".join(told) if told else f"no AGENTS.md or CLAUDE.md mentions it: add {os.path.join(KIT, 'agent-instructions.md')}")
+    return rows
+
+
+def cmd_project_audit(project, flags):
+    if not project.tree:
+        fail("not inside a git repository")
+    rows = audit_rows(project, flags)
+    # Through discover itself, so a client asks its primary as every run would.
+    done = subprocess.run([os.path.realpath(__file__), "discover", "--field", "usable,reason"], cwd=project.tree, capture_output=True, text=True)
+    usable, _, reason = done.stdout.partition("\n")
+    reason = reason.strip() or done.stderr.strip().replace("primary-facilitator: ", "")
+    rows.append({"state": "ok" if usable.strip() == "true" else "WARN", "item": "cluster",
+                 "detail": "usable now" if usable.strip() == "true" else f"not usable now: {reason or 'no answer'} (stages run locally until it is)"})
+    if structured(flags):
+        emit({"contract": CONTRACT, "project": project.name, "rows": rows,
+              "ready": not any(r["state"] == "MISS" for r in rows)}, flags)
+    else:
+        for r in rows:
+            print(f"  {r['state']:<5} {r['item']:<24} {r['detail']}")
+        misses, warns = sum(r["state"] == "MISS" for r in rows), sum(r["state"] == "WARN" for r in rows)
+        print(f"{misses} missing, {warns} to look at" if misses or warns else "the cluster is used whenever it is available")
+    # Missing pieces fail the command, so a project's own setup or doctor target can stop on them.
+    return 1 if any(r["state"] == "MISS" for r in rows) else 0
+
+
+def cmd_project_kit(project, flags):
+    """Put this installation's kit into the project, or bring an existing copy up to it."""
+    if not project.tree:
+        fail("not inside a git repository")
+    files, dry = tracked(project.tree), "--dry-run" in flags
+    where = option(flags, "--dir", "")
+    if not where:
+        existing = sorted(f for f in files if os.path.basename(f) == "primary-facilitator.sh")
+        where = os.path.dirname(existing[0]) if existing else os.path.join("tools", "primary-facilitator")
+    mk_dir = option(flags, "--mk-dir", where)
+    for name in KIT_FILES:
+        dest_dir = mk_dir if name.endswith(".mk") else where
+        dest = os.path.join(project.tree, dest_dir, name)
+        body = open(os.path.join(KIT, name)).read()
+        if name.endswith(".mk") and os.path.normpath(mk_dir) != os.path.normpath(where):
+            helper = os.path.join(where, "primary-facilitator.sh")
+            body = body.replace("PRIMARY_FACILITATOR_HELPER := $(dir $(lastword $(MAKEFILE_LIST)))primary-facilitator.sh",
+                                f"PRIMARY_FACILITATOR_HELPER := {helper}")
+        old = open(dest).read() if os.path.exists(dest) else None
+        state = "unchanged" if old == body else ("updated" if old is not None else "added")
+        print(f"  {state:<9} {os.path.join(dest_dir, name)}")
+        if state != "unchanged" and not dry:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with open(dest, "w") as handle:
+                handle.write(body)
+            if name.endswith(".sh"):
+                os.chmod(dest, 0o755)
+    print(f"run bash {os.path.join(where, 'test-primary-facilitator.sh')}, then primary-facilitator project audit" + (" (dry run: nothing written)" if dry else ""))
+    return 0
+
+
 # ---------------------------------------------------------------- operator machines (clients)
 
 def endpoint():
@@ -880,6 +1062,10 @@ def main(argv):
         return cmd_discover(project, []) or code
     if command == "project" and flags[:1] == ["init"]:
         return cmd_project_init(project, flags[1:])
+    if command == "project" and flags[:1] == ["audit"]:
+        return cmd_project_audit(project, flags[1:])
+    if command == "project" and flags[:1] == ["kit"]:
+        return cmd_project_kit(project, flags[1:])
     fail(f"unknown command '{command}'; see primary-facilitator --help")
 
 

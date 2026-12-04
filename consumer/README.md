@@ -8,7 +8,7 @@ read them, own them. Design: `../docs/integration.md`.
 |---|---|---|
 | `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>`: the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `status [<stage>]`; `version` |
 | `test-primary-facilitator.sh` | next to it | The helper's own assertion suite. It needs only bash, git and the helper, and stands in for the cluster with a stub it writes itself. Run it after copying and after every update |
-| `primary-facilitator.mk` | next to it | `$(call on-primary-facilitator,<stage>,<local command>)` for a Makefile, and a `primary-facilitator-status` target. Every name it defines carries the project's name |
+| `primary-facilitator.mk` | next to it | `$(call on-primary-facilitator,<stage>,<local command>)` for a Makefile, and the targets `primary-facilitator-status` and `primary-facilitator-audit`. Every name it defines carries the project's name |
 | `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `logs`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
 | `okf-node.jsonld` | into the project's knowledge graph, if it has one | One node with edges into this repository's graph |
 | *(generated)* | `.primary-facilitator/project.conf` | The manifest: run `primary-facilitator project init` in the project, then describe its stages |
@@ -19,11 +19,16 @@ The full procedure, with what to expect at each step: `../docs/runbooks/03-integ
 
 1. `primary-facilitator project init`, then edit `.primary-facilitator/project.conf`: one stage per command that verifies
    a commit in a fresh clone, with what it needs (`docs/project-contract.md`).
-2. Copy `primary-facilitator.sh` and its suite `test-primary-facilitator.sh`, run the suite, and
-   wrap **one** verify entry point, outside your own test lock. Leave the rest alone.
+2. `primary-facilitator project kit` puts the helper, its suite and the make fragment into the
+   project (or brings a copy up to date); run the suite, and wrap **one** verify entry point,
+   outside your own test lock.
 3. `PRIMARY_FACILITATOR_OFFLOAD=off` must behave exactly as before the change. Check that first.
 4. `primary-facilitator.sh status`, then run the wrapped command: it says where the stage ran.
 5. Add the agent instructions. Wrap further entry points once the first has run for a while.
+6. `primary-facilitator project audit` (or `make primary-facilitator-audit`) names what still
+   keeps work off the cluster: a stale kit, a level below `all`, a level forced in agent
+   settings, and every verification target that starts containers without the helper. Runbook 3
+   stage E goes through it.
 
 ## How much goes to the cluster
 

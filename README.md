@@ -63,6 +63,8 @@ make cluster-status
 make primary-install-cli          # puts `primary-facilitator` on PATH (short alias: pf)
 cd ~/src/example-project
 primary-facilitator project init                   # writes .primary-facilitator/project.conf: describe your stages there
+primary-facilitator project kit                    # puts the helper and its make fragment into the project, or updates them
+primary-facilitator project audit                  # what still keeps this project's work off the cluster
 primary-facilitator discover                       # is the facilitator usable for this project
 primary-facilitator capacity                       # what is free, and what each stage would get
 primary-facilitator benchmark                      # what this project's runs reserved against what they used
