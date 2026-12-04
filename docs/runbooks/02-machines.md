@@ -26,7 +26,8 @@ One line per recorded machine and one for this machine: CPU and memory that runn
 reserved (from the cluster) next to load, memory in use, swap, hottest sensor and fan speed
 (read over SSH). Read-only. The NOTE column says `swapping` above 1 GB in swap, `overloaded`
 when load exceeds the processor count, `hot` from 85 C, and `busy-outside-the-cluster` when a
-machine is working although no job has reserved anything there. `make cluster-status` and
+machine is working although no job has reserved anything there (not in the minutes after a run
+ends, while its load only fades). `make cluster-status` and
 `make test-queue` show only the reserved side.
 
 ## Prepare, survey, cool — proven on four machines

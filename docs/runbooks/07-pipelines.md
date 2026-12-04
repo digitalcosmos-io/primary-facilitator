@@ -176,7 +176,8 @@ run creates in the pipeline's namespace before the stack, and removes with it.
   run cannot start on top of it. `make pipeline-release` removes the stack and frees it.
 - **A fresh stack every time**: before it applies anything, a run removes whatever an earlier
   run left in the pipeline's namespace.
-- **`abandoned`** is a claim whose run is gone (the primary was restarted). The next
+- **`abandoned`** is a claim whose run is gone (the primary was restarted). A claim younger
+  than half a minute is never called that: its run is still being started. The next
   `pipeline-run` takes it over and says so; `pipeline-release` frees it without running.
 - Logs and verdicts are kept under `config/local/pipelines/<name>/runs/`.
 

@@ -69,9 +69,10 @@ runs. Only then does it end as 93.
 
 **90 to 99 are never about the code.** Do not change code because of them.
 
-**The first line of every log is not a fault.** `fetch attempt 1 failed, trying again: …
-Connection refused`, then `fetched on attempt 2`: a pod that has just started is not yet let
-through to the source. Look further down for why a run is red.
+**The first lines of a log are not a fault.** `waiting for the source to let this job in (first
+try: … Connection refused)`, then `fetched the commit on try 2`: a pod that has just started is
+not yet let through to the source. A log from before this wording says `fetch attempt 1 failed`
+for the same thing. Look further down for why a run is red.
 
 A run tests the **commit** the tree is on. `primary-facilitator run` says so when something is
 uncommitted; the project's own verify command (the consumer helper) then runs locally instead.

@@ -765,6 +765,9 @@ def audit_rows(project, flags=()):
         forced = sorted(k for k in env if k.startswith("PRIMARY_FACILITATOR_"))
         if forced:
             row("WARN", "forced in settings", f"{settings}: {', '.join(forced)} overrule the manifest for every session; remove them and let offload decide")
+    live = sorted(k for k in ("PRIMARY_FACILITATOR_OFFLOAD", "PRIMARY_FACILITATOR_MODE") if os.environ.get(k))
+    if live:
+        row("WARN", "forced in this shell", f"{', '.join(f'{k}={os.environ[k]}' for k in live)} overrules the manifest here, also after a settings file stopped setting it; start the session again, or unset it")
     # Agents told how verification runs.
     guidance = [f for f in files if os.path.basename(f) in ("AGENTS.md", "CLAUDE.md") and f.count("/") <= 1]
     told = [f for f in guidance if "primary-facilitator" in open(os.path.join(tree, f), errors="replace").read()]

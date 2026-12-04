@@ -160,7 +160,8 @@ cmd_primary_check() {
   fi
 
   [ "$FAILED" = 0 ] || die "this machine is not ready; fix the FAIL rows above"
-  say "ready. Next: make node-add / node-enroll, then make cluster-init"
+  if [ "$k3s" = ours ]; then say "ready. A cluster was set up on this machine: make cluster-status"
+  else say "ready. Next: make node-add / node-enroll, then make cluster-init"; fi
 }
 
 # ---------------------------------------------------------------- the command on PATH
