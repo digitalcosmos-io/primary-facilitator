@@ -636,6 +636,16 @@ def cmd_project_init(project, flags):
 
 KIT = os.path.join(ROOT, "consumer")
 KIT_FILES = ("primary-facilitator.sh", "test-primary-facilitator.sh", "primary-facilitator.mk")
+KIT_HELPER_LINE = "PRIMARY_FACILITATOR_HELPER := $(dir $(lastword $(MAKEFILE_LIST)))primary-facilitator.sh"
+
+
+def kit_body(name, helper_dir, dest_dir):
+    """A kit file as `project kit` writes it into dest_dir. The make fragment finds the helper
+    beside itself; kept in another directory, it names the helper's path instead."""
+    body = open(os.path.join(KIT, name)).read()
+    if name.endswith(".mk") and os.path.normpath(dest_dir) != os.path.normpath(helper_dir):
+        body = body.replace(KIT_HELPER_LINE, f"PRIMARY_FACILITATOR_HELPER := {os.path.join(helper_dir, 'primary-facilitator.sh')}")
+    return body
 CONTAINER_WORDS = re.compile(r"(?:^|[\s;&|(`$\"'])(?:(?:docker|podman)\s+(?:run|exec|compose|build|start|create)\b|docker-compose\s|\S*stack-exec(?:\.sh)?\s)", re.M)
 VERIFY_WORDS = re.compile(r"test|verify|check|\bci\b|^ci|lint|suite|smoke|e2e")
 WRAPPED_WORDS = re.compile(r"on-primary-facilitator|primary-facilitator(\.sh)?\s+run\b")
@@ -711,13 +721,17 @@ def audit_rows(project, flags=()):
         row("ok" if stages else "MISS", "stages", ", ".join(stages) or "none: describe the project's verification as stages")
         row("ok" if docker else "WARN", "stages with containers", ", ".join(docker) or "none marked inner_docker = 1; a suite that starts containers stays on this machine")
     # The kit copied into the project, against this installation's.
+    helpers = sorted(f for f in files if os.path.basename(f) == "primary-facilitator.sh")
     for name in KIT_FILES:
         copies = sorted(f for f in files if os.path.basename(f) == name)
         if not copies:
             row("MISS" if name != "test-primary-facilitator.sh" else "WARN", f"kit {name}", "not in the project: primary-facilitator project kit")
             continue
         for copy in copies:
-            mine, theirs = open(os.path.join(KIT, name), "rb").read(), open(os.path.join(tree, copy), "rb").read()
+            # What `project kit` writes at that place: a fragment kept away from the helper differs
+            # from the kit's file by the one line that names the helper.
+            helper_dir = os.path.dirname(helpers[0]) if helpers else os.path.dirname(copy)
+            mine, theirs = kit_body(name, helper_dir, os.path.dirname(copy)).encode(), open(os.path.join(tree, copy), "rb").read()
             if mine == theirs:
                 row("ok", f"kit {name}", f"{copy}, the same as this installation's")
             elif name == "primary-facilitator.sh" and b"PRIMARY_FACILITATOR_OFFLOAD" not in theirs:
@@ -789,15 +803,13 @@ def cmd_project_kit(project, flags):
     if not where:
         existing = sorted(f for f in files if os.path.basename(f) == "primary-facilitator.sh")
         where = os.path.dirname(existing[0]) if existing else os.path.join("tools", "primary-facilitator")
-    mk_dir = option(flags, "--mk-dir", where)
+    # The make fragment stays where the project keeps it, which need not be beside the helper.
+    fragments = sorted(f for f in files if os.path.basename(f) == "primary-facilitator.mk")
+    mk_dir = option(flags, "--mk-dir", os.path.dirname(fragments[0]) if fragments else where)
     for name in KIT_FILES:
         dest_dir = mk_dir if name.endswith(".mk") else where
         dest = os.path.join(project.tree, dest_dir, name)
-        body = open(os.path.join(KIT, name)).read()
-        if name.endswith(".mk") and os.path.normpath(mk_dir) != os.path.normpath(where):
-            helper = os.path.join(where, "primary-facilitator.sh")
-            body = body.replace("PRIMARY_FACILITATOR_HELPER := $(dir $(lastword $(MAKEFILE_LIST)))primary-facilitator.sh",
-                                f"PRIMARY_FACILITATOR_HELPER := {helper}")
+        body = kit_body(name, where, dest_dir)
         old = open(dest).read() if os.path.exists(dest) else None
         state = "unchanged" if old == body else ("updated" if old is not None else "added")
         print(f"  {state:<9} {os.path.join(dest_dir, name)}")
