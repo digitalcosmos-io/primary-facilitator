@@ -96,6 +96,17 @@ expect fail 'prefers must be cpu or disk' 'an unknown preference is refused' mak
 sed -i.bak '/^stage.lint.prefers/d' "$P"; rm -f "$P.bak"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
 
+# A stage may have a time limit of its own; the others keep the project's.
+expect 0 'activeDeadlineSeconds: 3600' 'a stage without a time limit of its own gets that of the project' make -s test-run DRY_RUN=1 STAGE=lint
+printf 'stage.lint.timeout_minutes = 90\n' >>"$P"
+expect 0 'activeDeadlineSeconds: 5400' 'a stage with a time limit of its own gets it' make -s test-run DRY_RUN=1 STAGE=lint
+make -s test-run DRY_RUN=1 STAGE=unit >"$OUT" 2>&1 || fail "the plan of another stage failed"
+grep -q 'activeDeadlineSeconds: 3600' "$OUT" && ! grep -q 'activeDeadlineSeconds: 5400' "$OUT" || fail "one stage's limit reached another stage"
+ok 'and the other stages keep the limit of the project'
+sed -i.bak 's/^stage.lint.timeout_minutes = 90/stage.lint.timeout_minutes = soon/' "$P"
+expect fail 'timeout_minutes must be a whole number of minutes' 'a time limit that is not a number of minutes is refused' make -s test-run DRY_RUN=1 STAGE=lint
+sed -i.bak '/^stage.lint.timeout_minutes/d' "$P"; rm -f "$P.bak"
+
 # The project's record of measurements, as text.
 expect 0 'No run of this project has been recorded yet' 'project-benchmark says so when nothing was recorded' make -s project-benchmark
 B=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project

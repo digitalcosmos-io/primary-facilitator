@@ -93,7 +93,10 @@ manifest() {
   inner=$(pget "stage.$stage.inner_docker")
   case $(pget "stage.$stage.prefers") in '' | cpu | disk) ;; *) die "stage.$stage.prefers must be cpu or disk, not '$(pget "stage.$stage.prefers")'" ;; esac
   node_label=$(pget "stage.$stage.node_label")
-  timeout=$(pget timeout_minutes)
+  # The stage's own time limit when it names one, else the project's.
+  timeout=$(pget "stage.$stage.timeout_minutes")
+  case $timeout in *[!0-9]* | 0) die "stage.$stage.timeout_minutes must be a whole number of minutes, not '$timeout'" ;; esac
+  [ -n "$timeout" ] || timeout=$(pget timeout_minutes)
   ttl=$(setting RUN_TTL_HOURS run_ttl_hours 24)
   mc=$(to_millicpu "$cpus") mi=$(to_mi "$mem")
   for sid in $(secret_ids); do secret_files="$secret_files$sid=$(pget "secret_file.$sid.target") "; done
@@ -270,7 +273,7 @@ follow_run() {
       kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
       return 93 ;;
     *DeadlineExceeded*)
-      say "[$id] exceeded the stage's time limit (timeout_minutes)"
+      say "[$id] exceeded the stage's time limit (stage.<name>.timeout_minutes, else timeout_minutes)"
       kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
       return 93 ;;
   esac
