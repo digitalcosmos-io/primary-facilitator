@@ -93,7 +93,10 @@ manifest() {
   inner=$(pget "stage.$stage.inner_docker")
   case $(pget "stage.$stage.prefers") in '' | cpu | disk) ;; *) die "stage.$stage.prefers must be cpu or disk, not '$(pget "stage.$stage.prefers")'" ;; esac
   node_label=$(pget "stage.$stage.node_label")
-  timeout=$(pget timeout_minutes)
+  # A stage may have its own time limit; without one, the project's.
+  timeout=$(pget "stage.$stage.timeout_minutes")
+  [ -n "$timeout" ] || timeout=$(pget timeout_minutes)
+  [[ ${timeout:-60} =~ ^[1-9][0-9]*$ ]] || die "the time limit of stage $stage must be a number of minutes: $timeout"
   ttl=$(setting RUN_TTL_HOURS run_ttl_hours 24)
   mc=$(to_millicpu "$cpus") mi=$(to_mi "$mem")
   for sid in $(secret_ids); do secret_files="$secret_files$sid=$(pget "secret_file.$sid.target") "; done
@@ -188,7 +191,7 @@ fi)
             - {name: PRIMARY_FACILITATOR_SHARD, value: "${SHARD:-1}"}
             - {name: PRIMARY_FACILITATOR_SHARDS, value: "$(v=$(pget "stage.$stage.shards"); printf '%s' "${v:-1}")"}
 $([ -z "${PRIMARY_FACILITATOR_PIPELINE_NAMESPACE:-}" ] || printf '            - {name: PRIMARY_FACILITATOR_PIPELINE, value: "%s"}\n            - {name: PRIMARY_FACILITATOR_PIPELINE_NAMESPACE, value: "%s"}\n' "${PRIMARY_FACILITATOR_PIPELINE:-}" "$PRIMARY_FACILITATOR_PIPELINE_NAMESPACE")
-$([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix:///primary-facilitator/docker/docker.sock"}\n')
+$([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix:///primary-facilitator/docker/docker.sock"}\n            - {name: PRIMARY_FACILITATOR_DOCKER_CPUS, value: "%s"}\n            - {name: PRIMARY_FACILITATOR_DOCKER_MEMORY_MB, value: "%s"}\n' "$(awk -v m="$dc" 'BEGIN { v = sprintf("%.1f", m / 1000); sub(/\.0$/, "", v); print v }')" "$dm")
           envFrom:
             - secretRef: {name: env, optional: true}
           resources:
@@ -270,7 +273,7 @@ follow_run() {
       kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
       return 93 ;;
     *DeadlineExceeded*)
-      say "[$id] exceeded the stage's time limit (timeout_minutes)"
+      say "[$id] exceeded the stage's time limit (stage.<name>.timeout_minutes, or the project's timeout_minutes)"
       kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
       return 93 ;;
   esac
