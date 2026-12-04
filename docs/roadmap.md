@@ -11,6 +11,7 @@ The build order, the state of every stage and the open decisions are in one plac
 | Consumer | The consumer kit; a first real project using it end to end | kit written and tested; first project planned |
 | Pipelines | A stack larger than one machine divided among nodes; one commit through it; a claim on the pipeline and a run owned by the primary | a run passed with a demonstration stack; claim, status, cancel, time limit and a queue of requests per project and requests through the command, from clients too, and nodes closed to other work for the length of a run, written; not yet run on a lab |
 | Operator machines | Machines that use the cluster through the primary over one restricted key; a limit per client | written, tested over real SSH to a disposable host; not yet run between two machines of a lab |
+| Capacity | Several clients filling the cluster: one verdict per stage and commit, sizes that match use, a size policy, every setting on the one command | designed: `docs/filling-the-cluster.md`; nothing built |
 | Hardening | Storage limits and pruning, isolation between projects, retries, saved logs | partly done |
 | Supervisor | An optional orchestrator for projects that have none | planned |
 
