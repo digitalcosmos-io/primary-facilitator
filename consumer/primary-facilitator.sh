@@ -65,12 +65,22 @@ say() { printf '[primary-facilitator] %s\n' "$*" >&2; }
 # Prints nothing and returns 0 when a primary-facilitator is usable for this project; otherwise
 # prints the reason and returns 1. One call; nothing is parsed but three lines.
 unusable_reason() {
-  local answer contract usable reason
+  local answer contract usable reason err
   command -v primary-facilitator >/dev/null 2>&1 || { echo "no primary-facilitator command on PATH"; return 1; }
-  answer=$(primary-facilitator discover --field contract,usable,reason 2>/dev/null) || true
+  err=$(mktemp "${TMPDIR:-/tmp}/primary-facilitator.XXXXXX")
+  answer=$(primary-facilitator discover --field contract,usable,reason 2>"$err") || true
   { IFS= read -r contract; IFS= read -r usable; IFS= read -r reason; } <<EOT || true
 $answer
 EOT
+  # No answer at all is not a version mismatch: say what discover said instead (a primary that
+  # cannot be reached, for one).
+  if [ -z "$contract" ]; then
+    reason=$(sed -n '/./{s/^primary-facilitator: //;p;q;}' "$err")
+    rm -f "$err"
+    echo "${reason:-primary-facilitator discover gave no answer}"
+    return 1
+  fi
+  rm -f "$err"
   if [ "$contract" != "$CONTRACT" ]; then
     echo "the installed primary-facilitator speaks contract ${contract:-?}, this helper speaks $CONTRACT"
     return 1

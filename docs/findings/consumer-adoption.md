@@ -60,6 +60,15 @@ to; the improvements are not built.
    → *Improvement:* the kit ships that step (connect a client machine to a primary, check it,
    report a stray forced level) for a project's setup target to call.
 
+9. **A primary that was switched off reached the client as a version mismatch.** `discover`
+   exited 94 with its reason on stderr and nothing on stdout; the helper read an empty contract
+   and said "speaks contract ?, this helper speaks 1". The project's agent asked the operator's
+   side to investigate a mismatch that did not exist. *Fixed:* the helper gives discover's own
+   reason when there is no answer. Still open: that reason says "cannot be reached or refused
+   this client", two causes in one line, and nothing on a client can wake the primary.
+   → *Improvement:* `discover` tells no answer on the network from a refused key; the primary's
+   wake-on-LAN address is recorded at `primary-init` so a client can offer to wake it.
+
 ## Open
 
 - First real run of a containerised suite as a stage: time against the local stack, memory
