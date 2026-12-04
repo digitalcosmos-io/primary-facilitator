@@ -54,7 +54,7 @@
    "@type": "okf:Subsystem",
    "label": "Verification as jobs",
    "status": "done",
-   "description": "One commit, one stage, one pod: submission, a private Docker daemon when a stage needs one, the verdict, status, logs, cancel, queue. A stage cut into shards is that many jobs, each preferring a node the others are not on, under one run id that wait, logs and cancel cover; it passes when every shard passes. A second request for a stage and commit starts a second run: nothing joins them yet (docs/filling-the-cluster.md).",
+   "description": "One commit, one stage, one pod: submission, a private Docker daemon when a stage needs one, the verdict, status, logs, cancel, queue. A stage cut into shards is that many jobs, each preferring a node the others are not on, under one run id that wait, logs and cancel cover; it passes when every shard passes. A stage that passed for a commit is answered from that run and nothing is started, while the image and the stage are as they were; a run still going is not joined yet (docs/filling-the-cluster.md).",
    "source": "docs/findings/first-test-jobs.md"
   },
   {

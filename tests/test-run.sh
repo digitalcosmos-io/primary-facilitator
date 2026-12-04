@@ -106,6 +106,31 @@ sed -i.bak '/^stage.lint.prefers/d' "$P"; rm -f "$P.bak"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
 
 # The project's record of measurements, as text.
+# One verdict per stage and commit. No cluster is contacted: a stage that has passed for the
+# commit is answered before anything is asked of one.
+SHA=$(git -C "$CO" rev-parse HEAD)
+V=$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts/example-project/unit
+R=$PRIMARY_FACILITATOR_LOCAL_DIR/state/runs/example-project
+mkdir -p "$V" "$R"
+KEY=$(printf '%s\n%s\n%s\n%s\n' "$(cat "$PRIMARY_FACILITATOR_LOCAL_DIR/state/images/example-project")" 'make test-unit' '' '' | cksum | cut -d' ' -f1)
+printf 'run = unit-abc1234-0a0b0c\nkey = %s\nsize = small\nended = 2026-01-01T10:00:00Z\nfrom = lab-client\n' "$KEY" >"$V/$SHA"
+: >"$R/unit-abc1234-0a0b0c.log"
+expect 0 'verdict reused: stage unit of .* passed on 2026-01-01T10:00:00Z (asked for by lab-client)' 'a stage that passed for the commit is answered from that run, and nothing is started' make -s test-run STAGE=unit
+expect 0 'nothing (wave 1 of 1): stage unit .* passed as run unit-abc1234-0a0b0c' 'test-run DRY_RUN says that it would start nothing' make -s test-run DRY_RUN=1 STAGE=unit
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'FRESH=1 asks for a new run' make -s test-run DRY_RUN=1 STAGE=unit FRESH=1
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'verdict_reuse = off runs the stage again' make -s test-run DRY_RUN=1 STAGE=unit VERDICT_REUSE=off
+expect fail 'verdict_reuse must be passed or off' 'an unknown verdict_reuse is refused' make -s test-run DRY_RUN=1 STAGE=unit VERDICT_REUSE=sometimes
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'the stages of a pipeline run are never answered from an earlier verdict' env PRIMARY_FACILITATOR_PIPELINE=pipeline-1 make -s test-run DRY_RUN=1 STAGE=unit
+sed -i.bak 's/^key = .*/key = 1/' "$V/$SHA"
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'a verdict reached with another image or another stage does not answer' make -s test-run DRY_RUN=1 STAGE=unit
+mv "$V/$SHA.bak" "$V/$SHA"
+rm "$R/unit-abc1234-0a0b0c.log"
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'nor one whose log is no longer kept' make -s test-run DRY_RUN=1 STAGE=unit
+git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'another commit'
+: >"$R/unit-abc1234-0a0b0c.log"
+expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'another commit is another question' make -s test-run DRY_RUN=1 STAGE=unit
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
+
 expect 0 'No run of this project has been recorded yet' 'project-benchmark says so when nothing was recorded' make -s project-benchmark
 B=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project
 mkdir -p "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"

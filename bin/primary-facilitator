@@ -10,8 +10,10 @@ scripts under scripts/, which this command calls.
   primary-facilitator benchmark               what this project's runs reserved against what they used, per
                                               stage and node, and the machines as measured: text, kept on
                                               the primary, for sizing stages and choosing where they run
-  primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run]
-                                              run one stage of one commit of this repository
+  primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--fresh] [--dry-run]
+                                              run one stage of one commit of this repository; a stage that
+                                              already passed for this commit is answered from that run
+                                              (--fresh: run it again)
                                               (--on-primary: on this machine, for when the lab is off)
   primary-facilitator run --changed           the stages the project says this commit needs
   primary-facilitator run --stages A,B        just those stages, in the order their needs allow
@@ -461,7 +463,7 @@ def cmd_run(project, flags):
     if chosen:
         stage = " ".join(chosen)
     if not stage:
-        fail("usage: primary-facilitator run STAGE | --changed | --stages A,B [--ref R] [--size S] [--priority new|fix|land] [--detach] [--dry-run] [--json | --field NAME]")
+        fail("usage: primary-facilitator run STAGE | --changed | --stages A,B [--ref R] [--size S] [--priority new|fix|land] [--detach] [--fresh] [--dry-run] [--json | --field NAME]")
     on_primary = "--on-primary" in flags
     answer = discovery(project)
     # With the lab off, the operator may still run a stage on the primary itself.
@@ -474,9 +476,6 @@ def cmd_run(project, flags):
     # A run tests a commit. What is not committed in this tree is not part of it.
     if "--ref" not in flags and git("status", "--porcelain"):
         print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {ref[:12]}, not the working tree", file=sys.stderr)
-    if not dry:
-        project.publish(ref)
-        ensure(project, quiet=as_json)
     env = project.env()
     if chosen:
         env["STAGES"] = stage
@@ -485,12 +484,29 @@ def cmd_run(project, flags):
         env["ON_PRIMARY"] = "1"
     if option(flags, "--size"):
         env["SIZE"] = option(flags, "--size")
+    if "--fresh" in flags:
+        env["FRESH"] = "1"
     if dry:
         env["DRY_RUN"] = "1"
-    with tempfile.NamedTemporaryFile("r", suffix=".tsv") as results:
-        env["PRIMARY_FACILITATOR_RESULT_FILE"] = results.name
-        done = subprocess.run([os.path.join(ROOT, "scripts", "test.sh"), "run"], env=env, stdout=sys.stderr if as_json else None)
-        fields = (results.read().strip().split("\n")[-1].split("\t") + [""] * 9)[:9]
+
+    def run_stages(extra):
+        with tempfile.NamedTemporaryFile("r", suffix=".tsv") as results:
+            done = subprocess.run([os.path.join(ROOT, "scripts", "test.sh"), "run"], env={**env, "PRIMARY_FACILITATOR_RESULT_FILE": results.name, **extra},
+                                  stdout=sys.stderr if as_json else None)
+            return done, (results.read().strip().split("\n")[-1].split("\t") + [""] * 10)[:10]
+
+    # Every stage asked for has passed for this commit: that is the answer, and the commit and
+    # the project need not be put on the cluster for it. 97: not so, go on as usual.
+    done = None
+    if not dry and "--fresh" not in flags:
+        done, fields = run_stages({"ANSWER_ONLY": "1"})
+        if done.returncode == 97:
+            done = None
+    if done is None:
+        if not dry:
+            project.publish(ref)
+            ensure(project, quiet=as_json)
+        done, fields = run_stages({})
     code = done.returncode
     if as_json and not dry:
         if "--detach" in flags and fields[0]:
@@ -503,7 +519,7 @@ def cmd_run(project, flags):
             verdict = "infrastructure" if code in INFRASTRUCTURE else "failed"
         emit({"contract": CONTRACT, "project": project.name, "run": fields[0] or None, "stage": stage, "commit": ref,
               "size": fields[3] or None, "node": fields[6] or None, "verdict": verdict, "exit_code": None if verdict == "submitted" else code,
-              "seconds": int(fields[8]) if fields[8] else None, "detail": INFRASTRUCTURE.get(code, "")}, flags)
+              "seconds": int(fields[8]) if fields[8] else None, "reused": fields[9] == "reused", "detail": INFRASTRUCTURE.get(code, "")}, flags)
     return code
 
 

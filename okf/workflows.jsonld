@@ -179,7 +179,7 @@
     },
     {
      "step": "round",
-     "label": "submit every stage whose needs have passed",
+     "label": "submit every stage whose needs have passed; a stage that already passed for this commit is answered from that run and not submitted",
      "does": "primary-facilitator:ScriptTest",
      "each": "stage of the round; a stage cut into shards is that many jobs, each preferring a node the others are not on",
      "then": [
