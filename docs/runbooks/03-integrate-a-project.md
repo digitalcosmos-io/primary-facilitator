@@ -156,7 +156,6 @@ a signed-in tool): leave it, and say why in a comment next to it.
 
 ## What is still missing on the facilitator's side
 
-- A sharded run goes on to the end when one of its shards fails; the others are not stopped.
 - Stage sizes are not set from what runs used: `primary-facilitator benchmark` names a size that
   reserves far more than its runs used, and the manifest stays the project's to change.
 - A stack the cluster keeps running for a client's own work, beyond a test run, is not built.

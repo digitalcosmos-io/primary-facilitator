@@ -32,6 +32,11 @@ fails, the stages waiting on that round are not started, and the command says wh
 **A stage cut into shards** (`stage.<name>.shards = N`) starts N jobs, each on a node the others
 are not on when there is room. The run has one id; its shards are `<id>-s1`, `-s2` …. `wait`,
 `logs` and `cancel` on the id cover all of them, and the run passes when every shard passes.
+With `stage.<name>.on_shard_failure = stop` in the manifest, the first shard that ends with the
+stage's own red code stops the shards still going, each says `stopped: shard <id> of the run
+failed`, and the run gives its verdict at once rather than after its slowest shard. A shard that
+ends with 90 to 99 or is killed for memory does not stop the others. The default, `finish`, lets
+every shard run to its end, for every failure of the suite in one run.
 
 **A stage that passed for a commit is not run again for it.** The second request prints
 `[<run>] verdict reused: …`, exits 0 at once and takes no node; `--json` carries
