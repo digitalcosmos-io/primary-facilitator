@@ -69,6 +69,35 @@ to; the improvements are not built.
    → *Improvement:* `discover` tells no answer on the network from a refused key; the primary's
    wake-on-LAN address is recorded at `primary-init` so a client can offer to wake it.
 
+10. **The cluster is not yet faster per run; it is a different machine doing the same work.**
+    Measured (2026-12-04): the project's clone-judgeable gate set as one stage took 606 s on one
+    node at 6 CPU / 5 GiB, against 573 s with everything local; 16 earlier runs took 590–622 s,
+    almost all on the same node while three others stood idle. The job used 3837 CPU-s (about
+    6.3 cores on average) and 946 MB at its peak. It is bound by CPU, and its memory request is
+    five times what it used.
+    → *Improvement:* a stage can be split into shards that run on several nodes at once and are
+    judged as one verdict (the project already has independent gate groups); sizes are proposed
+    from a run's measured CPU and memory (`status` could print "used 6.3 of 6 CPU, 0.9 of 5 GiB").
+    What the cluster gives today: it takes the load off the operator's machine, and runs of
+    several sessions go side by side. *Built since:* a stage's shards prefer different nodes and
+    the run keeps one id (runbook 3, B5); the project still has to cut its gate set.
+
+11. **Right after the primary came back, a job's first fetch was refused** by the in-cluster git
+    source service (`Connection refused`); its second attempt worked. `discover` already said
+    usable.
+    → *Improvement:* `discover` counts the source service as part of "usable", or says "starting".
+
+12. **A suite red on macOS and green in the job** (on the trunk too). The job's Linux image is
+    the reference the project's gates are judged on.
+    → *Improvement:* the consumer README says so: when a local run and a cluster run disagree,
+    the cluster's answer is the one that counts, and the local difference is the project's to fix.
+
+13. **Wall-clock time read on a busy machine misleads.** A local fallback looked 160 s slower
+    than a plain local run; the difference was waiting for the project's test lock and other
+    load, not the facilitator (an unreachable primary costs one `discover`, about 8 s).
+    → *Improvement:* the helper prints how long it waited before the command started, apart
+    from how long the command ran.
+
 ## Open
 
 - First real run of a containerised suite as a stage: time against the local stack, memory
