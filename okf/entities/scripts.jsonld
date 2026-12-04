@@ -456,6 +456,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:TestProjectAudit",
+   "@type": "okf:Entity",
+   "label": "project-audit.sh",
+   "kind": "test",
+   "path": "tests/project-audit.sh",
+   "description": "Proves project audit and project kit on a throwaway project: verification targets that start containers outside the helper, a stale or missing kit, a forced level, a level below all; the kit added, updated in place and its fragment placed apart.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/project-audit.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:CliPf"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:ConsumerHelper",
    "@type": "okf:Entity",
    "label": "primary-facilitator.sh",

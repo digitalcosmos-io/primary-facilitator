@@ -102,6 +102,27 @@ When the project can list what a commit touches, run only those stages.
 A stage that another needs but that the commit did not touch is taken as passed: the listing
 decides what runs.
 
+## Stage E — the cluster whenever it is available
+
+The aim: every verification that needs containers or many cores goes to the cluster when one is
+usable, and runs exactly as before when it is not. A project gets there by wrapping its entry
+points, not by a setting on each machine. Run these in the project, on any machine that has
+the command (the primary or a client).
+
+| # | Do | Check |
+|---|---|---|
+| E1 | `primary-facilitator project audit` | one row per piece: the manifest and its level, the stages and which start containers, the kit's copies against this installation's, every verification target that starts containers without the helper, a level forced in agent settings, the agent instructions, the cluster now. Exit 1 while something is `MISS` |
+| E2 | `primary-facilitator project kit` (`--mk-dir <dir>` when the make fragments live apart from the helper; `--dry-run` first) | the kit is added or brought up to this installation's in place; run the copied `test-primary-facilitator.sh` and commit it |
+| E3 | `offload = all` in the manifest (the default) | E1 shows `ok offload all`. `all` is "the cluster first, the local command when it is not usable"; `only` is "the cluster or fail" |
+| E4 | For each target E1 names under `starts containers here` that verifies a commit: a stage with `inner_docker = 1` (stage C), and the target's recipe becomes `$(call on-primary-facilitator,<stage>,<the recipe as it was>)`. The local command keeps the project's own test lock; the call has none around it | the row is gone from E1; with the cluster off the target runs as before and says why |
+| E5 | Remove every `PRIMARY_FACILITATOR_*` from agent settings (`.claude/settings*.json`, the user's own); keep the environment for a deliberate one-off | E1 shows no `forced in settings` |
+| E6 | Agents commit before they verify: an uncommitted tree always runs locally | the project's agent workflow commits, then runs the wrapped target |
+| E7 | Call `primary-facilitator project audit` from the project's own machine-setup or doctor target (or include the kit's fragment, which adds `make primary-facilitator-audit`) | a new machine, or a new copy of the kit, is checked the day it starts |
+
+Targets that only start a development stack, or that are not verification, are not listed and
+stay local. A target E1 lists that must stay local (it needs this machine's hardware, a display,
+a signed-in tool): leave it, and say why in a comment next to it.
+
 ## What is still missing on the facilitator's side
 
 - The cache for images a job pulls from the public registry (`image_cache_port`, runbook 1) is

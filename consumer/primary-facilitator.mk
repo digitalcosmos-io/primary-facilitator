@@ -24,3 +24,7 @@ on-primary-facilitator = bash $(PRIMARY_FACILITATOR_HELPER) run $(3) $(1) -- $(2
 .PHONY: primary-facilitator-status
 primary-facilitator-status: ## Where a verification stage would run right now, and why [STAGE=<name>]
 	@bash $(PRIMARY_FACILITATOR_HELPER) status $(STAGE)
+
+.PHONY: primary-facilitator-audit
+primary-facilitator-audit: ## What keeps this project's work off the cluster: kit, manifest, unwrapped targets that start containers (read-only; exit 1 when something is missing)
+	@if command -v primary-facilitator >/dev/null 2>&1; then primary-facilitator project audit; else echo "no primary-facilitator installed on this machine: nothing to audit"; fi
