@@ -132,6 +132,39 @@ benchmark_summary() {
   done
 }
 
+# record_run RUN CODE — one line per finished run in config/local/state/benchmarks/<project>/runs.tsv:
+# what it reserved, where it ran, how long it waited and ran, and what it really used (the
+# "used:" line the job prints at its end). Text, kept for as long as the operator keeps it; the
+# summary beside it is written again from it every time. A run is followed by whoever waits for
+# it, from the primary and from clients at once: the first to get here records it, once.
+record_run() {
+  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used cs peak secs queued result tries=0
+  [ -n "${FACTS:-}" ] || return 0
+  IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
+  [ -n "$started" ] && [ -n "$finished" ] || return 0
+  secs=$(($(date -d "$finished" +%s) - $(date -d "$started" +%s)))
+  queued=$(($(date -d "$started" +%s) - $(date -d "$created" +%s)))
+  used=$(grep -a '^\[run-stage\] used: ' "$log" 2>/dev/null | tail -n 1 || true)
+  cs=$(printf '%s' "$used" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p')
+  peak=$(printf '%s' "$used" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p')
+  case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
+  mkdir -p "$dir"
+  # One at a time, so two followers cannot both find the run absent. A directory left by a
+  # follower that was killed is passed after five seconds and removed below.
+  until mkdir "$dir/.recording" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 50 ] || break
+    sleep 0.1
+  done
+  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\n' >"$dir/runs.tsv"
+  if ! cut -f2 "$dir/runs.tsv" | grep -qxF -- "$id"; then
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
+      "$(to_millicpu "$cpu")" "$(to_mi "$mem")" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >>"$dir/runs.tsv"
+    benchmark_summary >"$dir/summary.txt.$$" && mv -f "$dir/summary.txt.$$" "$dir/summary.txt"
+  fi
+  rmdir "$dir/.recording" 2>/dev/null || true
+}
+
 # fits COLUMN_CPU COLUMN_MEM CPUS MEMORY — how many nodes (stdin: node_capacity) have that much.
 fits() {
   awk -v cc="$1" -v cm="$2" -v c="$(to_millicpu "$3")" -v m="$(to_mi "$4")" '$cc >= c && $cm >= m { n++ } END { print n + 0 }'

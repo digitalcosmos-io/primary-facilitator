@@ -111,5 +111,21 @@ expect 0 '^unit  *large  *lab-host-a  *3  *2  *1000  *800  *1200  *6.0  *1.1  *5
 grep -q '^lab-host-a  *8  *15  *1400  *8000  *700  *2026-01-01' "$OUT" || fail "the machines as measured are not in the summary"
 grep -q 'unit-bbb-2 .*exit-2 .*lab-client' "$OUT" || fail "the last runs are not listed"
 ok 'the summary lists the last runs and the machines as measured'
+
+# A run is followed by whoever waits for it; it is recorded once.
+record() { (. scripts/lib/common.sh && . scripts/lib/project.sh && PROJECT=example-project && FACTS=$1 && ENDED='' && record_run "$2" "$3"); }
+facts='lab-host-a|unit|large|6|5Gi|2026-01-02T10:00:00Z|2026-01-02T10:00:05Z|2026-01-02T10:10:05Z'
+record "$facts" unit-zzz-9 0 || fail "a finished run could not be recorded"
+PRIMARY_FACILITATOR_CLIENT=lab-client record "$facts" unit-zzz-9 0 || fail "a second follower of the run failed"
+[ "$(grep -c 'unit-zzz-9' "$B/runs.tsv")" = 1 ] || fail "a run followed from two places is in the record twice"
+grep -q "unit-zzz-9	unit	large	lab-host-a	6000	5120	5	600	passed	-	-	primary\$" "$B/runs.tsv" || fail "the run's line is not what it reserved and how long it took"
+ok 'a run followed from two places is recorded once, by the first'
+grep -q '^unit  *large  *lab-host-a  *4  *3 ' "$B/summary.txt" || fail "the summary was not written again with the run"
+[ ! -e "$B/.recording" ] && [ -z "$(find "$B" -name 'summary.txt.*')" ] || fail "recording left something behind"
+ok 'the summary is written again and nothing is left beside it'
+mkdir "$B/.recording"
+record "$facts" unit-yyy-8 2 || fail "a mark left by a killed follower stopped the next one"
+grep -q 'unit-yyy-8	.*	exit-2	' "$B/runs.tsv" && [ ! -e "$B/.recording" ] || fail "a mark left by a killed follower was not passed and removed"
+ok 'a mark left by a follower that was killed is passed and removed'
 rm -rf "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
 printf 'all %d checks passed\n' "$n"

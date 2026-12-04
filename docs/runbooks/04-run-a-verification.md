@@ -88,8 +88,14 @@ make project-benchmark           # on the primary, PROJECT=… when there are se
 
 | File, under `config/local/state/benchmarks/<project>/` | What |
 |---|---|
-| `runs.tsv` | one line per finished run: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked |
+| `runs.tsv` | one line per finished run, however many places followed it: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked |
 | `summary.txt` | per stage, size and node: runs, passed, median / fastest / slowest, reserved against used; the last fifteen runs; the machines as `make node-benchmark` measured them |
+
+A record from before a run was recorded once may hold a run twice, once per `wait` that followed
+it (seen with a run followed from the primary and from a client: counted as two runs, and
+`mv: cannot stat …summary.txt.new` at the end of one log). To drop the repeats, on the primary:
+`awk -F'\t' '!seen[$2]++' runs.tsv > runs.tsv.once && mv runs.tsv.once runs.tsv`; the next
+finished run writes the summary again.
 
 Read it before changing a stage's size or cutting a stage in parts:
 
