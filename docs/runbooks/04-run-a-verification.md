@@ -69,9 +69,10 @@ runs. Only then does it end as 93.
 
 **90 to 99 are never about the code.** Do not change code because of them.
 
-**The first line of every log is not a fault.** `fetch attempt 1 failed, trying again: …
-Connection refused`, then `fetched on attempt 2`: a pod that has just started is not yet let
-through to the source. Look further down for why a run is red.
+**The first lines of a log are not a fault.** `waiting for the source to let this job in (first
+try: … Connection refused)`, then `fetched the commit on try 2`: a pod that has just started is
+not yet let through to the source. A log from before this wording says `fetch attempt 1 failed`
+for the same thing. Look further down for why a run is red.
 
 A run tests the **commit** the tree is on. `primary-facilitator run` says so when something is
 uncommitted; the project's own verify command (the consumer helper) then runs locally instead.
@@ -88,14 +89,16 @@ make project-benchmark           # on the primary, PROJECT=… when there are se
 
 | File, under `config/local/state/benchmarks/<project>/` | What |
 |---|---|
-| `runs.tsv` | one line per finished run: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked |
-| `summary.txt` | per stage, size and node: runs, passed, median / fastest / slowest, reserved against used; under `Requests against use`, each size that reserves more than twice the memory its runs held or more than twice the CPUs they used, with the manifest line that would fit; the last fifteen runs; the machines as `make node-benchmark` measured them |
+| `runs.tsv` | one line per finished run, however many places followed it: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked |
+| `summary.txt` | per stage, size and node: runs, passed, median / fastest / slowest, reserved against used; under `Sizes worth a look`, a size that reserves over twice the memory its runs peaked at (never one that ran out of memory) or whose runs used under half its CPUs; the last fifteen runs; the machines as `make node-benchmark` measured them |
+
+A record from before a run was recorded once may hold a run twice, once per `wait` that followed
+it (seen with a run followed from the primary and from a client: counted as two runs, and
+`mv: cannot stat …summary.txt.new` at the end of one log). To drop the repeats, on the primary:
+`awk -F'\t' '!seen[$2]++' runs.tsv > runs.tsv.once && mv runs.tsv.once runs.tsv`; the next
+finished run writes the summary again.
 
 Read it before changing a stage's size or cutting a stage in parts:
-
-- `Requests against use` names a size only after three measured runs at what it reserves now.
-  It suggests no less memory for a size that ran out of memory, nor for a stage that starts its
-  own containers, whose memory is not measured. The manifest is the project's to change.
 
 - `USED_CPUS` near 1 against `RESERVED` 6 means the stage does one thing at a time: a smaller
   size frees the node for other runs and costs no time.

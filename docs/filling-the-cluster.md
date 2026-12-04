@@ -63,10 +63,11 @@ In this order; each is useful without the next.
    joins it; one that has a verdict returns it, with one line saying so. `--fresh` asks again.
    Kept for as long as the run's log is kept. This is the largest saving with several clients,
    and the only one that needs no change in any project.
-2. **Requests that match use — built.** `benchmark` has reserved against used, and a line per
-   size when the memory reserved is more than twice the peak, or the CPUs used are under half
-   of those reserved, with the manifest line that would fit, after three measured runs. The
-   project changes its manifest; nothing is resized behind its back.
+2. **Requests that match use — built.** `benchmark` has reserved against used and, under
+   `Sizes worth a look`, a line per size and node when the memory reserved is more than twice
+   the peak (with the amount that would hold it; none for a size that ran out of memory), or
+   the CPUs used are under half of those reserved. The project changes its manifest; nothing is
+   resized behind its back.
 3. **A policy for sizes, set by the operator.** `size_policy` in the cluster's configuration:
    `speed` (today: the largest size that fits) or `throughput` (the smallest size while another
    run of any project is waiting, the largest when none is). `--size` on a call still overrules.

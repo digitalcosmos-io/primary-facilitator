@@ -99,7 +99,7 @@ nodes_for_run() {
 # benchmark_summary — the project's record of measurements as text for a person or an agent:
 # per stage and node what runs reserved against what they used, and the machines as measured.
 benchmark_summary() {
-  local runs=$STATE/benchmarks/$PROJECT/runs.tsv f inner
+  local runs=$STATE/benchmarks/$PROJECT/runs.tsv f
   printf 'Measurements of project %s on this cluster. Written %s from %s\n' "$PROJECT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$runs"
   printf 'One line per stage, size and node. USED_CPUS is CPU time over wall time: about 1 means the stage did one thing at a time.\n'
   printf 'PEAK_MB is the most memory the stage held, without the containers of a stage that starts its own.\n\n'
@@ -110,47 +110,22 @@ benchmark_summary() {
         if (!n) return
         med = (n % 2) ? s[(n + 1) / 2] : int((s[n / 2] + s[n / 2 + 1]) / 2)
         printf "%-18s %-8s %-12s %5d %6d %8d %8d %8d %9.1f %9s %9d %8s\n", st, sz, nd, n, ok, med, s[1], s[n], rc / 1000, (cw ? sprintf("%.1f", cs / cw) : "-"), rm, (pk ? pk : "-")
-        n = ok = cs = cw = pk = 0
+        # A size that asks for far more than its runs used keeps other runs off the node.
+        if (pk && rm > 2 * pk && !oom) {
+          want = int((pk * 1.5 + 255) / 256) * 256; if (want < 512) want = 512
+          hints = hints sprintf("  %s %s on %s reserves %d MB and peaked at %d MB: %d MB would hold it\n", st, sz, nd, rm, pk, want)
+        }
+        if (cw && cs / cw < rc / 2000)
+          hints = hints sprintf("  %s %s on %s reserves %.1f CPUs and used %.1f: its command does not use what the size gives it\n", st, sz, nd, rc / 1000, cs / cw)
+        n = ok = cs = cw = pk = oom = 0
       }
       { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
         s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
+        # No less memory is suggested for a size that has run out of it.
+        if ($14 == "out-of-memory") oom = 1
         if ($15 != "-" && $13 > 0) { cs += $15; cw += $13 }
         if ($16 != "-" && $16 + 0 > pk) pk = $16 + 0 }
-      END { flush() }'
-    printf '\nRequests against use (a size with three or more measured runs at what it reserves now; the\n'
-    printf 'manifest is the project'"'"'s to change, nothing is resized here):\n'
-    # A stage that starts its own containers holds memory this record does not see.
-    inner=$(tail -n +2 "$runs" | cut -f3 | sort -u | while read -r f; do [ "$(pget "stage.$f.inner_docker")" = 1 ] && printf '%s ' "$f"; done || true)
-    awk -F'\t' -v inner="$inner" '
-      BEGIN { c = split(inner, a, " "); for (i = 1; i <= c; i++) own[a[i]] = 1 }
-      FNR == 1 { next }
-      { k = $3 FS $4 }
-      NR == FNR { rc[k] = $6; rm[k] = $7; next }
-      !(k in seen) { seen[k] = 1; order[++keys] = k }
-      $6 != rc[k] || $7 != rm[k] { next }
-      $10 == "out-of-memory" { oom[k] = 1 }
-      $11 == "-" || $12 == "-" || $9 <= 0 { next }
-      { m[k]++; cs[k] += $11; cw[k] += $9; if ($12 + 0 > pk[k]) pk[k] = $12 + 0 }
-      END {
-        for (i = 1; i <= keys; i++) {
-          k = order[i]; split(k, p, FS)
-          if (m[k] < 3) continue
-          measured++
-          key = "stage." p[1] (p[2] == "-" ? "" : ".size." p[2])
-          if (!oom[k] && !(p[1] in own) && rm[k] > 2 * pk[k]) {
-            said++
-            printf "%s %s: reserves %d MB, the most a run held is %d MB: %s.memory = %dMi holds one and a half times that\n", p[1], p[2], rm[k], pk[k], key, int((pk[k] * 1.5 + 511) / 512) * 512
-          }
-          used = cs[k] / cw[k]
-          if (used * 2 < rc[k] / 1000) {
-            said++
-            want = int(used) + (used > int(used)); if (want < 1) want = 1
-            printf "%s %s: reserves %.1f CPUs, its runs used %.1f: %s.cpus = %d covers that, if its workers follow the CPUs it is given\n", p[1], p[2], rc[k] / 1000, used, key, want
-          }
-        }
-        if (!measured) print "too few measured runs to say"
-        else if (!said) print "nothing reserves more than twice what it used"
-      }' "$runs" "$runs"
+      END { flush(); if (hints) printf "\nSizes worth a look (the manifest is the project'"'"'s to change; a stage that starts containers holds more than PEAK_MB shows):\n%s", hints }'
     printf '\nLast runs:\n'
     { head -n 1 "$runs"; tail -n +2 "$runs" | tail -n 15; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
   else
@@ -164,6 +139,39 @@ benchmark_summary() {
       "$(sed -n 's/^cpu_single=//p' "$f")" "$(sed -n 's/^cpu_all=//p' "$f")" "$(sed -n 's/^disk_sync_write_iops=//p' "$f")" \
       "$(sed -n 's/^measured=//p' "$f")" "$([ "$(sed -n 's/^busy=//p' "$f")" = 1 ] && printf ' (machine was busy)' || true)"
   done
+}
+
+# record_run RUN CODE — one line per finished run in config/local/state/benchmarks/<project>/runs.tsv:
+# what it reserved, where it ran, how long it waited and ran, and what it really used (the
+# "used:" line the job prints at its end). Text, kept for as long as the operator keeps it; the
+# summary beside it is written again from it every time. A run is followed by whoever waits for
+# it, from the primary and from clients at once: the first to get here records it, once.
+record_run() {
+  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used cs peak secs queued result tries=0
+  [ -n "${FACTS:-}" ] || return 0
+  IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
+  [ -n "$started" ] && [ -n "$finished" ] || return 0
+  secs=$(($(date -d "$finished" +%s) - $(date -d "$started" +%s)))
+  queued=$(($(date -d "$started" +%s) - $(date -d "$created" +%s)))
+  used=$(grep -a '^\[run-stage\] used: ' "$log" 2>/dev/null | tail -n 1 || true)
+  cs=$(printf '%s' "$used" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p')
+  peak=$(printf '%s' "$used" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p')
+  case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
+  mkdir -p "$dir"
+  # One at a time, so two followers cannot both find the run absent. A directory left by a
+  # follower that was killed is passed after five seconds and removed below.
+  until mkdir "$dir/.recording" 2>/dev/null; do
+    tries=$((tries + 1))
+    [ "$tries" -lt 50 ] || break
+    sleep 0.1
+  done
+  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\n' >"$dir/runs.tsv"
+  if ! cut -f2 "$dir/runs.tsv" | grep -qxF -- "$id"; then
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
+      "$(to_millicpu "$cpu")" "$(to_mi "$mem")" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >>"$dir/runs.tsv"
+    benchmark_summary >"$dir/summary.txt.$$" && mv -f "$dir/summary.txt.$$" "$dir/summary.txt"
+  fi
+  rmdir "$dir/.recording" 2>/dev/null || true
 }
 
 # fits COLUMN_CPU COLUMN_MEM CPUS MEMORY — how many nodes (stdin: node_capacity) have that much.

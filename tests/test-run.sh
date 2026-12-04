@@ -108,25 +108,33 @@ printf 'cpus=8\nmem_gb=15\ncpu_single=1400\ncpu_all=8000\ndisk_sync_write_iops=7
   printf '2026-01-01T12:00:00Z\tunit-ccc-3\tunit\tlarge\tlab-host-a\t6000\t5120\t5\t800\tpassed\t-\t-\tprimary\n'
 } >"$B/runs.tsv"
 expect 0 '^unit  *large  *lab-host-a  *3  *2  *1000  *800  *1200  *6.0  *1.1  *5120  *1400$' 'project-benchmark sums a stage per size and node: runs, median, reserved against used' make -s project-benchmark
+grep -q 'unit large on lab-host-a reserves 5120 MB and peaked at 1400 MB: 2304 MB would hold it' "$OUT" || fail "a size that reserves far more memory than it used is not pointed out"
+grep -q 'unit large on lab-host-a reserves 6.0 CPUs and used 1.1' "$OUT" || fail "a size that reserves far more CPUs than it used is not pointed out"
+ok 'project-benchmark points out a size that reserves far more than its runs used'
+printf '2026-01-01T13:00:00Z\tunit-ddd-4\tunit\tlarge\tlab-host-a\t6000\t5120\t5\t300\tout-of-memory\t-\t-\tprimary\n' >>"$B/runs.tsv"
+expect 0 'unit large on lab-host-a reserves 6.0 CPUs' 'project-benchmark still reads the CPUs of a size that ran out of memory' make -s project-benchmark
+! grep -q 'unit large on lab-host-a reserves 5120 MB' "$OUT" || fail "less memory was suggested for a size that ran out of it"
+ok 'and suggests no less memory for it'
+sed -i.bak '/unit-ddd-4/d' "$B/runs.tsv" && rm -f "$B/runs.tsv.bak"
+make -s project-benchmark >"$OUT" 2>&1
 grep -q '^lab-host-a  *8  *15  *1400  *8000  *700  *2026-01-01' "$OUT" || fail "the machines as measured are not in the summary"
 grep -q 'unit-bbb-2 .*exit-2 .*lab-client' "$OUT" || fail "the last runs are not listed"
 ok 'the summary lists the last runs and the machines as measured'
-grep -q 'too few measured runs to say' "$OUT" || fail "two measured runs must not be enough to suggest a size"
-ok 'two measured runs suggest nothing'
-{
-  printf '2026-01-01T13:00:00Z\tunit-ddd-4\tunit\tlarge\tlab-host-a\t6000\t5120\t5\t1000\tpassed\t1200\t1000\tprimary\n'
-  printf '2026-01-02T10:00:00Z\tdocs-aaa-1\tdocs\t-\tlab-host-a\t2000\t2048\t1\t100\tpassed\t150\t1500\tprimary\n'
-  printf '2026-01-02T11:00:00Z\tdocs-bbb-2\tdocs\t-\tlab-host-a\t2000\t2048\t1\t100\tpassed\t150\t1500\tprimary\n'
-  printf '2026-01-02T12:00:00Z\tdocs-ccc-3\tdocs\t-\tlab-host-a\t2000\t2048\t1\t100\tpassed\t150\t1500\tprimary\n'
-} >>"$B/runs.tsv"
-expect 0 '^unit large: reserves 5120 MB, the most a run held is 1400 MB: stage.unit.size.large.memory = 2560Mi ' 'project-benchmark names a size that reserves over twice the memory its runs held' make -s project-benchmark
-grep -q '^unit large: reserves 6.0 CPUs, its runs used 1.1: stage.unit.size.large.cpus = 2 ' "$OUT" || fail "a size that used under half its CPUs is not named"
-ok 'and one that used under half its CPUs, with the setting to change'
-! grep -q '^docs -: ' "$OUT" || fail "a stage within twice what it used must not be named"
-ok 'a stage within twice what it used is left alone'
-printf '2026-01-03T10:00:00Z\tunit-eee-5\tunit\tlarge\tlab-host-a\t6000\t5120\t5\t300\tout-of-memory\t-\t-\tprimary\n' >>"$B/runs.tsv"
-expect 0 '^unit large: reserves 6.0 CPUs' 'project-benchmark still reads the CPUs of a size that once ran out of memory' make -s project-benchmark
-! grep -q '^unit large: reserves 5120 MB' "$OUT" || fail "less memory was suggested for a size that ran out of it"
-ok 'and suggests no less memory for it'
+
+# A run is followed by whoever waits for it; it is recorded once.
+record() { (. scripts/lib/common.sh && . scripts/lib/project.sh && PROJECT=example-project && FACTS=$1 && ENDED='' && record_run "$2" "$3"); }
+facts='lab-host-a|unit|large|6|5Gi|2026-01-02T10:00:00Z|2026-01-02T10:00:05Z|2026-01-02T10:10:05Z'
+record "$facts" unit-zzz-9 0 || fail "a finished run could not be recorded"
+PRIMARY_FACILITATOR_CLIENT=lab-client record "$facts" unit-zzz-9 0 || fail "a second follower of the run failed"
+[ "$(grep -c 'unit-zzz-9' "$B/runs.tsv")" = 1 ] || fail "a run followed from two places is in the record twice"
+grep -q "unit-zzz-9	unit	large	lab-host-a	6000	5120	5	600	passed	-	-	primary\$" "$B/runs.tsv" || fail "the run's line is not what it reserved and how long it took"
+ok 'a run followed from two places is recorded once, by the first'
+grep -q '^unit  *large  *lab-host-a  *4  *3 ' "$B/summary.txt" || fail "the summary was not written again with the run"
+[ ! -e "$B/.recording" ] && [ -z "$(find "$B" -name 'summary.txt.*')" ] || fail "recording left something behind"
+ok 'the summary is written again and nothing is left beside it'
+mkdir "$B/.recording"
+record "$facts" unit-yyy-8 2 || fail "a mark left by a killed follower stopped the next one"
+grep -q 'unit-yyy-8	.*	exit-2	' "$B/runs.tsv" && [ ! -e "$B/.recording" ] || fail "a mark left by a killed follower was not passed and removed"
+ok 'a mark left by a follower that was killed is passed and removed'
 rm -rf "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
 printf 'all %d checks passed\n' "$n"

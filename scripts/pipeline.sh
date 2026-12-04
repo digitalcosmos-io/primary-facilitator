@@ -241,8 +241,11 @@ claim_state() {
   since=$(claim_get since)
   if [ "$(claim_get step)" = kept ]; then printf kept
   elif claim_alive; then printf running
-  # Just taken: the run's process is being started.
-  elif [ -z "$since" ] || { [ -z "$(claim_get pid)" ] && [ $(($(date +%s) - since)) -lt 30 ]; }; then printf running
+  # Just taken: the run's process is being started, and the process recorded first may be the
+  # one that starts it. A claim this young is never judged by its process: on a loaded primary a
+  # second request read "no process", then the process as it was written, and took the pipeline
+  # from a run that was starting.
+  elif [ -z "$since" ] || [ $(($(date +%s) - since)) -lt 30 ]; then printf running
   else printf abandoned; fi
 }
 claim_who() { printf 'commit %s, asked for by %s %s ago, at step: %s' "$(claim_get tag)" "$(claim_get client)" "$(ago "$(claim_get since)")" "$(claim_get step)"; }

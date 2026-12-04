@@ -222,28 +222,6 @@ follow() {
   return "$rc"
 }
 
-# record_run RUN CODE — one line per finished run in config/local/state/benchmarks/<project>/runs.tsv:
-# what it reserved, where it ran, how long it waited and ran, and what it really used (the
-# "used:" line the job prints at its end). Text, kept for as long as the operator keeps it; the
-# summary beside it is written again from it every time.
-record_run() {
-  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used cs peak secs queued result
-  [ -n "$FACTS" ] || return 0
-  IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
-  [ -n "$started" ] && [ -n "$finished" ] || return 0
-  secs=$(($(date -d "$finished" +%s) - $(date -d "$started" +%s)))
-  queued=$(($(date -d "$started" +%s) - $(date -d "$created" +%s)))
-  used=$(grep -a '^\[run-stage\] used: ' "$log" 2>/dev/null | tail -n 1 || true)
-  cs=$(printf '%s' "$used" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p')
-  peak=$(printf '%s' "$used" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p')
-  case "$rc:$ENDED" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
-  mkdir -p "$dir"
-  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\n' >"$dir/runs.tsv"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
-    "$(to_millicpu "$cpu")" "$(to_mi "$mem")" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >>"$dir/runs.tsv"
-  benchmark_summary >"$dir/summary.txt.new" && mv -f "$dir/summary.txt.new" "$dir/summary.txt"
-}
-
 follow_run() {
   ENDED=''
   local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0
