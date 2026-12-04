@@ -90,6 +90,8 @@ manifest() {
   [ -n "$registry" ] || cache=''
   [ -z "$registry" ] || registry=$registry:$(registry_port)
   command=$(pget "stage.$stage.command")
+  # A job without a command would end at once with a code that reads as the stage's own.
+  [ -n "$command" ] || { say "stage $stage has no command in $PROFILE: nothing was submitted for it"; exit 91; }
   inner=$(pget "stage.$stage.inner_docker")
   case $(pget "stage.$stage.prefers") in '' | cpu | disk) ;; *) die "stage.$stage.prefers must be cpu or disk, not '$(pget "stage.$stage.prefers")'" ;; esac
   node_label=$(pget "stage.$stage.node_label")
@@ -393,6 +395,9 @@ cmd_test_run() {
     # Submit every stage of the wave, so they run side by side; then follow each to its verdict.
     submitted=''
     for stage in $(printf '%s\n' "$order" | awk -v w="$wave" '$1 == w { print $2 }'); do
+      # Checked before anything is asked of the cluster: a job without a command would end at
+      # once with a code that reads as the stage's own verdict.
+      [ -n "$(pget "stage.$stage.command")" ] || { say "stage $stage has no command in $PROFILE: nothing was submitted for it"; exit 91; }
       # This stage of this commit has passed before, with this image and this stage: that is
       # the answer, and no node is taken for it.
       if verdict_reuse && known=$(verdict_known "$stage" "$sha"); then

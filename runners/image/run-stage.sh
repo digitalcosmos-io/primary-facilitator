@@ -19,7 +19,11 @@ set -euo pipefail
 { set +x; } 2>/dev/null
 
 log() { printf '[run-stage] %s\n' "$*"; }
-: "${PRIMARY_FACILITATOR_REPOSITORY:?}" "${PRIMARY_FACILITATOR_REF:?}" "${PRIMARY_FACILITATOR_COMMAND:?}"
+# A job that was not told what to run is bad input (91), never a verdict on the code.
+for needed in PRIMARY_FACILITATOR_REPOSITORY PRIMARY_FACILITATOR_REF PRIMARY_FACILITATOR_COMMAND; do
+  eval "value=\${$needed:-}"
+  [ -n "$value" ] || { echo "[run-stage] $needed is not set or empty: this job was given no ${needed#PRIMARY_FACILITATOR_}" >&2; exit 91; }
+done
 CHECKOUT=${PRIMARY_FACILITATOR_CHECKOUT:-/work/checkout}
 
 log "stage ${PRIMARY_FACILITATOR_STAGE:-?} of $PRIMARY_FACILITATOR_REF"

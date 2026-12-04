@@ -72,6 +72,33 @@ grep -q '"run": "unit-abc1234-0a0b0c"' "$OUT" && grep -q '"verdict": "passed"' "
 ok 'the answer names the earlier run, passed, exit 0'
 expect 0 'stage unit of' 'run --fresh starts a new run' in_project run unit --fresh --dry-run
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
+# The profile a command hands to the scripts: one file per content, written whole, never
+# rewritten. A command from another tree of the project, or one running at the same moment,
+# cannot change what a run is reading.
+P=$PRIMARY_FACILITATOR_LOCAL_DIR/state/profiles
+rm -rf "$P"
+in_project discover >/dev/null 2>&1 || true
+[ "$(find "$P" -name 'example-project.*.conf' | wc -l | tr -d ' ')" = 1 ] || fail "a command did not leave exactly one profile for the manifest as it is"
+FIRST=$(find "$P" -name 'example-project.*.conf')
+cp "$FIRST" "$OUT.first"
+printf 'stage.extra.command = make extra\nstage.extra.cpus = 1\nstage.extra.memory = 1Gi\n' >>"$CO/.primary-facilitator/project.conf"
+in_project discover >/dev/null 2>&1 || true
+[ "$(find "$P" -name 'example-project.*.conf' | wc -l | tr -d ' ')" = 2 ] || fail "a changed manifest did not get a profile of its own"
+cmp -s "$FIRST" "$OUT.first" || fail "the profile of the manifest as it was has been rewritten"
+ok 'a changed manifest gets a profile of its own, and the earlier one is left as it was'
+# Many commands at once, while something reads: no reader ever finds a profile half written.
+(for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do in_project discover >/dev/null 2>&1 & done; wait) &
+bad=0; i=0
+while [ "$i" -lt 300 ]; do
+  for f in "$P"/example-project.*.conf; do grep -q '^stage.unit.command = ' "$f" 2>/dev/null || bad=$((bad + 1)); done
+  i=$((i + 1))
+done
+wait
+[ "$bad" = 0 ] || fail "a profile was read without the stage's command $bad time(s) while commands ran"
+[ -z "$(find "$P" -name '*.partial')" ] || fail "a partly written profile was left behind"
+ok 'commands running at once never leave a profile half written for a reader'
+sed -i.bak '/^stage\.extra\./d' "$CO/.primary-facilitator/project.conf" && rm -f "$CO/.primary-facilitator/project.conf.bak"
+
 # The level of this machine, set and shown by one command.
 expect 0 'offload .*, from the ' 'policy says which level holds here and where it comes from' in_project policy
 expect 0 'runs at offload busy' 'policy set offload sets the level of this machine' in_project policy set offload busy
