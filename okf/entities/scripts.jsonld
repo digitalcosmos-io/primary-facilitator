@@ -183,6 +183,19 @@
    "relatesTo": []
   },
   {
+   "@id": "primary-facilitator:ScriptRegistryPrune",
+   "@type": "okf:Entity",
+   "label": "registry-prune.py",
+   "kind": "script",
+   "path": "scripts/registry-prune.py",
+   "description": "Removes a project's per-commit image tags (primary-facilitator/<project>/<image>:<commit>) from the cluster registry once the commit is older than the days kept, never a named tag, an unknown commit unless asked, or a manifest a kept tag shares. Standard library only.",
+   "subsystem": "primary-facilitator:RunnerImage",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/registry-prune.py",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
    "@id": "primary-facilitator:TestPipeline",
    "@type": "okf:Entity",
    "label": "pipeline.sh",
@@ -380,6 +393,24 @@
     {
      "predicate": "tests",
      "target": "primary-facilitator:ScriptTest"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:TestImagePruneCommits",
+   "@type": "okf:Entity",
+   "label": "image-prune-commits.sh",
+   "kind": "test",
+   "path": "tests/image-prune-commits.sh",
+   "description": "Test of image-prune-commits against a fake registry: old commit tags removed by digest, a manifest shared with a newer commit kept, named tags, unknown commits and other projects untouched.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/image-prune-commits.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptRegistryPrune"
     }
    ]
   },

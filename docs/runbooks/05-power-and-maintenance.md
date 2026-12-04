@@ -64,6 +64,11 @@ The registry and the control plane live on the primary's disk.
 
 - `make primary-check` — the `disk` row.
 - `make image-prune` — removes older runner images of a project from this machine.
+- `make image-prune-commits PROJECT=… DRY_RUN=1`, then without `DRY_RUN` — names, then removes,
+  a project's per-commit image tags in the registry whose commit is older than
+  `image_commit_days` (7; `KEEP_DAYS=` for one call). A commit found neither in the checkout nor
+  among the commits clients sent is kept unless `REMOVE_UNKNOWN=1`. The disk is freed only by
+  the registry's garbage collection: add `GC=1` at a moment no run is pushing images.
 - `docker system df` — what Docker holds; build cache and unused images are usually the bulk.
 - The floor is `primary_min_free_disk` (default 5Gi). Below it k3s stops its own pods on the
   primary, the registry first. A cluster set up before the floor existed uses k3s's own rule
