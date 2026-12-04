@@ -129,11 +129,33 @@ cmd_image_prune() {
   printf '%s\n' "$old" | while read -r ref; do docker rmi "$ref" >/dev/null && say "removed $ref"; done
 }
 
+# A project's per-commit image tags in the cluster registry (an `images` stage pushes them as
+# primary-facilitator/<project>/<image>:<commit>): remove those of commits older than KEEP_DAYS
+# (image_commit_days, default 7). GC=1 then lets the registry free the space; run it when no run
+# is pushing.
+cmd_image_prune_commits() {
+  local days dir args=()
+  need_project
+  days=$(setting KEEP_DAYS image_commit_days 7)
+  [[ $days =~ ^[0-9]+$ ]] || die "KEEP_DAYS must be a number of days: $days"
+  dir=$(expand_home "$(pget checkout)")
+  [ ! -d "$dir/.git" ] && [ ! -f "$dir/.git" ] || args+=(--repo "$dir")
+  [ ! -d "$STATE/sources/$PROJECT/.git" ] || args+=(--repo "$STATE/sources/$PROJECT")
+  [ "${REMOVE_UNKNOWN:-0}" != 1 ] || args+=(--remove-unknown)
+  ! dry || args+=(--dry-run)
+  python3 "$ROOT/scripts/registry-prune.py" --url "${PRIMARY_FACILITATOR_REGISTRY_URL:-http://localhost:$(registry_port)}" \
+    --project "$PROJECT" --keep-days "$days" "${args[@]}"
+  [ "${GC:-0}" = 1 ] || { say "the space is freed by the registry's garbage collection: run again with GC=1 when no run is pushing"; return 0; }
+  if dry; then plan @local "kubectl -n primary-facilitator exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml"; return; fi
+  kc -n primary-facilitator exec deploy/registry -- registry garbage-collect /etc/docker/registry/config.yml >/dev/null && say "registry garbage collected"
+}
+
 case ${1:-} in
   build) cmd_image_build ;;
+  prune-commits) cmd_image_prune_commits ;;
   prune) cmd_image_prune ;;
   mirror) cmd_image_mirror ;;
   push) cmd_image_push ;;
   list) cmd_image_list ;;
-  *) die "usage: $0 build|push|list|prune|mirror" ;;
+  *) die "usage: $0 build|push|list|prune|prune-commits|mirror" ;;
 esac

@@ -111,7 +111,8 @@ What a job is not, and what a stack written for a developer machine usually assu
   `$PRIMARY_FACILITATOR_REGISTRY/primary-facilitator/<project>/<image>:$PRIMARY_FACILITATOR_REF`,
   and the stack stages `needs = images`. A later request for the same commit reuses the passed
   `images` verdict, so the images are built once per commit. A push from a job has not been
-  run on a lab yet.
+  run on a lab yet. The operator removes the tags of old commits with `make
+  image-prune-commits` (runbook 5).
 - **Long suites**: `stage.<name>.shards` (the browser tool's own shard option takes
   `$PRIMARY_FACILITATOR_SHARD/$PRIMARY_FACILITATOR_SHARDS`) and `stage.<name>.timeout_minutes`.
 - **Several stages from one verify command**: the kit's `primary-facilitator.sh run-all <stage>

@@ -7,6 +7,10 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **Per-commit images kept in bounds**: `make image-prune-commits` removes a project's
+  `<image>:<commit>` tags in the cluster registry once the commit is older than
+  `image_commit_days` (7), never a named tag or an image a newer commit shares; `GC=1` frees the
+  space.
 - **Several stages from one verify command**: the helper's `run-all <stage> '<local command>' …`
   runs each stage as `run` would, side by side, with one verdict line per stage and
   the first failing stage's code. Runbook 3 has a stage for a stack and one for a browser.

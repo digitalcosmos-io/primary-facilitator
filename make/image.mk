@@ -1,5 +1,5 @@
 #@ image The image a project's test jobs run in
-.PHONY: image-build image-list image-mirror image-prune image-push
+.PHONY: image-build image-list image-mirror image-prune image-prune-commits image-push
 
 image-build: ## Build the runner image from the profile's base, packages and setup script [PROJECT=… FORCE=1]
 	@scripts/image.sh build
@@ -12,6 +12,9 @@ image-mirror: ## Put IMAGE=<an image on this machine> into the cluster registry 
 
 image-prune: ## Remove this machine's copies of a project's older runner images; the current one stays [PROJECT=…]
 	@scripts/image.sh prune
+
+image-prune-commits: ## Remove a project's per-commit image tags of commits older than KEEP_DAYS from the cluster registry [PROJECT=… KEEP_DAYS=7 REMOVE_UNKNOWN=1 GC=1]
+	@scripts/image.sh prune-commits
 
 image-push: ## Push the runner image to the cluster registry [PROJECT=…]
 	@scripts/image.sh push

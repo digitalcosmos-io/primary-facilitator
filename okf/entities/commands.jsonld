@@ -419,6 +419,28 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdImagePruneCommits",
+   "@type": "okf:Entity",
+   "label": "make image-prune-commits",
+   "kind": "command",
+   "group": "image",
+   "status": "done",
+   "description": "Remove a project's per-commit image tags of commits older than KEEP_DAYS from the cluster registry [PROJECT=… KEEP_DAYS=7 REMOVE_UNKNOWN=1 GC=1]",
+   "path": "make/image.mk",
+   "subsystem": "primary-facilitator:RunnerImage",
+   "source": "make/image.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptImage"
+    },
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptRegistryPrune"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdImagePush",
    "@type": "okf:Entity",
    "label": "make image-push",
