@@ -1,0 +1,282 @@
+{
+ "@context": "./context.jsonld",
+ "@graph": [
+  {
+   "@id": "primary-facilitator:WorkflowDevVerify",
+   "@type": "okf:Workflow",
+   "label": "Verify this repository",
+   "shape": "dag",
+   "description": "The whole local pipeline, in order. Nothing in it loops and nothing runs on the code host.",
+   "subsystem": "primary-facilitator:DevGates",
+   "source": "make/dev.mk",
+   "enters": "lint",
+   "steps": [
+    {
+     "step": "lint",
+     "label": "shellcheck over every script; the Python files parse",
+     "does": "primary-facilitator:CmdDevLint",
+     "then": [
+      "graph"
+     ]
+    },
+    {
+     "step": "graph",
+     "label": "the knowledge graph: references, paths, coverage, names, workflows",
+     "does": "primary-facilitator:CmdDevOkf",
+     "then": [
+      "tests"
+     ]
+    },
+    {
+     "step": "tests",
+     "label": "every test, against a temporary directory and disposable hosts",
+     "does": "primary-facilitator:CmdDevTest",
+     "then": [
+      "verified"
+     ]
+    },
+    {
+     "step": "verified",
+     "label": "one line: lint, knowledge graph and tests all pass",
+     "does": "primary-facilitator:CmdDevVerify",
+     "then": []
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:WorkflowChangeHere",
+   "@type": "okf:Workflow",
+   "label": "A change to this repository",
+   "shape": "cyclic",
+   "description": "How a change gets in: on its own branch, verified locally until green, committed on the operator's word, landed through a pull request the operator merges.",
+   "subsystem": "primary-facilitator:DevGates",
+   "source": "CONTRIBUTING.md",
+   "enters": "branch",
+   "steps": [
+    {
+     "step": "branch",
+     "label": "cut a branch named for the change, before the first edit",
+     "then": [
+      "change"
+     ]
+    },
+    {
+     "step": "change",
+     "label": "the edit, with its graph node and the runbook it changes, in the same change",
+     "then": [
+      "verify"
+     ]
+    },
+    {
+     "step": "verify",
+     "label": "make dev-verify",
+     "does": "primary-facilitator:CmdDevVerify",
+     "stop": "Green ends the loop. The same check red three times running: stop and tell the operator what it says. Never weaken a check to pass it.",
+     "then": [
+      "change",
+      "commit"
+     ]
+    },
+    {
+     "step": "commit",
+     "label": "commit and push the branch, when the operator says so",
+     "then": [
+      "pull-request"
+     ]
+    },
+    {
+     "step": "pull-request",
+     "label": "open a pull request; no pipeline runs on it",
+     "then": [
+      "merge"
+     ]
+    },
+    {
+     "step": "merge",
+     "label": "the operator merges; local main is then updated",
+     "then": []
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:WorkflowOneVerification",
+   "@type": "okf:Workflow",
+   "label": "One verification of a project's commit",
+   "shape": "cyclic",
+   "description": "What the consumer helper and the command do between a project's verify command and its verdict: the cluster when the level, the cluster and the tree allow it, the local command otherwise, and never a second opinion on a red stage.",
+   "subsystem": "primary-facilitator:ConsumerInterface",
+   "source": "docs/integration.md",
+   "enters": "decide",
+   "steps": [
+    {
+     "step": "decide",
+     "label": "the level nearest the call, whether a facilitator is usable here, whether the tree is committed",
+     "does": "primary-facilitator:ConsumerHelper",
+     "then": [
+      "run",
+      "local",
+      "refuse"
+     ]
+    },
+    {
+     "step": "run",
+     "label": "one stage of the commit as a job, at the largest size that fits",
+     "does": "primary-facilitator:CliPf",
+     "then": [
+      "verdict",
+      "retry",
+      "local",
+      "refuse"
+     ]
+    },
+    {
+     "step": "retry",
+     "label": "killed for memory: the same stage again at its next size",
+     "does": "primary-facilitator:ScriptTest",
+     "stop": "Once. Not when the size was named on the call or there is none larger; the run then ends without a verdict (93).",
+     "then": [
+      "run"
+     ]
+    },
+    {
+     "step": "local",
+     "label": "the project's own command on this machine, with one line saying why",
+     "does": "primary-facilitator:ConsumerHelper",
+     "then": [
+      "verdict"
+     ]
+    },
+    {
+     "step": "refuse",
+     "label": "at level only: 94 when the cluster cannot be used, or the cluster's own code 90 to 99; nothing runs locally",
+     "does": "primary-facilitator:ConsumerHelper",
+     "then": []
+    },
+    {
+     "step": "verdict",
+     "label": "the stage's own exit code, red or green, from wherever it ran",
+     "then": []
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:WorkflowStagesOfACommit",
+   "@type": "okf:Workflow",
+   "label": "The stages of one commit",
+   "shape": "cyclic",
+   "description": "Several stages of one commit: the project names them, they run side by side in rounds as their needs are met, and one verdict comes back.",
+   "subsystem": "primary-facilitator:TestJobs",
+   "source": "docs/implementation-plan.md",
+   "enters": "names",
+   "steps": [
+    {
+     "step": "names",
+     "label": "the stages asked for: all of the profile, those named, or those the project's changed_stages command prints",
+     "does": "primary-facilitator:CliPf",
+     "then": [
+      "round"
+     ]
+    },
+    {
+     "step": "round",
+     "label": "submit every stage whose needs have passed",
+     "does": "primary-facilitator:ScriptTest",
+     "each": "stage of the round; a stage cut into shards is that many jobs, each preferring a node the others are not on",
+     "then": [
+      "jobs"
+     ]
+    },
+    {
+     "step": "jobs",
+     "label": "each job runs on a node and ends with the stage's code",
+     "does": "run:StageRunner",
+     "each": "job",
+     "then": [
+      "join"
+     ]
+    },
+    {
+     "step": "join",
+     "label": "every job of the round has ended",
+     "does": "primary-facilitator:ScriptTest",
+     "stop": "A stage of the round failed (the stages waiting on it are not started, and the command says which), or no stage is left.",
+     "then": [
+      "round",
+      "verdict"
+     ]
+    },
+    {
+     "step": "verdict",
+     "label": "the first failing stage's code, or 0",
+     "then": []
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:WorkflowPipelineRun",
+   "@type": "okf:Workflow",
+   "label": "One commit through a pipeline",
+   "shape": "dag",
+   "description": "For a stack divided among the nodes: a request waits its turn, the pipeline is held for one commit, and the stack exists only for that run.",
+   "subsystem": "primary-facilitator:Pipelines",
+   "source": "docs/runbooks/07-pipelines.md",
+   "enters": "request",
+   "steps": [
+    {
+     "step": "request",
+     "label": "ask for this commit; a request for a commit already running or waiting joins it",
+     "does": "primary-facilitator:CmdPipelineRequest",
+     "then": [
+      "turn"
+     ]
+    },
+    {
+     "step": "turn",
+     "label": "wait for whichever of the project's pipelines is free first, and take it",
+     "does": "primary-facilitator:ScriptPipeline",
+     "then": [
+      "build"
+     ]
+    },
+    {
+     "step": "build",
+     "label": "the commit's images, built in a clean checkout on the primary and pushed to the cluster's registry",
+     "does": "primary-facilitator:ScriptPipeline",
+     "then": [
+      "stack"
+     ]
+    },
+    {
+     "step": "stack",
+     "label": "the stack applied, each service on the node of the division, with the run's Secrets",
+     "does": "primary-facilitator:ScriptPipeline",
+     "then": [
+      "stages"
+     ]
+    },
+    {
+     "step": "stages",
+     "label": "the test stages against the stack, on the pipeline's nodes only",
+     "does": "primary-facilitator:ScriptTest",
+     "each": "stage, and each of its shards",
+     "then": [
+      "verdict"
+     ]
+    },
+    {
+     "step": "verdict",
+     "label": "one verdict for the commit; 93 when the run's time limit ended it",
+     "then": [
+      "remove"
+     ]
+    },
+    {
+     "step": "remove",
+     "label": "the stack and the run's Secrets removed, the pipeline given back",
+     "does": "primary-facilitator:ScriptPipeline",
+     "then": []
+    }
+   ]
+  }
+ ]
+}

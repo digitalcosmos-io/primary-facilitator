@@ -1,5 +1,9 @@
 # Contributing
 
+- **Every change on its own branch, landed through a pull request**; nothing is committed to
+  `main` directly. The steps, and where the loop ends: `make dev-workflow NAME=ChangeHere`.
+- **Verify, fix, verify again has an end.** Green ends it. The same check red three times
+  running: stop and say what it reports. A check is never weakened to pass it.
 - **Before any commit**: `make dev-verify` — lint, the knowledge graph and every test, on your
   own machine. **Nothing runs on the code host**: there is no hosted pipeline, on purpose, and
   the graph gate refuses one (the tests need Docker; they use throwaway containers and a temporary directory, never your

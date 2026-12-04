@@ -79,6 +79,45 @@
   "verify": {
    "@id": "primary-facilitator:verify",
    "comment": "The command that proves a change to this thing is correct"
+  },
+  "okf:Workflow": {
+   "@id": "okf:Workflow",
+   "comment": "A procedure as a graph of steps: what follows what, where it forks, where it loops and what ends the loop"
+  },
+  "shape": {
+   "@id": "okf:shape",
+   "comment": "dag (no step is reached twice) | cyclic (a step may be reached again; every loop passes a step with a stop rule)"
+  },
+  "enters": {
+   "@id": "okf:enters",
+   "comment": "The step a workflow starts at"
+  },
+  "steps": {
+   "@id": "okf:steps",
+   "@container": "@list",
+   "comment": "The steps of a workflow; each is an object with step, label, then, and optionally does, each, stop"
+  },
+  "step": {
+   "@id": "okf:step",
+   "comment": "A step's name, unique in its workflow"
+  },
+  "then": {
+   "@id": "okf:then",
+   "@container": "@set",
+   "comment": "The steps that may follow; more than one is a fork or a choice, none ends the workflow"
+  },
+  "does": {
+   "@id": "okf:does",
+   "@type": "@id",
+   "comment": "The node (a command, a script) that carries the step out"
+  },
+  "each": {
+   "@id": "okf:each",
+   "comment": "What the step is repeated over, side by side: the fan-out"
+  },
+  "stop": {
+   "@id": "okf:stop",
+   "comment": "What ends a loop that passes this step; required on every loop"
   }
  }
 }

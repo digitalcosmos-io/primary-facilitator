@@ -40,5 +40,40 @@ cp consumer/primary-facilitator.sh "$COPY/consumer/primary-facilitator.sh"
 mkdir -p "$COPY/.github/workflows" && echo 'name: x' >"$COPY/.github/workflows/ci.yml"
 expect fail 'nothing runs on the code host' 'a pipeline for the code host is refused' gate
 rm -rf "$COPY/.github"
+cp okf/workflows.jsonld "$COPY/okf/workflows.jsonld.orig"
+edit_workflow() { python3 - "$COPY/okf/workflows.jsonld" "$@" <<'PY'
+import json, sys
+path, workflow, step, key, value = sys.argv[1:6]
+graph = json.load(open(path))
+for node in graph["@graph"]:
+    if node["@id"].endswith(workflow):
+        for item in node["steps"]:
+            if item["step"] == step:
+                if value == "-":
+                    item.pop(key, None)
+                else:
+                    item[key] = json.loads(value)
+json.dump(graph, open(path, "w"), indent=1)
+PY
+}
+restore_workflows() { cp "$COPY/okf/workflows.jsonld.orig" "$COPY/okf/workflows.jsonld"; }
+edit_workflow WorkflowChangeHere verify stop -
+expect fail 'a loop passes no step with a stop' 'a loop that does not say what stops it is refused' gate
+restore_workflows
+edit_workflow WorkflowDevVerify tests 'then' '["lint"]'
+expect fail 'shape is dag and a step can be reached again' 'a dag that loops is refused' gate
+restore_workflows
+edit_workflow WorkflowDevVerify lint 'then' '["nowhere"]'
+expect fail 'followed by nowhere, which is not a step of this workflow' 'a step followed by one that does not exist is refused' gate
+restore_workflows
+edit_workflow WorkflowPipelineRun turn 'then' '["stack"]'
+expect fail 'step build is never reached' 'a step nothing leads to is refused' gate
+restore_workflows
+edit_workflow WorkflowDevVerify lint does '"primary-facilitator:NoSuchCommand"'
+expect fail 'does -> primary-facilitator:NoSuchCommand, which no graph defines' 'a step carried out by a node that does not exist is refused' gate
+restore_workflows
+rm "$COPY/okf/workflows.jsonld.orig"
+expect 0 'DevVerify' 'the workflows are listed' python3 scripts/check-okf.py --root "$COPY" --workflow
+expect 0 'stop   Green ends the loop' 'one workflow is printed with what stops its loop' python3 scripts/check-okf.py --root "$COPY" --workflow ChangeHere
 expect 0 'all references and paths resolve' 'the gate passes again once everything is restored' gate
 printf 'all %d checks passed\n' "$n"

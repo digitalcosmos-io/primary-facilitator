@@ -118,7 +118,7 @@
    "@type": "okf:Subsystem",
    "label": "This graph",
    "status": "done",
-   "description": "The repository as typed, linked nodes; kept in step with the tree by a gate that checks coverage in both directions.",
+   "description": "The repository as typed, linked nodes; kept in step with the tree by a gate that checks coverage in both directions. Procedures are in it as workflows: steps, what follows each, what fans out, and on every loop what stops it; the gate refuses a loop without a stop, and make dev-workflow prints one to walk.",
    "source": "okf/README.md"
   }
  ]

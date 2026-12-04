@@ -303,6 +303,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdDevWorkflow",
+   "@type": "okf:Entity",
+   "label": "make dev-workflow",
+   "kind": "command",
+   "group": "dev",
+   "status": "done",
+   "description": "Print the workflows of the knowledge graph, or one of them step by step with what follows and what stops a loop [NAME=…]",
+   "path": "make/dev.mk",
+   "subsystem": "primary-facilitator:DevGates",
+   "source": "make/dev.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptCheckOkf"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdDevTest",
    "@type": "okf:Entity",
    "label": "make dev-test",
