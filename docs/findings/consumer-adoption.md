@@ -98,8 +98,39 @@ to; the improvements are not built.
     → *Improvement:* the helper prints how long it waited before the command started, apart
     from how long the command ran.
 
+14. **The operator's machine swapped while the cluster stood mostly idle.** Measured
+    (2026-12-04, a 16 GiB machine): swap 3.15 of 4 GiB; the container VM was allowed all of the
+    machine's memory; the project's development stack held about 11 GiB (two front-end dev
+    servers 5.2 and 2.2 GiB, a test container at its 2 GiB limit, five databases); three test
+    runs at once, among them a browser end-to-end build. Every one of them was a verification
+    target that starts containers without the helper; the cluster had 28 CPU and 53 GiB free.
+    → *Improvement:* `project audit` (built) names such targets; the runbook adds "cap the
+    container VM's memory" for an operator machine. The helper's `busy` level could also read
+    memory pressure and swap, not only load, so a local fallback is not taken on a machine that
+    is already swapping.
+
+15. **A project's first audit is long, and the order matters.** 38 verification targets
+    started containers locally: browser end-to-end runs (about 20), worker suites, the API
+    suite's parallel set-up, a smoke test of a site stack. The operator's priority was the
+    browser end-to-end tests, the heaviest and the least proven on a cluster: they need a
+    browser in the runner image, a stack inside the job's own daemon, images in the cluster
+    registry, and shards.
+    → *Improvement:* a worked example in `consumer/` of a browser end-to-end stage (image
+    setup, a test composition, images mirrored, shards by spec), since every web project will
+    meet the same four needs. `audit` could group its rows by directory, so a project sees
+    "apps/ui: 13 targets" rather than thirteen lines.
+
+16. **Two agent sessions, on two machines, took the same item from one brief.** One claimed it
+    nine minutes before the other; both produced work and both sent runs to the cluster
+    (`status` showed runs of two commits of the same stage, from two clients).
+    → *Improvement:* nothing for the facilitator to decide (the project owns its backlog), but
+    `status` already shows which client started a run; the agent instructions could tell a
+    session to look at it before starting work the cluster is already doing for someone else.
+
 ## Open
 
 - First real run of a containerised suite as a stage: time against the local stack, memory
   peak against node size (no swap is the goal).
-- Whether projects need a way to mark a stage "must not fall back" while others may.
+- Whether projects need a way to mark a stage "must not fall back" while others may. Asked
+  for real: the browser end-to-end stage, to protect a small operator machine when the
+  cluster is off.
