@@ -33,6 +33,9 @@ grep -q 'name: PRIMARY_FACILITATOR_SIZE, value: "large"' "$OUT" || fail "the siz
 grep -q 'priorityClassName: primary-facilitator-new' "$OUT" || fail "wrong default priority"
 ok 'the job names the image, the size and the default priority'
 [ "$(grep -c 'privileged: true' "$OUT")" = 1 ] || fail "exactly the stage with inner_docker must get a Docker daemon"
+# The daemon's share of the size (6 CPUs / 10Gi less the runner's fifth), told to that job only.
+grep -q 'name: PRIMARY_FACILITATOR_DOCKER_CPUS, value: "4.8"' "$OUT" && grep -q 'name: PRIMARY_FACILITATOR_DOCKER_MEMORY_MB, value: "8192"' "$OUT" || fail "the job is not told what its Docker daemon has"
+[ "$(grep -c 'PRIMARY_FACILITATOR_DOCKER_CPUS' "$OUT")" = 1 ] || fail "a stage without its own Docker daemon is told a share of one"
 ok 'only the stage that asks for it gets a private Docker daemon'
 [ "$(grep -c 'appArmorProfile: {type: Unconfined}' "$OUT")" = 3 ] || fail "every stage container must be able to signal its children"
 ok 'every stage container can signal its own children'
@@ -40,6 +43,12 @@ grep -q 'name: PRIMARY_FACILITATOR_FETCH_DEPTH, value: "1"' "$OUT" || fail "the 
 ok 'the job is told how much history to fetch'
 [ "$(grep -c '^    | kind: Job$' "$OUT")" = 3 ] || fail "expected three jobs"
 ok 'one job per stage'
+printf 'stage.integration.timeout_minutes = 120\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect 0 'activeDeadlineSeconds: 7200' 'a stage with its own time limit gets it' make -s test-run DRY_RUN=1 STAGE=integration
+expect 0 'activeDeadlineSeconds: 3600' "a stage without one keeps the project's" make -s test-run DRY_RUN=1 STAGE=unit
+sed -i.bak 's/^stage.integration.timeout_minutes = .*/stage.integration.timeout_minutes = soon/' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect fail 'must be a number of minutes' 'a time limit that is not a number is refused' make -s test-run DRY_RUN=1 STAGE=integration
+sed -i.bak '/^stage.integration.timeout_minutes/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 sed -i.bak 's|^fetch_refs =.*|fetch_refs = main|' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 expect 0 'name: PRIMARY_FACILITATOR_FETCH_REFS, value: "main"' 'the job is told which other branches to fetch' make -s test-run DRY_RUN=1 STAGE=unit
 printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"

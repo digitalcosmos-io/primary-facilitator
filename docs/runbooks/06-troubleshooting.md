@@ -75,7 +75,8 @@ The line before it says which:
 - `ran out of memory at this size` — it was already tried again at the next size up, if there is
   one and you did not name the size. Then: raise the stage's memory in the profile, or add a
   larger size.
-- `exceeded the stage's time limit` — `timeout_minutes` in the profile.
+- `exceeded the stage's time limit` — `stage.<name>.timeout_minutes` for that stage, or
+  `timeout_minutes` for the whole project, in the profile.
 - `the job's image cannot be pulled` — see "A run stays waiting".
 - `the run no longer exists` — it was cancelled, or its machine went away.
 
