@@ -17,6 +17,16 @@ By symptom. Each entry was met for real unless marked otherwise; the story behin
 | `this project has no .primary-facilitator/project.conf and no local profile` | Runbook 3, stage A |
 | `the project's manifest turns the facilitator off` | `enabled = 0` in the manifest: intended |
 
+## The cluster is usable and a project's work still runs locally
+
+| What you see | Cause | Do |
+|---|---|---|
+| The project's verify prints `[primary-facilitator] … running locally (…)` | The reason is in the brackets: uncommitted changes, the level, the stage marked `never` | Commit first; `primary-facilitator.sh status <stage>` in the project names what decided it |
+| Nothing is printed at all, and `status` shows no new run | The command the session ran does not go through the helper | `primary-facilitator project audit` in the project lists every verification target that starts containers without it (runbook 3, stage E) |
+| A run refuses with 94 where a local run was expected, and no settings file sets a level | `PRIMARY_FACILITATOR_MODE` or `PRIMARY_FACILITATOR_OFFLOAD` is in the environment of a session started while a settings file still set it; removing it from the file does not reach a running session | Start the session again; `env \| grep PRIMARY_FACILITATOR_` in it shows the value |
+| The cluster ran nothing for hours while one machine was busy | The branches under test were cut before the project's trunk sent its stages away, or the suites that load the machine start containers and have no stage | Bring the trunk into the branch; a stage with `inner_docker = 1` for the suite (runbook 3, stage C) |
+| A suite is as slow on a node as it was locally | Its container keeps a limit and a worker count written for a small machine | Make both follow `PRIMARY_FACILITATOR_CPUS` (`docs/findings/a-consuming-session-observed.md`) |
+
 ## The registry does not answer
 
 `make cluster-status` ends with `registry: deployed but not answering`, usually with

@@ -210,6 +210,9 @@ pipeline, plan it again with `NODES=` and apply.
 
 `make pipeline-remove NAME=pipeline-1` asks for confirmation, has Terraform delete the
 namespace with everything in it and the marks on the nodes, and deletes the saved division.
+The name is then free for another project's pipeline. From a shell without a terminal the
+question cannot be asked and the command stops at `/dev/tty`; look with `DRY_RUN=1`, then add
+`CONFIRM=yes`. The project's profile under `config/local/projects/` stays.
 
 ## When it does not work
 

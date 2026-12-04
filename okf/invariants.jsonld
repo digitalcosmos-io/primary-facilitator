@@ -392,6 +392,32 @@
     "primary-facilitator:ScriptPipeline"
    ],
    "source": "docs/runbooks/07-pipelines.md"
+  },
+  {
+   "@id": "primary-facilitator:ShardsAreOneRun",
+   "@type": "okf:Invariant",
+   "label": "A stage cut into shards is one run with one id and one verdict",
+   "rule": "stage.<name>.shards = N submits N jobs for one commit, each told which part it is (PRIMARY_FACILITATOR_SHARD of PRIMARY_FACILITATOR_SHARDS) and each preferring a node the others are not on. They share the run's id (<id>-s1, -s2 …); wait, logs and cancel on that id cover every shard, and the run passes only when every shard passes.",
+   "rationale": "A consumer that had to follow N ids would have to know how a stage is cut, which is the project's manifest and not the caller's business; and shards left on one node gain nothing over an uncut stage.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestTestRun",
+    "primary-facilitator:ScriptTest"
+   ],
+   "source": "config/project.example.conf"
+  },
+  {
+   "@id": "primary-facilitator:AuditOnlyReads",
+   "@type": "okf:Invariant",
+   "label": "The audit of a project reads and never changes it",
+   "rule": "primary-facilitator project audit names what keeps a project's work off the cluster (a stale or missing kit, a level below all, a level forced in agent settings, verification targets that start containers without the helper) and writes nothing in the project, on the primary or on the cluster. Changing the project is project kit, which the operator or the project's own change process runs, and the project's own edits.",
+   "rationale": "The facilitator provides resources and the project decides how it is verified; a check that repaired what it found would be deciding that for it, and could not be run safely by an agent or from a health check.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestProjectAudit",
+    "primary-facilitator:CliPf"
+   ],
+   "source": "docs/runbooks/03-integrate-a-project.md"
   }
  ]
 }
