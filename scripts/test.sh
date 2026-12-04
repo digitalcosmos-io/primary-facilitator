@@ -9,6 +9,8 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/project.sh"
 
 DIND_IMAGE=${PRIMARY_FACILITATOR_DIND_IMAGE:-docker:27-dind}
+# Where a stage's caches are kept on each node (stage.<name>.cache): the facilitator's own directory.
+NODE_CACHE_DIR=/var/lib/primary-facilitator/cache
 RUN=${RUN:-}
 
 # pick_size STAGE — "label cpus memory": the SIZE= asked for, else the largest size that fits a
@@ -77,7 +79,7 @@ affinity() {
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
-  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry cache
+  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry cache caches path i
   image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
   [ -n "$image" ] || die "no runner image for $PROJECT: make image-build image-push"
   # Where the job's own Docker daemon finds images this project put in the cluster registry
@@ -93,6 +95,15 @@ manifest() {
   # A job without a command would end at once with a code that reads as the stage's own.
   [ -n "$command" ] || { say "stage $stage has no command in $PROFILE: nothing was submitted for it"; exit 91; }
   inner=$(pget "stage.$stage.inner_docker")
+  # Directories kept on the node between runs of this stage: package manager caches. One host
+  # directory per project, stage and path, under the facilitator's own directory on the node.
+  caches=$(pget "stage.$stage.cache")
+  for path in $caches; do
+    case $path in
+      / | /work | /work/ | /work/checkout | /work/checkout/ | /primary-facilitator* | *[!A-Za-z0-9._/-]* | [!/]*)
+        die "stage.$stage.cache: '$path' must be an absolute path of letters, digits and . _ - /, not /, /work, /work/checkout or /primary-facilitator" ;;
+    esac
+  done
   case $(pget "stage.$stage.prefers") in '' | cpu | disk) ;; *) die "stage.$stage.prefers must be cpu or disk, not '$(pget "stage.$stage.prefers")'" ;; esac
   node_label=$(pget "stage.$stage.node_label")
   # A stage may have its own time limit; without one, the project's.
@@ -146,8 +157,18 @@ else
 fi)
 $(affinity "$stage")
       securityContext: {fsGroup: 10001}
+$([ "$inner" != 1 ] && [ -z "$caches" ] || printf '      initContainers:\n')
+$([ -z "$caches" ] || {
+  # A host directory is made by the node as root, and a container the stage started may have left
+  # files of its own user in it: give all of it to the runner's user before anything uses it.
+  printf '        - name: cache-owner\n          image: %s\n          command: ["sh", "-c", "chown -R 10001:10001' "$DIND_IMAGE"
+  i=0; for path in $caches; do i=$((i + 1)); printf ' /cache/%s' "$i"; done
+  printf ' && chmod 0775'
+  i=0; for path in $caches; do i=$((i + 1)); printf ' /cache/%s' "$i"; done
+  printf '"]\n          resources:\n            requests: {cpu: 10m, memory: 16Mi}\n            limits: {memory: 32Mi}\n          volumeMounts:\n'
+  i=0; for path in $caches; do i=$((i + 1)); printf '            - {name: cache-%s, mountPath: /cache/%s}\n' "$i" "$i"; done
+})
 $(if [ "$inner" = 1 ]; then cat <<DIND
-      initContainers:
         # A private Docker daemon for this job only. It is a sidecar (restartPolicy: Always):
         # started before the runner, stopped when the runner exits. Reached over a socket in a
         # shared volume, never over the network.
@@ -164,6 +185,8 @@ $(if [ "$inner" = 1 ]; then cat <<DIND
             - {name: docker-data, mountPath: /var/lib/docker}
             - {name: work, mountPath: /work}
 DIND
+  # The same caches at the same paths in the daemon, so a container the stage starts can mount them.
+  i=0; for path in $caches; do i=$((i + 1)); printf '            - {name: cache-%s, mountPath: %s}\n' "$i" "$path"; done
 fi)
       containers:
         - name: runner
@@ -203,11 +226,13 @@ $([ "$inner" != 1 ] || printf '            - {name: DOCKER_HOST, value: "unix://
             - {name: work, mountPath: /work}
             - {name: secret-files, mountPath: /primary-facilitator/secret-files, readOnly: true}
 $([ "$inner" != 1 ] || printf '            - {name: docker-socket, mountPath: /primary-facilitator/docker}\n')
+$(i=0; for path in $caches; do i=$((i + 1)); printf '            - {name: cache-%s, mountPath: %s}\n' "$i" "$path"; done)
       volumes:
         - {name: work, emptyDir: {}}
         - name: secret-files
           secret: {secretName: files, optional: true}
 $([ "$inner" != 1 ] || printf '        - {name: docker-socket, emptyDir: {}}\n        - {name: docker-data, emptyDir: {}}\n')
+$(i=0; for path in $caches; do i=$((i + 1)); printf '        - {name: cache-%s, hostPath: {path: %s/%s/%s/%s, type: DirectoryOrCreate}}\n' "$i" "$NODE_CACHE_DIR" "$PROJECT" "$stage" "$i"; done)
 YAML
 }
 

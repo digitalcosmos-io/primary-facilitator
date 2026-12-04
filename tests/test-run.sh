@@ -37,6 +37,21 @@ ok 'the job names the image, the size and the default priority'
 grep -q 'name: PRIMARY_FACILITATOR_DOCKER_CPUS, value: "4.8"' "$OUT" && grep -q 'name: PRIMARY_FACILITATOR_DOCKER_MEMORY_MB, value: "8192"' "$OUT" || fail "the job is not told what its Docker daemon has"
 [ "$(grep -c 'PRIMARY_FACILITATOR_DOCKER_CPUS' "$OUT")" = 1 ] || fail "a stage without its own Docker daemon is told a share of one"
 ok 'only the stage that asks for it gets a private Docker daemon'
+# Caches kept on the node for a stage that names them, in the runner and in its Docker daemon.
+printf 'stage.integration.cache = /home/runner/.npm /home/runner/.cache/pip\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+make -s test-run DRY_RUN=1 STAGE=integration >"$OUT" 2>&1 || fail "a stage with caches could not be planned"
+grep -q 'hostPath: {path: /var/lib/primary-facilitator/cache/example-project/integration/1, type: DirectoryOrCreate}' "$OUT" && grep -q 'cache/example-project/integration/2' "$OUT" || fail "the caches are not host directories per project, stage and path"
+[ "$(grep -c 'name: cache-1, mountPath: /home/runner/.npm' "$OUT")" = 2 ] || fail "the first cache is not in both the runner and the Docker daemon"
+grep -q 'name: cache-owner' "$OUT" && grep -q 'chown -R 10001:10001 /cache/1 /cache/2' "$OUT" || fail "the cache directories are not given to the runner's user"
+ok 'a stage keeps its caches on the node, in the runner and in its Docker daemon'
+make -s test-run DRY_RUN=1 STAGE=unit >"$OUT" 2>&1
+! grep -q 'cache-owner\|hostPath' "$OUT" || fail "a stage without caches was given one"
+ok 'and a stage without caches gets none'
+printf 'stage.integration.cache = /work\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+sed -i.bak '/^stage.integration.cache = \/home/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect fail 'must be an absolute path' 'a cache over the work directory of the job is refused' make -s test-run DRY_RUN=1 STAGE=integration
+sed -i.bak '/^stage.integration.cache/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+make -s test-run DRY_RUN=1 >"$OUT" 2>&1 || fail "the plan of every stage failed"
 [ "$(grep -c 'appArmorProfile: {type: Unconfined}' "$OUT")" = 3 ] || fail "every stage container must be able to signal its children"
 ok 'every stage container can signal its own children'
 grep -q 'name: PRIMARY_FACILITATOR_FETCH_DEPTH, value: "1"' "$OUT" || fail "the fetch depth is not handed to the job"
