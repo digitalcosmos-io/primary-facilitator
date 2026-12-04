@@ -85,6 +85,12 @@ ok 'a run on the primary tolerates the taint, pulls from localhost and takes the
 expect 0 'priorityClassName: primary-facilitator-land' 'PRIORITY=land selects the landing class' make -s test-run DRY_RUN=1 STAGE=unit PRIORITY=land
 expect fail 'PRIORITY must be' 'an unknown PRIORITY is refused' make -s test-run DRY_RUN=1 PRIORITY=urgent
 expect fail "no stage 'nope'" 'an unknown STAGE is refused' make -s test-run DRY_RUN=1 STAGE=nope
+printf 'stage.blank.command =\nstage.blank.cpus = 1\nstage.blank.memory = 1Gi\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect fail 'stage blank has no command' 'a stage without a command is refused before anything is submitted' make -s test-run DRY_RUN=1 STAGE=blank
+grep -q 'Error 91' "$OUT" || fail "a stage without a command did not end as bad input (91)"
+! grep -q 'kubectl apply' "$OUT" || fail "a job was planned for a stage without a command"
+ok 'and it ends as bad input (91), never as a verdict'
+sed -i.bak '/^stage\.blank\./d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 
 # What a stage is hungry for decides which measured node it leans to.
 make -s test-run DRY_RUN=1 STAGE=lint >"$OUT" 2>&1 || fail "the plan of one stage failed"
