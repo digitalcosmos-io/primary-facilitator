@@ -71,6 +71,7 @@ Without this, the cluster runs a suite no faster than a laptop does.
 | B2 | When `PRIMARY_FACILITATOR_CPUS` and `PRIMARY_FACILITATOR_MEMORY_MB` are set, derive the values from them | a job logs the worker count it chose |
 | B3 | Declare sizes per stage: `stage.<name>.size.small.cpus / .memory`, `…size.large…` | `primary-facilitator capacity` shows which size a run would get |
 | B4 | Add a check that no size has more workers than CPUs | it fails on a deliberately wrong size |
+| B5 | **One stage on one node is about as fast as a laptop.** To use several nodes, cut it: `stage.<name>.shards = N`, and have the stage's command run only its part when `PRIMARY_FACILITATOR_SHARDS` > 1 (shard `PRIMARY_FACILITATOR_SHARD`, from 1). The shards prefer different nodes; the run keeps one id, and `wait <id>` passes only when every shard passes | `primary-facilitator status` shows `<id>-s1`, `-s2` … on different nodes; a deliberately failing check in one shard fails the run |
 
 ## Stage C — suites that need the project's stack (large)
 
