@@ -152,6 +152,16 @@
    "source": "docs/runbooks/07-pipelines.md"
   },
   {
+   "@id": "primary-facilitator:DocFillingTheCluster",
+   "@type": "okf:Entity",
+   "label": "filling-the-cluster.md",
+   "kind": "document",
+   "path": "docs/filling-the-cluster.md",
+   "description": "Proposed design: several clients verifying at once, weight as a stage's size, one verdict per stage and commit, a size policy, and every setting on the one command.",
+   "subsystem": "primary-facilitator:StageSizing",
+   "source": "docs/filling-the-cluster.md"
+  },
+  {
    "@id": "primary-facilitator:DocIntegration",
    "@type": "okf:Entity",
    "label": "integration.md",
