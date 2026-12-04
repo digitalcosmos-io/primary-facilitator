@@ -6,7 +6,7 @@ read them, own them. Design: `../docs/integration.md`.
 
 | File | Copy it to | Does |
 |---|---|---|
-| `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>`: the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `status [<stage>]`; `version` |
+| `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>`: the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `run-all <stage> '<local command>' …`: several stages side by side, each as `run`, one verdict line each, the first failing code. `status [<stage>]`; `version` |
 | `test-primary-facilitator.sh` | next to it | The helper's own assertion suite. It needs only bash, git and the helper, and stands in for the cluster with a stub it writes itself. Run it after copying and after every update |
 | `primary-facilitator.mk` | next to it | `$(call on-primary-facilitator,<stage>,<local command>)` for a Makefile, and the targets `primary-facilitator-status` and `primary-facilitator-audit`. Every name it defines carries the project's name |
 | `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `logs`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
@@ -83,6 +83,11 @@ Each line is a case in `test-primary-facilitator.sh`.
 - **A stopped helper does not stop the run.** The run id is on the first line it prints; when it
   is interrupted it says the run continues and names `primary-facilitator wait`, `logs` and
   `cancel` for it. It does not cancel: a time limit on the caller should not waste the run.
+- **Several stages are several helpers.** `run-all` starts one `run` per stage side by side,
+  each decided and fallen back on its own, prints `<stage>: passed` or `<stage>: failed (exit N)`
+  for each, and exits with the first failing stage's code in the order named. Stages that fall
+  back run their local commands at the same time, so the project's own lock inside each local
+  command is what keeps them apart. Stopped, it stops its helpers, and each says its run continues.
 - **It says what it is**: `version` prints the helper's version and the contract it speaks, for
   a health check to show beside the installed command's.
 
