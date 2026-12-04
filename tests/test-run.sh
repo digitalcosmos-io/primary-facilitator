@@ -131,6 +131,31 @@ git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-em
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'another commit is another question' make -s test-run DRY_RUN=1 STAGE=unit
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
 
+# A run that was submitted and left is followed with test-wait: it must end with the run's own
+# code. The cluster is a script here. (It once ended a passed run with 1: what was read from the
+# job to keep its verdict ends without a newline.)
+FAKE=$PRIMARY_FACILITATOR_LOCAL_DIR/fake-bin
+mkdir -p "$FAKE" "$PRIMARY_FACILITATOR_LOCAL_DIR/state"
+: >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"
+SHA=$(git -C "$CO" rev-parse HEAD)
+cat >"$FAKE/kubectl" <<F
+#!/bin/sh
+case "\$*" in
+  *"get job"*go-template*) printf 'unit|small|$SHA' ;;
+  *"get pods"*) echo unit-wait-1-pod ;;
+  *logs*) echo 'the stage ran' ;;
+  *status.phase*) echo Succeeded ;;
+  *terminated.exitCode*) echo 0 ;;
+  *nodeName*) echo lab-host-a ;;
+esac
+exit 0
+F
+chmod +x "$FAKE/kubectl"
+expect 0 '\[unit-wait-1\] PASSED' 'test-wait on a run that passed ends with 0' env PATH="$FAKE:$PATH" make -s test-wait RUN=unit-wait-1
+grep -q '^run = unit-wait-1$' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts/example-project/unit/$SHA" || fail "a run followed with test-wait did not leave its verdict"
+ok 'and its verdict is kept for the next request'
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" "$FAKE"
+
 expect 0 'No run of this project has been recorded yet' 'project-benchmark says so when nothing was recorded' make -s project-benchmark
 B=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project
 mkdir -p "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
