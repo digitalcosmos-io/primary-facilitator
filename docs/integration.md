@@ -99,6 +99,9 @@ field names and the exit codes are the contract and change only with its number.
 | `primary-facilitator status` · `logs <run>` · `cancel <run>` | Runs of this project; the full log of a run, also after it finished | 0 |
 | `primary-facilitator pipeline request [--ref R] [--detach]` | For a project whose test stack is divided among the nodes: this commit through whichever of the project's pipelines is free first. Waits its turn; joins a run or a request of the same commit. Capability `pipeline-request` | the stages' verdict · 96 the stack could not be prepared · 93 the run's time limit · 130 cancelled · 94 no pipeline for this project here |
 | `primary-facilitator pipeline status` · `wait [--ref R]` · `cancel [--ref R]` | Who holds the project's pipelines and what waits; follow the run or request of a commit; stop it (a client only what it asked for) | 0 · the run's code · 0 |
+| `primary-facilitator project init` · `project kit [--dir D] [--mk-dir M] [--dry-run]` | Writes the manifest template into the project; puts this installation's consumer kit there, or brings a copy up to date in place | 0 |
+| `primary-facilitator project audit [--json]` | Read-only: what still keeps this project's work off the cluster. The manifest and its level, the stages and which start containers, the kit's copies against this installation's, every verification target that starts containers without the helper, a level forced in agent settings | 0 · 1 something to look at |
+| `primary-facilitator client init <user>@<host>` · `client check` · `client leave` | On an operator machine: become a client of a primary elsewhere; every command above is then answered there (`runbooks/08-operator-machines.md`) | 0 |
 | `primary-facilitator version` · `doctor` | The installation and its contract number; its health | 0 · 1 |
 
 **Exit codes 90 to 99 are reserved**: they are never a verdict on the code under test, and a
@@ -189,6 +192,9 @@ A **consumer kit** in this repository (`consumer/`) holds each of these as a
 copyable template — a shell helper that does discover-or-fall-back, a make fragment, a
 health-check row, an agent instruction file, a graph-node snippet — so a project integrates by
 copying text it can read in one sitting, and can delete it just as easily.
+`primary-facilitator project kit` does the copying and later the updating;
+`primary-facilitator project audit` says what is still missing, and belongs in the project's own
+health check or machine setup (`runbooks/03-integrate-a-project.md`, stage E).
 
 ## Lifecycle of one verification, integrated
 

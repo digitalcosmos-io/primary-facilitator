@@ -29,6 +29,14 @@ stages that do not need each other are submitted together and run side by side o
 machines have room; a stage that names others in `needs` starts after they pass. If a stage
 fails, the stages waiting on that round are not started, and the command says which.
 
+**A stage cut into shards** (`stage.<name>.shards = N`) starts N jobs, each on a node the others
+are not on when there is room. The run has one id; its shards are `<id>-s1`, `-s2` …. `wait`,
+`logs` and `cancel` on the id cover all of them, and the run passes when every shard passes.
+
+**Asking twice runs twice.** A second `run` of a stage and commit that is running, or that has
+a verdict, starts another run: nothing joins them yet (`docs/filling-the-cluster.md`). Before
+repeating a verify that was cut off, read `primary-facilitator status`; the run went on.
+
 The first run after the profile or the runner changed rebuilds and pushes the image first; that
 takes a minute or two and is printed.
 
@@ -60,6 +68,10 @@ next size up, by itself, unless you named the size or there is none larger; the 
 runs. Only then does it end as 93.
 
 **90 to 99 are never about the code.** Do not change code because of them.
+
+**The first line of every log is not a fault.** `fetch attempt 1 failed, trying again: …
+Connection refused`, then `fetched on attempt 2`: a pod that has just started is not yet let
+through to the source. Look further down for why a run is red.
 
 A run tests the **commit** the tree is on. `primary-facilitator run` says so when something is
 uncommitted; the project's own verify command (the consumer helper) then runs locally instead.

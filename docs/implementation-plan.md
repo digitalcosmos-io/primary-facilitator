@@ -20,8 +20,9 @@ State: **done** = run for real · **written** = code exists and is tested, not y
 | 7 | Tests as jobs | `test-*` | core done |
 | 8 | Supervisor (optional, see the integration track) | `supervisor-*` | planned |
 | 9 | Day-two operations | `cluster-*`, `node-*` | partly written |
-| I1–I5 | Integration track: `primary-facilitator`, the manifest, the consumer kit | `primary-facilitator` | written; `primary-facilitator run` done from a real project's directory |
-| I6–I8 | A first real consumer, autonomy and safety, release | `primary-facilitator` | planned |
+| I1–I5 | Integration track: `primary-facilitator`, the manifest, the consumer kit | `primary-facilitator` | done from a real project's directory |
+| I6 | A first real consumer | `primary-facilitator` | in use for one stage; its suites that start containers are next |
+| I7–I8 | Autonomy and safety, release | `primary-facilitator` | planned; the design for several clients is `docs/filling-the-cluster.md` |
 
 Rules for every stage: targets are `<group>-<action>`; each supports `DRY_RUN=1` and is safe to
 repeat; everything real stays under `config/local/`; on a node, only things this tool created are
@@ -231,6 +232,9 @@ Added since the first runs, each from something that went wrong for real:
   job's own Docker daemon pulls it through `PRIMARY_FACILITATOR_REGISTRY`. Run for real.
 - **Only the stages a commit needs**: the profile's `changed_stages` command names them and
   `run --changed` (or `STAGES="a b"`) runs those. Tested as a plan.
+- **A stage cut into shards** (`stage.<name>.shards`) becomes that many jobs, each preferring
+  a node the others are not on. The run has one id; `wait`, `logs` and `cancel` on it cover
+  every shard, and it passes when all of them pass. Tested as a plan; not yet run by a project.
 - **With a private Docker daemon the runner keeps at least 512Mi** of the size: a fifth of a
   small size was not enough to hold the clone.
 
@@ -244,8 +248,10 @@ Still to build: (a) `exclusive` stages; (b) retry of a run lost
 with its node, and at the next size after running out of memory; (c) storage limits on a job's inner Docker data.
 
 Done when: an agent session on the primary runs its full gate through `test-run`, the primary's
-load stays flat, and two runs execute at once on different nodes. The second half is met; the
-first waits for the project's test composition.
+load stays flat, and two runs execute at once on different nodes. The second half is met. Of
+the first: one project's gate set runs on the cluster and holds that project's test lock on
+the primary for under a minute where it held it for eight; its suites that start containers
+still run on the primary, an hour at a time (`findings/a-consuming-session-observed.md`).
 
 ## 7b. Pipelines: a stack divided among nodes — first half written
 
@@ -288,7 +294,9 @@ stages it names (`run --stages`). `client-remove` stops keeping the commits the 
 A cluster command (`make test-queue`, …) on a client says that it belongs on the primary.
 `tests/client-ssh.sh` runs all of it against a real sshd in a disposable host.
 
-Open: it has not run between two machines of a real lab; the limit is checked when a run is
+Run between two machines of a lab: a client's commits were verified on the cluster through the
+primary, and `status` and `benchmark` name the machine each run came from. Open: the limit per
+client and moving the primary have not been used for real; the limit is checked when a run is
 asked for, so one request for several stages can pass it; a project run both from the primary's
 own checkout and by clients shares one source service, which then switches between the two
 repositories; `fetch_refs` of a project reaches only what the client sent.
@@ -379,9 +387,9 @@ project still works without. **The facilitator provides resources; the project o
 | I2 | Machine-readable interface (contract 1) | `--json` for `discover`, `capacity`, `run`, `status`; the exit codes; the JSON shapes written down and held by a test; contract number in every answer | done for `discover`, `capacity` and `run` from a real project's directory (`run` gives one final object, not yet an event stream) |
 | I3 | The manifest moves into the project | `.primary-facilitator/project.conf` in the project, found from the current directory (worktrees included); local overlay for secrets, quota and decisions; `primary-facilitator project init` writes the template there; before every run the image is checked, and the namespace and source service are re-applied when the profile or the image changed | written, tested against a throwaway project; the preparation step is done for real. No real project carries a manifest yet: the one used so far is found through its local profile |
 | I4 | Resource overview for workflows | `primary-facilitator capacity`: nodes, per-stage sizes and fit, runs that fit now, the primary's own free CPU and memory, one line of advice a workflow can act on | written, tested (`runs_now` per stage) |
-| I5 | Consumer kit | `consumer/`: a discover-or-fall-back shell helper, a make fragment for the executor switch, a health-check row, an agent instruction file, a graph-node snippet — each copyable on its own and tested against a throwaway project | written, tested against a stub facilitator |
-| I6 | First consumer | In a real project, through that project's own change process: the manifest, the presence row, the executor switch on its verify entry point, size awareness, capacity-aware fan-out. Measured before and after | planned |
-| I7 | Autonomy and safety | Fair shares between projects; retry of a run lost with its node; cleanup; `discover` answers "not usable" when nodes are off, and optionally wakes them; nothing a consumer can ask for touches another project | planned |
+| I5 | Consumer kit | `consumer/`: a discover-or-fall-back shell helper, a make fragment for the executor switch, a health-check row, an agent instruction file, a graph-node snippet — each copyable on its own and tested against a throwaway project. `primary-facilitator project kit` puts it into a project or updates a copy; `project audit` names what still keeps a project's work off the cluster | done: copied and kept current in a real project |
+| I6 | First consumer | In a real project, through that project's own change process: the manifest, the presence row, the executor switch on its verify entry point, size awareness, capacity-aware fan-out. Measured before and after | in use: the manifest, the presence row and the executor switch on the project's verify entry points; measured (`findings/consumer-adoption.md`, `findings/a-consuming-session-observed.md`). Not yet: stages for the suites that start containers, size awareness in them, capacity-aware fan-out |
+| I7 | Autonomy and safety | Several clients at once (`docs/filling-the-cluster.md`: one verdict per stage and commit, a size policy); fair shares between projects; retry of a run lost with its node; cleanup; `discover` answers "not usable" when nodes are off, and optionally wakes them; nothing a consumer can ask for touches another project | planned |
 | I8 | Release | Versioning and a changelog, compatibility rule for the contract number, install and uninstall, the repository made public | planned |
 
 Order and what each needs:

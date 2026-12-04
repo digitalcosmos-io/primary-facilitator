@@ -8,7 +8,7 @@ documents each runbook links to.
 |---|---|---|
 | 1 | [Set up a cluster](01-set-up-a-cluster.md) | You have a primary and lab machines and nothing installed |
 | 2 | [Add, remove or replace a machine](02-machines.md) | The lab changes size |
-| 3 | [Integrate a project](03-integrate-a-project.md) | A project should run its verification on the cluster |
+| 3 | [Integrate a project](03-integrate-a-project.md) | A project should run its verification on the cluster; stage E: what still keeps its work off it (`primary-facilitator project audit`), and keeping its copy of the kit current (`project kit`) |
 | 4 | [Run and read a verification](04-run-a-verification.md) | Day to day: start a run, read its verdict, find its log |
 | 5 | [Power and maintenance](05-power-and-maintenance.md) | Switching the lab off or on, changing a setting, freeing disk |
 | 6 | [When something is wrong](06-troubleshooting.md) | A symptom you can name: "not usable", a run that waits, exit 90 |
@@ -21,5 +21,7 @@ Conventions used in all of them:
 - **`DRY_RUN=1`** after any command prints what it would do and changes nothing. Use it the
   first time.
 - **`NODE=<name>`** limits a `node-*` or `cluster-*` command to one machine.
+- A command that asks you to type `yes` takes **`CONFIRM=yes`** instead, for a shell without a
+  terminal (a script, an agent session). Use it only for what you have looked at with `DRY_RUN=1`.
 - A step marked **(sudo)** asks for your password on the primary and cannot be run by an agent.
 - State markers: **proven** = run for real on a lab · **written** = tested, not yet run for real.
