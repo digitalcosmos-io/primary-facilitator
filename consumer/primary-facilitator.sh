@@ -7,6 +7,10 @@
 #
 #   primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <the command
 #                                      that runs this stage locally …>
+#   primary-facilitator.sh run-all [--offload LEVEL] [--priority P] <stage> '<local command>'
+#                                      [<stage> '<local command>' …]
+#                                      several stages of this commit at once, each as `run` would;
+#                                      one verdict line per stage, then the first failing code
 #   primary-facilitator.sh status [--offload LEVEL] [--priority P] [<stage>]
 #                                      one line: where a stage would run right now, and why
 #   primary-facilitator.sh version     this helper's version and the contract it speaks
@@ -235,9 +239,49 @@ cmd_run() {
   exit "$rc"
 }
 
+# run-all: several stages of this commit at once, each decided, run and fallen back as `run`
+# does, in a helper of its own; one verdict line per stage, then the first failing stage's code.
+cmd_run_all() {
+  local self pids='' stages='' rc first=0 stage pid failed=''
+  options "$@"
+  set -- ${REST[@]+"${REST[@]}"}
+  if [ $# -lt 2 ] || [ $(($# % 2)) != 0 ]; then
+    say "usage: primary-facilitator.sh run-all [--offload LEVEL] [--priority new|fix|land] <stage> '<local command>' [<stage> '<local command>' …]"
+    exit "$USAGE"
+  fi
+  self=${BASH_SOURCE[0]}
+  while [ $# -gt 0 ]; do
+    case $1 in '' | *[!A-Za-z0-9_-]*) say "a stage name may hold letters, digits, - and _, not '$1'"; exit "$USAGE" ;; esac
+    case " $stages " in *" $1 "*) say "stage $1 is named twice"; exit "$USAGE" ;; esac
+    stages="$stages $1"
+    shift 2
+  done
+  set -- ${REST[@]+"${REST[@]}"}
+  while [ $# -gt 0 ]; do
+    bash "$self" run ${OFFLOAD_FLAG:+--offload "$OFFLOAD_FLAG"} ${PRIORITY:+--priority "$PRIORITY"} "$1" -- bash -c "$2" &
+    pids="$pids $!"
+    shift 2
+  done
+  # Stopped: each helper says for itself that its run continues on the cluster.
+  # shellcheck disable=SC2086
+  trap 'kill -TERM $pids 2>/dev/null; wait; exit 130' INT TERM
+  # shellcheck disable=SC2086 # names checked above: no spaces, no patterns
+  set -- $stages
+  for pid in $pids; do
+    stage=$1; shift
+    rc=0; wait "$pid" || rc=$?
+    if [ "$rc" = 0 ]; then say "$stage: passed"
+    else say "$stage: failed (exit $rc)"; failed="$failed $stage"; [ "$first" != 0 ] || first=$rc; fi
+  done
+  trap - INT TERM
+  [ -z "$failed" ] || say "failed:$failed"
+  exit "$first"
+}
+
 case ${1:-} in
   run) shift; cmd_run "$@" ;;
+  run-all) shift; cmd_run_all "$@" ;;
   status) shift; cmd_status "$@" ;;
   version) echo "primary-facilitator.sh $KIT_VERSION (contract $CONTRACT)" ;;
-  *) say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …> | status [<stage>] | version"; exit "$USAGE" ;;
+  *) say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …> | run-all [--offload LEVEL] [--priority P] <stage> '<local command>' … | status [<stage>] | version"; exit "$USAGE" ;;
 esac

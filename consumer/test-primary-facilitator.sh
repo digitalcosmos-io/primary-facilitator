@@ -169,6 +169,31 @@ kill -TERM "$helper" 2>/dev/null
 wait "$helper" 2>/dev/null; rc=$?
 expect 130 'interrupted — run unit-abc1234-0f0f0f continues on the cluster: primary-facilitator wait' 'a stopped helper says the run continues and how to reach it'
 
+# Several stages at once: each as `run` would, one verdict line each, the first failing code.
+all() { (cd "$TREE" && env PATH="$PATHS" ${ENVS:-} bash "$HELPER" run-all "$@") >"$OUT" 2>&1; rc=$?; }
+stub 1 true '' 0 0
+ENVS=PRIMARY_FACILITATOR_OFFLOAD=off all one 'exit 0' two 'exit 3' three 'exit 5'
+expect 3 'two: failed (exit 3)' 'run-all exits with the first failing stage, in the order named'
+grep -q 'one: passed' "$OUT" && grep -q 'three: failed (exit 5)' "$OUT" && grep -q 'failed: two three' "$OUT" \
+  && ok 'run-all prints a verdict line per stage and names the failed ones' || bad 'run-all prints a verdict line per stage and names the failed ones'
+all one true two true
+expect 0 'one: passed' 'run-all of committed stages passes when every stage passes'
+[ "$(grep -c ': run .* on the cluster' "$OUT")" = 2 ] && ok 'each stage of run-all goes to the cluster' || bad 'each stage of run-all goes to the cluster'
+stub 1 true '' 0 0 2
+start=$(date +%s); all one true two true three true; took=$(( $(date +%s) - start ))
+[ "$rc" = 0 ] && [ "$took" -lt 5 ] && ok 'run-all runs the stages side by side' || { echo "    (exit $rc, ${took}s)" >>"$OUT"; bad 'run-all runs the stages side by side'; }
+stub 1 true '' 0 0
+all one; expect 95 'usage: primary-facilitator.sh run-all' 'run-all without a command for each stage is a usage error'
+all one true one true; expect 95 'stage one is named twice' 'run-all refuses a stage named twice'
+all 'o ne' true; expect 95 'a stage name may hold' 'run-all refuses a stage name with a space'
+stub 1 true '' 0 0 30
+(cd "$TREE" && exec env PATH="$PATHS" bash "$HELPER" run-all one true two true) >"$OUT" 2>&1 &
+helper=$!
+i=0; until [ "$(grep -c ': run .* on the cluster' "$OUT" 2>/dev/null)" = 2 ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
+kill -TERM "$helper" 2>/dev/null
+wait "$helper" 2>/dev/null; rc=$?
+expect 130 'continues on the cluster' 'a stopped run-all says its runs continue'
+
 # What it is, and where a stage would run.
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" version) >"$OUT" 2>&1; rc=$?
 expect 0 '^primary-facilitator.sh [0-9][0-9.]* (contract 1)$' 'version names the helper and its contract'

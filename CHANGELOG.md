@@ -7,6 +7,9 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **Several stages from one verify command**: the helper's `run-all <stage> '<local command>' …`
+  runs each stage as `run` would, side by side, with one verdict line per stage and
+  the first failing stage's code. Runbook 3 has a stage for a stack and one for a browser.
 - **Where a stage runs, set and shown by one command**: `primary-facilitator policy` says which
   offload level holds for a project on this machine and from where (a call, the session, this
   machine, the manifest, the default); `policy set offload LEVEL|default` gives one machine its
