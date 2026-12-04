@@ -73,6 +73,17 @@ expect 0 'added .*make/primary-facilitator.mk' 'project kit --mk-dir puts the ma
 grep -qx 'PRIMARY_FACILITATOR_HELPER := tools/primary-facilitator/primary-facilitator.sh' "$CO/make/primary-facilitator.mk" ||
   fail "a fragment away from the helper must name the helper's path"
 ok 'and points it at the helper'
+git -C "$CO" rm -q tools/primary-facilitator/primary-facilitator.mk
+sed 's|^include tools/primary-facilitator/primary-facilitator.mk|include make/primary-facilitator.mk|' "$CO/Makefile" >"$OUT.mk" && mv "$OUT.mk" "$CO/Makefile"
+commit 'the fragment kept elsewhere'
+expect 0 'ok    kit primary-facilitator.mk .*make/primary-facilitator.mk, the same as this installation' 'a fragment kept away from the helper reads as current' in_project project audit
+expect 0 'unchanged .*make/primary-facilitator.mk' 'project kit finds a fragment kept elsewhere by itself' in_project project kit --dry-run
+! grep -q 'added' "$OUT" || fail "project kit would put a second fragment beside the helper"
+ok 'and puts no second one beside the helper'
+printf '\n# changed in the project\n' >>"$CO/make/primary-facilitator.mk"
+commit 'a changed fragment'
+expect 0 'WARN  kit primary-facilitator.mk .*make/primary-facilitator.mk differs' 'a fragment changed in the project is still pointed out' in_project project audit
+expect 0 'updated .*make/primary-facilitator.mk' 'and project kit brings it back where it is' in_project project kit
 
 printf '{"env": {"PRIMARY_FACILITATOR_OFFLOAD": "only"}}\n' >"$CO/.claude/settings.local.json"
 printf 'offload = landing\n' | cat - "$CO/.primary-facilitator/project.conf" >"$OUT.conf" && mv "$OUT.conf" "$CO/.primary-facilitator/project.conf"
