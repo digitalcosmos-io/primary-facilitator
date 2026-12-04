@@ -77,11 +77,13 @@ In this order; each is useful without the next.
 4. **Capacity for a size that is not a stage yet.** `capacity --cpus N --memory M [--count K]`:
    how many would fit now, and on which nodes. It answers "does this suite fit one node, or is
    it a pipeline" before anything is declared.
-5. **Everything on the one command.** `primary-facilitator policy` prints what decides a run
-   here and where each value came from: offload level, size policy, this client's limit and
-   runs, the project's priority default. On the primary `policy set <key> <value>` writes the
-   cluster's configuration; on a client it says the setting is the primary's. `run --shards N`
-   overrules the manifest for one call.
+5. **Everything on the one command — built for the level.** `primary-facilitator policy` prints
+   which offload level holds for a project on this machine and where it comes from, each
+   stage's mark, the busy threshold and whether verdicts are reused; `policy set offload
+   LEVEL|default` gives one machine its own level, which the helper reads between the session's
+   variable and the manifest. **Not built:** the size policy, a client's limit and the
+   project's priority default in the same answer; `policy set` for the cluster's own settings;
+   `run --shards N` for one call.
 6. **A division without the dialog.** `pipeline plan --accept` takes the proposal as it stands,
    and `pipeline plan --from-benchmark` sizes services from what was measured. The dialog stays
    for an operator who wants to move things.

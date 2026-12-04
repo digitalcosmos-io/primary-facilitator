@@ -26,8 +26,12 @@ Commands you may call, which only read:
 | `primary-facilitator status` | the runs of this project |
 | `primary-facilitator logs <id>` | the full log of a run, also after it has finished |
 
+`primary-facilitator policy` also only reads: it says which level holds on this machine and where
+it comes from.
+
 Commands you must not call: `primary-facilitator run`, `primary-facilitator wait` and
 `primary-facilitator cancel` (the verify command starts and follows runs, under this project's
-rules), and `kubectl` or `docker` to work around a failed run. Do not edit
+rules), `primary-facilitator policy set` (where stages run on a machine is its operator's
+decision), and `kubectl` or `docker` to work around a failed run. Do not edit
 `.primary-facilitator/project.conf` to make a stage pass: that file describes how this project
 is verified, and changing it is reviewed like any other change to that.

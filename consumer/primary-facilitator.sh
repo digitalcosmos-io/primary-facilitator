@@ -125,8 +125,15 @@ level() {
       *) say "PRIMARY_FACILITATOR_MODE must be auto, local or cluster"; exit "$USAGE" ;;
     esac
   else
-    m=$(manifest offload)
-    if [ -n "$m" ]; then LEVEL=$m FROM="offload = $m in the manifest"; else LEVEL=all FROM='the default'; fi
+    # A level a person set for this machine (primary-facilitator policy set offload …) comes
+    # before the manifest's: it is asked of the installed command, which reads a file and
+    # contacts nothing. No command, or one that knows no policy, sets none.
+    m=$(command -v primary-facilitator >/dev/null 2>&1 && primary-facilitator policy get offload 2>/dev/null || true)
+    if [ -n "$m" ]; then LEVEL=$m FROM="this machine's setting: primary-facilitator policy set offload $m"
+    else
+      m=$(manifest offload)
+      if [ -n "$m" ]; then LEVEL=$m FROM="offload = $m in the manifest"; else LEVEL=all FROM='the default'; fi
+    fi
   fi
   is_level "$LEVEL" || { say "the offload level must be off, landing, heavy, busy, all or only, not '$LEVEL' ($FROM)"; exit "$USAGE"; }
   case $PRIORITY in '' | new | fix | land) ;; *) say "the priority must be new, fix or land, not '$PRIORITY'"; exit "$USAGE" ;; esac

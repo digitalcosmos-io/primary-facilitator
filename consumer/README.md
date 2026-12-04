@@ -50,7 +50,12 @@ The level is the first of these that is set:
 2. `PRIMARY_FACILITATOR_OFFLOAD=LEVEL`, for a session.
 3. `PRIMARY_FACILITATOR_MODE`, the earlier switch: `local` is `off`, `auto` is `all`, `cluster`
    is `only`.
-4. `offload = LEVEL` in the manifest.
+4. The level of this machine: `primary-facilitator policy set offload LEVEL` (`default` takes
+   it away). For a machine that should behave differently from the others without a variable
+   in anyone's settings: a laptop at `off`, a build server at `only`.
+5. `offload = LEVEL` in the manifest.
+
+`primary-facilitator policy` prints which of these holds here, and from where.
 
 A stage says in the manifest where it belongs: `stage.<name>.offload = never` (always local: a
 check shorter than sending it away), `heavy`, or `always` (the cluster at every level but

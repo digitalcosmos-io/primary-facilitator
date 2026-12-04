@@ -444,6 +444,20 @@
     "primary-facilitator:ScriptTest"
    ],
    "source": "docs/runbooks/04-run-a-verification.md"
+  },
+  {
+   "@id": "primary-facilitator:NearestLevelWinsAndIsShown",
+   "@type": "okf:Invariant",
+   "label": "The level set nearest the call decides where a stage runs, and one command says which that is",
+   "rule": "Where a project's stage runs is decided by the first of: --offload on the call, the session's PRIMARY_FACILITATOR_OFFLOAD (or the earlier PRIMARY_FACILITATOR_MODE), the level a person set for this machine (primary-facilitator policy set offload), offload in the project's manifest, and the default all. primary-facilitator policy prints the level that holds and its source, and project audit names a level set for the machine or carried in the session. With no primary-facilitator on the machine the project's local command runs whatever is set. An agent reads the policy and does not set it.",
+   "rationale": "A level forced in a settings file was shown by nothing and outlived the reason it was set; a machine that should differ from the others needs a place to say so that is seen every time someone asks why a stage ran where it did.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:ConsumerHelperSuite",
+    "primary-facilitator:TestCli",
+    "primary-facilitator:CliPf"
+   ],
+   "source": "consumer/README.md"
   }
  ]
 }

@@ -28,6 +28,11 @@ scripts under scripts/, which this command calls.
   primary-facilitator pipeline status         who holds this project's pipelines, and what waits
   primary-facilitator pipeline wait [--ref R] follow the run or request of this commit to its end
   primary-facilitator pipeline cancel [--ref R]  stop it, or take it out of the queue
+  primary-facilitator policy [--json]         what decides where this project's stages run here, and from where
+  primary-facilitator policy set offload LEVEL|default
+                                              this machine's own level for this project (off, landing, heavy,
+                                              busy, all, only), without an environment variable; default: the
+                                              manifest decides again
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
   primary-facilitator project audit [--json]  read-only: what keeps this project's work off the cluster
@@ -523,6 +528,75 @@ def cmd_run(project, flags):
     return code
 
 
+LEVELS = ("off", "landing", "heavy", "busy", "all", "only")
+
+
+def machine_level_file(project):
+    return os.path.join(LOCAL, "state", "policy", f"{project.name}.conf")
+
+
+def machine_level(project):
+    """The offload level a person set for this project on this machine, or None."""
+    return read_conf(machine_level_file(project)).get("offload") or None if project.name else None
+
+
+def cmd_policy(project, flags):
+    """What decides where this project's stages run on this machine, and the one setting a person
+    changes here: the offload level of this machine. Read by the project's helper between the
+    session's variable and the manifest; nothing else is touched, and no cluster is asked."""
+    if not project.name:
+        fail("policy is about a project: run it inside one that has a manifest or a local profile")
+    action = flags[0] if flags and not flags[0].startswith("--") else "show"
+    if action == "get":
+        if flags[1:2] != ["offload"]:
+            fail("usage: primary-facilitator policy get offload")
+        value = machine_level(project)
+        if value:
+            print(value)
+        return 0
+    if action == "set":
+        if flags[1:2] != ["offload"] or len(flags) < 3 or flags[2] not in LEVELS + ("default",):
+            fail("usage: primary-facilitator policy set offload " + "|".join(LEVELS) + "|default")
+        path = machine_level_file(project)
+        if flags[2] == "default":
+            if os.path.exists(path):
+                os.remove(path)
+            print(f"this machine no longer sets a level for {project.name}: the manifest decides")
+        else:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w") as handle:
+                handle.write(f"offload = {flags[2]}\n")
+            print(f"on this machine {project.name} runs at offload {flags[2]}" + (" (the cluster or nothing: no local run when it cannot be used)" if flags[2] == "only" else
+                                                                             " (nothing goes to the cluster)" if flags[2] == "off" else ""))
+        return 0
+    if action != "show":
+        fail("usage: primary-facilitator policy [--json] | policy set offload LEVEL|default | policy get offload")
+    conf = read_conf(project.profile) if project.profile else {}
+    session = os.environ.get("PRIMARY_FACILITATOR_OFFLOAD") or {"local": "off", "auto": "all", "cluster": "only"}.get(os.environ.get("PRIMARY_FACILITATOR_MODE", ""))
+    machine, manifest = machine_level(project), conf.get("offload") or None
+    level, source = (session, "this session's environment") if session else (machine, "this machine (policy set offload)") if machine else \
+        (manifest, "the project's manifest") if manifest else ("all", "the default")
+    answer = {"contract": CONTRACT, "project": project.name,
+              "offload": {"level": level, "from": source, "session": session, "machine": machine, "manifest": manifest, "default": "all"},
+              "stages": {k.split(".")[1]: v for k, v in sorted(conf.items()) if k.startswith("stage.") and k.endswith(".offload")},
+              "busy_load": os.environ.get("PRIMARY_FACILITATOR_BUSY_LOAD") or conf.get("offload_busy_load") or "0.7",
+              "verdict_reuse": os.environ.get("VERDICT_REUSE") or read_conf(os.path.join(LOCAL, "cluster.conf")).get("verdict_reuse") or "passed"}
+    if structured(flags):
+        emit(answer, flags)
+        return 0
+    print(f"project {project.name}: offload {level}, from {source}")
+    print(f"  a call          --offload LEVEL on the helper: overrules everything below")
+    print(f"  this session    {session or '-'}   (PRIMARY_FACILITATOR_OFFLOAD)")
+    print(f"  this machine    {machine or '-'}   (primary-facilitator policy set offload LEVEL|default)")
+    print(f"  the manifest    {manifest or '-'}   (offload = … in {MANIFEST})")
+    print(f"  the default     all")
+    for stage, mark in answer["stages"].items():
+        print(f"  stage {stage}: {mark}")
+    print(f"  busy means a load per core of {answer['busy_load']} or more; a stage that passed for a commit is {'answered from that run' if answer['verdict_reuse'] == 'passed' else 'run again'} (verdict_reuse = {answer['verdict_reuse']})")
+    print("  levels: " + ", ".join(LEVELS) + ". all = the cluster when it is usable, the local command when it is not; only = the cluster or nothing")
+    return 0
+
+
 def need_cluster(project):
     """For commands about runs that already exist: the cluster must answer and the project be
     known, but no test node has to be ready (the lab may be off, the run on the primary)."""
@@ -781,6 +855,10 @@ def audit_rows(project, flags=()):
         forced = sorted(k for k in env if k.startswith("PRIMARY_FACILITATOR_"))
         if forced:
             row("WARN", "forced in settings", f"{settings}: {', '.join(forced)} overrule the manifest for every session; remove them and let offload decide")
+    set_here = machine_level(project)
+    if set_here:
+        row("ok" if set_here in ("all", "only") else "WARN", "level of this machine",
+            f"{set_here}, set with policy set offload; it overrules the manifest on this machine only" + ("" if set_here in ("all", "only") else ": not every stage goes to the cluster here"))
     live = sorted(k for k in ("PRIMARY_FACILITATOR_OFFLOAD", "PRIMARY_FACILITATOR_MODE") if os.environ.get(k))
     if live:
         row("WARN", "forced in this shell", f"{', '.join(f'{k}={os.environ[k]}' for k in live)} overrules the manifest here, also after a settings file stopped setting it; start the session again, or unset it")
@@ -1091,6 +1169,8 @@ def main(argv):
     if command == "doctor":
         code = script("primary.sh", "check").returncode
         return cmd_discover(project, []) or code
+    if command == "policy":
+        return cmd_policy(project, flags)
     if command == "project" and flags[:1] == ["init"]:
         return cmd_project_init(project, flags[1:])
     if command == "project" and flags[:1] == ["audit"]:
