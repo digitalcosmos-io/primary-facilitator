@@ -232,6 +232,9 @@ Added since the first runs, each from something that went wrong for real:
   job's own Docker daemon pulls it through `PRIMARY_FACILITATOR_REGISTRY`. Run for real.
 - **Only the stages a commit needs**: the profile's `changed_stages` command names them and
   `run --changed` (or `STAGES="a b"`) runs those. Tested as a plan.
+- **One verdict per stage and commit**: a stage that passed for a commit is answered from that
+  run and takes no node (`--fresh`, `FRESH=1` or `verdict_reuse = off` to run it again). Tested
+  as a plan and proven on a lab. A run still going is not joined.
 - **A stage cut into shards** (`stage.<name>.shards`) becomes that many jobs, each preferring
   a node the others are not on. The run has one id; `wait`, `logs` and `cancel` on it cover
   every shard, and it passes when all of them pass. Tested as a plan; not yet run by a project.

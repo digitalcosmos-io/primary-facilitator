@@ -318,29 +318,92 @@ ordered_stages() {
   done
 }
 
+# ---- one verdict per stage and commit ---------------------------------------------------
+# A stage that passed for a commit is not run again for it: the answer is the run that passed.
+# Kept as text on the primary, config/local/state/verdicts/<project>/<stage>/<commit>, written
+# when a run passes and read before one is started. Only a pass is kept: a red stage is run
+# again when asked, since the reason to ask again is usually that something was repaired.
+verdict_file() { printf '%s/verdicts/%s/%s/%s' "$STATE" "$PROJECT" "$1" "$2"; }
+# verdict_key STAGE — what a verdict was reached with. Another runner image, or the stage
+# described differently in the profile, and an earlier verdict no longer answers the question.
+verdict_key() {
+  printf '%s\n%s\n%s\n%s\n' "$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)" "$(pget "stage.$1.command")" \
+    "$(pget "stage.$1.shards")" "$(pget "stage.$1.inner_docker")" | cksum | cut -d' ' -f1
+}
+# verdict_reuse — whether an earlier verdict may answer this request: not when the call asks for
+# a new run (FRESH=1), not for the stages of a pipeline run (they test against that run's own
+# stack), and not when the operator turned it off (verdict_reuse = off).
+verdict_reuse() {
+  local mode
+  mode=$(setting VERDICT_REUSE verdict_reuse passed)
+  case $mode in passed | off) ;; *) die "verdict_reuse must be passed or off, not '$mode'" ;; esac
+  [ "${FRESH:-0}" != 1 ] && [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] && [ "$mode" = passed ]
+}
+# verdict_known STAGE SHA — the run that passed this stage of this commit, when that still
+# holds: reached with the same image and stage, and its log is still here to be read.
+verdict_known() {
+  local f run
+  f=$(verdict_file "$1" "$2")
+  [ -f "$f" ] || return 1
+  [ "$(conf_get key "$f")" = "$(verdict_key "$1")" ] || return 1
+  run=$(conf_get run "$f")
+  [ -n "$run" ] || return 1
+  [ -f "$STATE/runs/$PROJECT/$run.log" ] || [ -f "$STATE/runs/$PROJECT/$run-s1.log" ] || return 1
+  printf '%s' "$run"
+}
+# verdict_record STAGE SHA RUN SIZE — a run passed.
+verdict_record() {
+  local f
+  [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 0
+  f=$(verdict_file "$1" "$2")
+  mkdir -p "$(dirname "$f")"
+  printf 'run = %s\nkey = %s\nsize = %s\nended = %s\nfrom = %s\n' "$3" "$(verdict_key "$1")" "${4:--}" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >"$f.new" && mv -f "$f.new" "$f"
+}
+
 # result … — one line per run for a program to read, when PRIMARY_FACILITATOR_RESULT_FILE names a file:
-# run, stage, commit, size, cpus, memory, node, exit code (empty: not waited for), seconds.
+# run, stage, commit, size, cpus, memory, node, exit code (empty: not waited for), seconds, and
+# `reused` when the line is an earlier run's verdict and nothing was started.
 result() {
   [ -n "${PRIMARY_FACILITATOR_RESULT_FILE:-}" ] || return 0
-  local node
-  node=$(kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$node" "$7" "$8" >>"$PRIMARY_FACILITATOR_RESULT_FILE"
+  local node=''
+  # A reused verdict asks nothing of the cluster, which may be off.
+  [ "${9:-}" = reused ] || node=$(kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$node" "$7" "$8" "${9:-}" >>"$PRIMARY_FACILITATOR_RESULT_FILE"
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base
+  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base known
+  local -A passes=() passed_as=() passed_size=()
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
   dir=$(expand_home "$(pget checkout)")
   ref=${REF:-HEAD}
   sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
   order=$(ordered_stages) || exit 1
-  if [ "${WAIT:-1}" = 1 ]; then fans_for_work; trap fans_after_work EXIT; fi
+  # ANSWER_ONLY=1: answer only when every stage asked for has passed for this commit, and
+  # otherwise do nothing and say so with 97. It lets the command answer before it prepares the
+  # project on the cluster, which a verdict that already exists does not need.
+  if [ "${ANSWER_ONLY:-0}" = 1 ]; then
+    verdict_reuse || exit 97
+    for stage in $(printf '%s\n' "$order" | cut -d' ' -f2); do verdict_known "$stage" "$sha" >/dev/null || exit 97; done
+  elif [ "${WAIT:-1}" = 1 ]; then fans_for_work; trap fans_after_work EXIT; fi
   waves=$(printf '%s\n' "$order" | tail -n 1 | cut -d' ' -f1)
   for wave in $(seq 1 "$waves"); do
     # Submit every stage of the wave, so they run side by side; then follow each to its verdict.
     submitted=''
     for stage in $(printf '%s\n' "$order" | awk -v w="$wave" '$1 == w { print $2 }'); do
+      # This stage of this commit has passed before, with this image and this stage: that is
+      # the answer, and no node is taken for it.
+      if verdict_reuse && known=$(verdict_known "$stage" "$sha"); then
+        if dry; then
+          plan @local "nothing (wave $wave of $waves): stage $stage of $(printf '%s' "$sha" | cut -c1-12) passed as run $known on $(conf_get ended "$(verdict_file "$stage" "$sha")"); FRESH=1 starts a new run"
+        else
+          say "[$known] verdict reused: stage $stage of $(printf '%s' "$sha" | cut -c1-12) passed on $(conf_get ended "$(verdict_file "$stage" "$sha")") (asked for by $(conf_get from "$(verdict_file "$stage" "$sha")")). Nothing was started; FRESH=1 (--fresh) starts a new run, and the log is: make test-logs RUN=$known"
+          result "$known" "$stage" "$sha" "$(conf_get size "$(verdict_file "$stage" "$sha")")" '' '' 0 0 reused
+        fi
+        continue
+      fi
       picked=$(pick_size "$stage") || exit 1
       read -r label cpus mem <<<"$picked"
       { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
@@ -388,13 +451,25 @@ cmd_test_run() {
         fi
       fi
       result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
-      if [ "$rc" = 0 ]; then say "[$id] PASSED in $(($(date +%s) - started))s"
+      if [ "$rc" = 0 ]; then
+        say "[$id] PASSED in $(($(date +%s) - started))s"
+        passes[$stage]=$((${passes[$stage]:-0} + 1)) passed_as[$stage]=$id passed_size[$stage]=$label
       else
         say "[$id] FAILED with exit code $rc after $(($(date +%s) - started))s (make test-logs RUN=$id)"
         failed=1
         [ "$first_rc" != 0 ] || first_rc=$rc
       fi
     done <<<"$submitted"
+    # A stage has passed when every job of it has: one for a stage, all the shards of one cut
+    # into shards. That verdict answers the next request for this stage of this commit.
+    for stage in "${!passes[@]}"; do
+      shards=$(pget "stage.$stage.shards")
+      [ "${passes[$stage]}" = "${shards:-1}" ] || continue
+      id=${passed_as[$stage]}
+      [ "${shards:-1}" = 1 ] || id=${id%-s*}
+      verdict_record "$stage" "$sha" "$id" "${passed_size[$stage]}"
+      unset "passes[$stage]"
+    done
     # A stage that failed stops the stages that need it: later waves are not started.
     if [ "$failed" = 1 ]; then
       [ "$wave" = "$waves" ] || say "not started, because an earlier stage failed: $(printf '%s\n' "$order" | awk -v w="$wave" '$1 > w { printf "%s ", $2 }')"
@@ -454,6 +529,15 @@ cmd_test_logs() {
 # a run of one job.
 members() { kc -n "primary-facilitator-$PROJECT" get jobs -l "$LABEL/group=$1" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | sort || true; }
 
+# verdict_of_wait RUN JOB — a run that was submitted and left (WAIT=0) passed while being
+# followed: keep its verdict too. The stage, the size and the commit are read from the job.
+verdict_of_wait() {
+  local stage size sha
+  IFS='|' read -r stage size sha < <(kc -n "primary-facilitator-$PROJECT" get job "$2" -o go-template='{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{index .metadata.annotations "primary-facilitator/ref"}}' 2>/dev/null || true)
+  [ -n "$stage" ] && [ ${#sha} = 40 ] || return 0
+  verdict_record "$stage" "$sha" "$1" "$size"
+}
+
 cmd_test_wait() {
   local rc=0 m all first_rc=0
   need_run
@@ -466,14 +550,17 @@ cmd_test_wait() {
       follow "$m" || rc=$?
       if [ "$rc" = 0 ]; then say "[$m] PASSED"; else say "[$m] FAILED with exit code $rc"; [ "$first_rc" != 0 ] || first_rc=$rc; fi
     done
-    if [ "$first_rc" = 0 ]; then say "[$RUN] PASSED, all $(printf '%s\n' "$all" | wc -l | tr -d ' ') shards"; else say "[$RUN] FAILED with exit code $first_rc"; fi
+    if [ "$first_rc" = 0 ]; then
+      say "[$RUN] PASSED, all $(printf '%s\n' "$all" | wc -l | tr -d ' ') shards"
+      verdict_of_wait "$RUN" "${all%%[[:space:]]*}"
+    else say "[$RUN] FAILED with exit code $first_rc"; fi
     exit "$first_rc"
   fi
   if [ -z "$(pod_of "$RUN")" ] && ! kc -n "primary-facilitator-$PROJECT" get job "$RUN" >/dev/null 2>&1; then
     die "no run $RUN here (see make test-status); a finished run is removed a day after it ends, its log stays: make test-logs RUN=$RUN"
   fi
   follow "$RUN" || rc=$?
-  if [ "$rc" = 0 ]; then say "[$RUN] PASSED"; else say "[$RUN] FAILED with exit code $rc"; fi
+  if [ "$rc" = 0 ]; then say "[$RUN] PASSED"; verdict_of_wait "$RUN" "$RUN"; else say "[$RUN] FAILED with exit code $rc"; fi
   exit "$rc"
 }
 

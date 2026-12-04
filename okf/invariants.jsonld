@@ -431,6 +431,19 @@
     "primary-facilitator:TestOkf"
    ],
    "source": "okf/README.md"
+  },
+  {
+   "@id": "primary-facilitator:OneVerdictPerStageAndCommit",
+   "@type": "okf:Invariant",
+   "label": "A stage that passed for a commit is not run again for it",
+   "rule": "A request for a stage of a commit that has passed is answered from the run that passed: one line names it, the exit code is 0, the structured answer says reused, and no node is taken. It holds only while the runner image and the stage (its command, its shards, whether it starts containers) are as they were and the run's log is still kept. Only a pass is kept; a red stage is run again. A call asks for a new run with --fresh (FRESH=1), the operator turns reuse off with verdict_reuse = off, and the stages of a pipeline run are never answered from an earlier verdict, since they test against that run's own stack.",
+   "rationale": "Several sessions and the steps of one landing ask for the same stage of the same commit; each repeat cost a node for the length of the stage and told nobody anything. A verdict reached with another image or another stage would answer a different question, and a red one is asked about again precisely because something was repaired.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestTestRun",
+    "primary-facilitator:ScriptTest"
+   ],
+   "source": "docs/runbooks/04-run-a-verification.md"
   }
  ]
 }

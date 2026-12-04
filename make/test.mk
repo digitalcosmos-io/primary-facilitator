@@ -10,7 +10,7 @@ test-logs: ## The log of a run: RUN=<id> [PROJECT=…]
 test-queue: ## Free capacity per node; running, pending, passed and failed runs per project; why a run waits
 	@scripts/test.sh queue
 
-test-run: ## Run a commit's stages on the cluster and wait for the verdict [REF=HEAD STAGE=… STAGES="a b" SIZE=… PRIORITY=new|fix|land WAIT=0 ON_PRIMARY=1 PROJECT=…]
+test-run: ## Run a commit's stages on the cluster and wait for the verdict [REF=HEAD STAGE=… STAGES="a b" SIZE=… PRIORITY=new|fix|land WAIT=0 FRESH=1 ON_PRIMARY=1 PROJECT=…]
 	@scripts/test.sh run
 
 test-status: ## Runs of a project: stage, size, state, node, duration [PROJECT=…]

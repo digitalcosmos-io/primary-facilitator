@@ -61,6 +61,17 @@ echo 'primary-facilitator/example-project-runner:abc123' >"$PRIMARY_FACILITATOR_
 expect 0 'stage unit of' 'primary-facilitator run --dry-run prints the job it would submit' in_project run unit --dry-run
 grep -q "PRIMARY_FACILITATOR_REF, value: \"$(git -C "$CO" rev-parse HEAD)\"" "$OUT" || fail "the run does not test the current commit"
 ok 'the run is for the commit of the directory it was started in'
+# One verdict per stage and commit, as a program sees it.
+SHA=$(git -C "$CO" rev-parse HEAD)
+mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts/example-project/unit" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/runs/example-project"
+KEY=$(printf '%s\n%s\n%s\n%s\n' 'primary-facilitator/example-project-runner:abc123' "$(sed -n 's/^stage\.unit\.command = //p' "$CO/.primary-facilitator/project.conf")" '' '' | cksum | cut -d' ' -f1)
+printf 'run = unit-abc1234-0a0b0c\nkey = %s\nsize = small\nended = 2026-01-01T10:00:00Z\nfrom = primary\n' "$KEY" >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts/example-project/unit/$SHA"
+: >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/runs/example-project/unit-abc1234-0a0b0c.log"
+expect 0 '"reused": true' 'run --json answers from the run that passed, and says so' in_project run unit --json
+grep -q '"run": "unit-abc1234-0a0b0c"' "$OUT" && grep -q '"verdict": "passed"' "$OUT" && grep -q '"exit_code": 0' "$OUT" || fail "the reused verdict is not the earlier run's"
+ok 'the answer names the earlier run, passed, exit 0'
+expect 0 'stage unit of' 'run --fresh starts a new run' in_project run unit --fresh --dry-run
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
 expect 95 'names no changed_stages command' 'run --changed needs the project to say what a commit touches' in_project run --changed --dry-run
 git -C "$CO" checkout -q -- . 2>/dev/null || true
 sed -i.bak 's|^changed_stages =.*|changed_stages = printf "integration\\n"|' "$M" && rm -f "$M.bak"

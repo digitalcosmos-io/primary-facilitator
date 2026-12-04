@@ -33,8 +33,18 @@ fails, the stages waiting on that round are not started, and the command says wh
 are not on when there is room. The run has one id; its shards are `<id>-s1`, `-s2` …. `wait`,
 `logs` and `cancel` on the id cover all of them, and the run passes when every shard passes.
 
-**Asking twice runs twice.** A second `run` of a stage and commit that is running, or that has
-a verdict, starts another run: nothing joins them yet (`docs/filling-the-cluster.md`). Before
+**A stage that passed for a commit is not run again for it.** The second request prints
+`[<run>] verdict reused: …`, exits 0 at once and takes no node; `--json` carries
+`"reused": true` and the earlier run's id, and `primary-facilitator logs <run>` is its log. It holds
+while the runner image and the stage are as they were and the log is kept, so a rebuilt image
+or an edited stage runs again by itself. A red stage always runs again. To insist:
+
+```sh
+primary-facilitator run <stage> --fresh            # a new run although one passed (FRESH=1 with make test-run)
+```
+
+`verdict_reuse = off` in `config/local/cluster.conf` turns it off for every project. A run that
+is still going is not joined yet: asking for its stage again starts a second one, so before
 repeating a verify that was cut off, read `primary-facilitator status`; the run went on.
 
 The first run after the profile or the runner changed rebuilds and pushes the image first; that

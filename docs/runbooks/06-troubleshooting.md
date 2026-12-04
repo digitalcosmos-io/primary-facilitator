@@ -25,6 +25,7 @@ By symptom. Each entry was met for real unless marked otherwise; the story behin
 | Nothing is printed at all, and `status` shows no new run | The command the session ran does not go through the helper | `primary-facilitator project audit` in the project lists every verification target that starts containers without it (runbook 3, stage E) |
 | A run refuses with 94 where a local run was expected, and no settings file sets a level | `PRIMARY_FACILITATOR_MODE` or `PRIMARY_FACILITATOR_OFFLOAD` is in the environment of a session started while a settings file still set it; removing it from the file does not reach a running session | Start the session again; `env \| grep PRIMARY_FACILITATOR_` in it shows the value |
 | The cluster ran nothing for hours while one machine was busy | The branches under test were cut before the project's trunk sent its stages away, or the suites that load the machine start containers and have no stage | Bring the trunk into the branch; a stage with `inner_docker = 1` for the suite (runbook 3, stage C) |
+| A run answers `verdict reused` and you wanted it run again (a flaky pass, a change outside the commit) | The stage passed for this commit before, with this image and this stage | `primary-facilitator run <stage> --fresh`; for good, `verdict_reuse = off` in `cluster.conf` |
 | A suite is as slow on a node as it was locally | Its container keeps a limit and a worker count written for a small machine | Make both follow `PRIMARY_FACILITATOR_CPUS` (`docs/findings/a-consuming-session-observed.md`) |
 
 ## The registry does not answer
