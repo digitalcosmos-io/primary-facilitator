@@ -363,6 +363,36 @@ verdict_record() {
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >"$f.new" && mv -f "$f.new" "$f"
 }
 
+# ---- one run per stage and commit while it is going --------------------------------------
+# A request for a stage of a commit that is being run already, with the same image and stage,
+# follows that run instead of starting another. Kept next to the verdicts as
+# config/local/state/going/<project>/<stage>/<commit>: the run's id, its jobs and its size,
+# written at submission; the cluster says whether those jobs are still going.
+going_file() { printf '%s/going/%s/%s/%s' "$STATE" "$PROJECT" "$1" "$2"; }
+# going_record STAGE SHA RUN SIZE CPUS MEM JOBS…
+going_record() {
+  local f stage=$1 sha=$2 run=$3 size=$4 cpus=$5 mem=$6
+  [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 0
+  shift 6
+  f=$(going_file "$stage" "$sha")
+  mkdir -p "$(dirname "$f")"
+  printf 'run = %s\njobs = %s\nkey = %s\nsize = %s\ncpus = %s\nmemory = %s\n' "$run" "$*" "$(verdict_key "$stage")" "$size" "$cpus" "$mem" >"$f.new" && mv -f "$f.new" "$f"
+}
+# going_known STAGE SHA — the run of this stage and commit whose jobs are all still going.
+going_known() {
+  local f job state
+  f=$(going_file "$1" "$2")
+  [ -f "$f" ] || return 1
+  [ "$(conf_get key "$f")" = "$(verdict_key "$1")" ] || return 1
+  [ -n "$(conf_get jobs "$f")" ] || return 1
+  for job in $(conf_get jobs "$f"); do
+    # A job that is gone, or that has succeeded or failed, is not going.
+    state=$(kc -n "primary-facilitator-$PROJECT" get job "$job" -o jsonpath='{.metadata.name}|{.status.succeeded}{.status.failed}' 2>/dev/null) || return 1
+    [ "$state" = "$job|" ] || return 1
+  done
+  conf_get run "$f"
+}
+
 # result … — one line per run for a program to read, when PRIMARY_FACILITATOR_RESULT_FILE names a file:
 # run, stage, commit, size, cpus, memory, node, exit code (empty: not waited for), seconds, and
 # `reused` when the line is an earlier run's verdict and nothing was started.
@@ -375,7 +405,7 @@ result() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base known
+  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base known f jobs
   local -A passes=() passed_as=() passed_size=()
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
@@ -409,6 +439,21 @@ cmd_test_run() {
         fi
         continue
       fi
+      # The same stage of the same commit is running now: follow that run, start nothing.
+      if verdict_reuse && known=$(going_known "$stage" "$sha"); then
+        if dry; then plan @local "nothing (wave $wave of $waves): stage $stage of $(printf '%s' "$sha" | cut -c1-12) is running as $known, which this request would follow; FRESH=1 starts another"; continue; fi
+        f=$(going_file "$stage" "$sha")
+        label=$(conf_get size "$f") cpus=$(conf_get cpus "$f") mem=$(conf_get memory "$f")
+        say "[$known] joined: stage $stage of $(printf '%s' "$sha" | cut -c1-12) is running already as this run; nothing was started (FRESH=1, --fresh, starts another)"
+        if [ "${WAIT:-1}" != 1 ]; then result "$known" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
+        SHARD=1
+        for id in $(conf_get jobs "$f"); do
+          submitted="$submitted$id $stage $label $cpus $mem $SHARD joined
+"
+          SHARD=$((SHARD + 1))
+        done
+        continue
+      fi
       picked=$(pick_size "$stage") || exit 1
       read -r label cpus mem <<<"$picked"
       { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
@@ -419,15 +464,18 @@ cmd_test_run() {
       GROUP=''
       base=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
       [ "${shards:-1}" = 1 ] || GROUP=$base
+      jobs=''
       for SHARD in $(seq 1 "${shards:-1}"); do
         id=$base
         [ -z "$GROUP" ] || id=$base-s$SHARD
+        jobs="$jobs $id"
         if dry; then
           plan @local "kubectl apply   (wave $wave of $waves, run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards") at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
           manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
           continue
         fi
         manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
+        [ "$SHARD" != "${shards:-1}" ] || going_record "$stage" "$sha" "${GROUP:-$id}" "$label" "$cpus" "$mem" $jobs
         say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards"), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
         if [ "${WAIT:-1}" != 1 ]; then [ -n "$GROUP" ] && [ "$SHARD" != "$shards" ] || result "${GROUP:-$id}" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
         submitted="$submitted$id $stage $label $cpus $mem $SHARD
@@ -435,10 +483,25 @@ cmd_test_run() {
       done
     done
     started=$(date +%s)
-    while read -r id stage label cpus mem SHARD; do
+    while read -r id stage label cpus mem SHARD joined; do
       [ -n "$id" ] || continue
       rc=0
       follow "$id" || rc=$?
+      # A joined run killed for memory is submitted again by whoever started it: follow that one.
+      if [ "$ENDED" = out-of-memory ] && [ "$joined" = joined ]; then
+        known=''
+        for _ in $(seq 1 30); do
+          known=$(going_known "$stage" "$sha") && [ "$known" != "$id" ] && break
+          known=''; sleep 2
+        done
+        if [ -n "$known" ]; then
+          f=$(going_file "$stage" "$sha")
+          id=$known label=$(conf_get size "$f") cpus=$(conf_get cpus "$f") mem=$(conf_get memory "$f")
+          say "[$id] following the run submitted again at size $label"
+          rc=0; follow "$id" || rc=$?
+        fi
+        ENDED=''
+      fi
       # Out of memory is about the size, not the code: one more try at the next size up, unless
       # the size was asked for by name or there is none larger.
       if [ "$ENDED" = out-of-memory ]; then
@@ -448,6 +511,7 @@ cmd_test_run() {
           read -r label cpus mem <<<"$larger"
           id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
           manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
+          going_record "$stage" "$sha" "$id" "$label" "$cpus" "$mem" "$id"
           say "[$id] submitted again at size $label ($cpus CPU / $mem)"
           rc=0
           follow "$id" || rc=$?

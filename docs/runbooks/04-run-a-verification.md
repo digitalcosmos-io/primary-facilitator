@@ -43,9 +43,12 @@ or an edited stage runs again by itself. A red stage always runs again. To insis
 primary-facilitator run <stage> --fresh            # a new run although one passed (FRESH=1 with make test-run)
 ```
 
-`verdict_reuse = off` in `config/local/cluster.conf` turns it off for every project. A run that
-is still going is not joined yet: asking for its stage again starts a second one, so before
-repeating a verify that was cut off, read `primary-facilitator status`; the run went on.
+`verdict_reuse = off` in `config/local/cluster.conf` turns it off for every project. **A run that
+is still going is joined.** Asking for a stage of a commit while a run of it, with the same
+runner image and stage, is still going prints `[<run>] joined: …`, starts nothing and follows
+that run to its verdict; `--json` carries its id. `--fresh` starts another beside it. A verify
+that was cut off can therefore simply be repeated. If the joined run is killed for memory, the
+request that started it submits it again at the next size up and the joined request follows that.
 
 The first run after the profile or the runner changed rebuilds and pushes the image first; that
 takes a minute or two and is printed.
