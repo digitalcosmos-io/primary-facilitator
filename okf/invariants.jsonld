@@ -418,6 +418,19 @@
     "primary-facilitator:CliPf"
    ],
    "source": "docs/runbooks/03-integrate-a-project.md"
+  },
+  {
+   "@id": "primary-facilitator:EveryLoopSaysWhatStopsIt",
+   "@type": "okf:Invariant",
+   "label": "A workflow that loops says, on a step of the loop, what stops it",
+   "rule": "An okf:Workflow is a dag or cyclic. A dag reaches no step twice. In a cyclic one every loop passes a step that carries a stop: the condition that ends the loop and what happens then. A workflow starts at one of its steps, reaches every step from there, follows only its own steps and has a step that ends it.",
+   "rationale": "A retry or a fix-and-verify round without a stated end runs until something outside it gives out: a node's hour, an operator's patience, an agent's budget. Written where the loop is, the end is seen by whoever reads or walks the workflow.",
+   "mechanism": "gate + test",
+   "enforcedBy": [
+    "primary-facilitator:ScriptCheckOkf",
+    "primary-facilitator:TestOkf"
+   ],
+   "source": "okf/README.md"
   }
  ]
 }

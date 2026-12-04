@@ -38,6 +38,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `docs/runbooks/` | step-by-step procedures for an operator: set up, machines, integrate a project, run, power, troubleshooting |
 | `docs/integration.md` | provider and consumer: discovery, the interface, the manifest in the project |
 | `okf/`, `runners/okf/`, `config/okf/` | the repository as a knowledge graph (JSON-LD); `okf/README.md` is the map |
+| `okf/workflows.jsonld`, `make dev-workflow` | the procedures as graphs of steps: what follows what, what fans out, what stops each loop; `/dd-workflow` walks one |
 | `docs/earlier-design/architecture.md` | vocabulary, and the earlier shape (a session on every node) |
 | `docs/earlier-design/dispatch-model.md` | how the control node surveys, picks, assigns and lands work |
 | `docs/implementation-plan.md` | build order, stage by stage, with the make commands each stage adds and its state |
@@ -96,6 +97,10 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 - The facilitator provides resources and never orchestrates a project: no command here chooses
   work, reads a backlog or assumes a project's workflow (`docs/integration.md`).
 - Claude commands kept in this repository (`.claude/commands/`) are named with the prefix `dd-`.
+- **A procedure with a fork or a loop is a workflow in the graph** (`okf/workflows.jsonld`), and
+  a loop carries its `stop` on one of its steps; the gate refuses one without. Before a
+  multi-step task here, print its workflow (`make dev-workflow NAME=…`) and follow it; when a
+  `stop` is reached, stop and report, do not go round again.
 - Shell scripts: `set -euo pipefail`, pass `shellcheck`, support `--dry-run` where they change a host.
 - Keep docs short and current; when a decision in `docs/roadmap.md` → "Open decisions" is made,
   move it into `docs/earlier-design/architecture.md` and delete it from the list.
