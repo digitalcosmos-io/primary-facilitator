@@ -246,7 +246,8 @@ Added since the first runs, each from something that went wrong for real:
 
 - **A cache of the public image registry**, optional: `image_cache_port` in the cluster
   configuration makes `cluster-registry` run it on the primary; a job's Docker daemon and each
-  node's runtime ask it first and fall back to the public registry. Tested as a plan.
+  node's runtime ask it first and fall back to the public registry. In use on a lab: the nodes'
+  runtimes and the jobs' Docker daemons pull the images of a project's stages through it.
 - **A primary that changed network says so**: `discover`, the other commands and
   `cluster-status` name the lost address instead of "the cluster does not answer". Met for real.
 

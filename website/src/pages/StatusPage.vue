@@ -127,8 +127,8 @@ const parts = [
   },
   {
     part: 'A cache of public images on the primary',
-    state: 'written',
-    note: 'Optional. Not yet used by a real job.',
+    state: 'proven',
+    note: "Every node and every job's own Docker daemon pull public images through it, so one is downloaded once for the whole lab.",
   },
   {
     part: 'Measuring machines: survey and benchmark, used when dividing a stack',
