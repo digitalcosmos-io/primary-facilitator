@@ -21,16 +21,18 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | Preparing the primary, enrolling lab machines over SSH | done |
 | Forming the cluster, the image registry, priorities | done; removing a node or the cluster is written, not yet run for real |
 | Registering a project, checking it against the contract | done |
-| The runner image and verification stages as jobs, sized by free capacity | done for stages that need no project stack |
+| The runner image and verification stages as jobs, sized by free capacity | done for stages that need no project stack; a stage cut into shards spreads over machines under one run id |
+| A stage that passed for a commit is answered from that run, not run again | done on a lab; a run that is still going is not joined yet |
 | `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
-| The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | done: a first project runs a stage through it on the cluster |
+| The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | done: a first project runs its gates through it on the cluster, from the primary and from a second machine; `project kit` keeps its copy current and `project audit` names what still runs locally |
 | Pipelines: a project's stack divided among the machines, service by service | done with a demonstration stack; a stack of a project's own images has not run yet |
 | A pipeline claimed while it is used; a run that belongs to the primary, with status, wait, logs, cancel and a time limit | written; tested against a cluster that is a script; not yet run on a lab. A queue per project: wait in turn, first free pipeline, one run per commit; asked for with `primary-facilitator pipeline request`, from a client too. For the length of a run the pipeline's nodes take nothing else, and its test jobs stay on them |
 | A cache of public images on the primary | written; optional, not yet used by a real job |
 | Measuring machines (survey, benchmark), used when dividing a stack | done; network speed between machines is not measured yet |
 | Fan control around work, and a table of real usage (`make cluster-usage`) | done; fans on Apple hardware only, raising them automatically around a run is written |
-| Operator machines as clients of the primary, sessions in tmux, moving the primary (`client-*`, `session-*`, `primary-restore`) | written, with a limit on runs per client; tested over a real SSH connection to a disposable host; not yet run between two machines of a lab |
-| A first project running its full verification on the cluster | its first stage passes on the cluster; the full test stack does not run there yet |
+| Operator machines as clients of the primary, sessions in tmux, moving the primary (`client-*`, `session-*`, `primary-restore`) | clients: run between two machines of a lab. The limit on runs per client, sessions and moving the primary: written, tested over a real SSH connection to a disposable host |
+| A first project running its full verification on the cluster | its gates run on the cluster by themselves, several commits side by side on different machines; its suites that start containers and its full test stack do not run there yet |
+| This repository's own procedures as workflow graphs (`make dev-workflow`) | done: steps, what fans out, and what stops each loop; the graph gate refuses a loop without a stop |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).
 The repository as a graph: [okf/](okf/README.md).

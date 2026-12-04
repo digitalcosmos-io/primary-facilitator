@@ -93,7 +93,12 @@ const parts = [
   {
     part: 'Verification stages as jobs, sized by free capacity',
     state: 'proven',
-    note: 'For stages that need no project stack.',
+    note: 'For stages that need no project stack. A stage cut into shards spreads over machines under one run id.',
+  },
+  {
+    part: 'A stage that passed for a commit is answered from that run, not run again',
+    state: 'proven',
+    note: 'A run that is still going is not joined yet.',
   },
   {
     part: 'The command a project uses: discovery, capacity, runs',
@@ -102,13 +107,13 @@ const parts = [
   },
   {
     part: 'A record per project of what runs reserved against what they used',
-    state: 'written',
-    note: 'Text kept on the primary, read with one command; a stage can lean to the machine measured fastest. First real runs are being recorded.',
+    state: 'proven',
+    note: 'Text kept on the primary, read with one command, which also names a size that reserves far more than its runs used. A stage can lean to the machine measured fastest.',
   },
   {
     part: 'The kit a project copies, with its fall-back to local runs',
     state: 'proven',
-    note: 'A first project runs a stage through it on the cluster.',
+    note: 'A first project runs its gates through it on the cluster, from the primary and from a second machine. One command keeps its copy current, another names what still runs locally.',
   },
   {
     part: 'Pipelines: a stack divided among machines',
@@ -136,14 +141,24 @@ const parts = [
     note: 'Fans on Apple hardware only; raising them automatically around a run is written.',
   },
   {
-    part: 'Operator machines as clients, sessions that outlive a terminal, a primary that can move',
+    part: 'Operator machines as clients of the primary',
+    state: 'proven',
+    note: 'Run between two machines of a lab.',
+  },
+  {
+    part: 'A limit on runs per client, sessions that outlive a terminal, a primary that can move',
     state: 'written',
-    note: 'Tested over a real SSH connection to a disposable host; not yet run between two machines of a lab.',
+    note: 'Tested over a real SSH connection to a disposable host.',
   },
   {
     part: 'A first project running its full verification on the cluster',
     state: 'written',
-    note: 'Its first stage passes on the cluster. The full test stack does not run there yet.',
+    note: 'Its gates run on the cluster by themselves, several commits side by side on different machines. Its suites that start containers and its full test stack do not run there yet.',
+  },
+  {
+    part: "The repository's own procedures as workflow graphs",
+    state: 'proven',
+    note: 'Steps, what fans out, and what stops each loop. The graph gate refuses a loop without a stop.',
   },
 ];
 

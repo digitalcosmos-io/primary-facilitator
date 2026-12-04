@@ -90,6 +90,9 @@ make project-capacity
 primary-facilitator discover
 primary-facilitator run unit
 primary-facilitator run --changed    <span class="dc-code__mute"># only the stages this commit needs</span>
+primary-facilitator run unit --fresh <span class="dc-code__mute"># again, although it passed for this commit</span>
+primary-facilitator project kit      <span class="dc-code__mute"># put the helper into the project, or update it</span>
+primary-facilitator project audit    <span class="dc-code__mute"># what still keeps its work off the cluster</span>
 primary-facilitator benchmark        <span class="dc-code__mute"># what runs reserved against what they used</span></pre>
         </div>
       </div>

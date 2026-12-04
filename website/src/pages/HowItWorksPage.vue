@@ -150,11 +150,15 @@ const parts = [
   },
   {
     title: 'A size',
-    text: 'Each stage declares the sizes it can run at. A run gets the largest that fits what is free and is told what it got, so the suite can pick its worker count.',
+    text: 'Each stage declares the sizes it can run at. A run gets the largest that fits what is free and is told what it got, so the suite can pick its worker count. A stage that starts containers is also told what its own Docker daemon has, and may have a time limit of its own.',
   },
   {
     title: 'Waves and shards',
     text: 'Stages that do not need each other start together. A stage can be cut into shards: the same command as several jobs side by side, each told which part it is.',
+  },
+  {
+    title: 'One verdict per commit',
+    text: 'A stage that passed for a commit is not run again for it: the next request is answered from that run in a second and takes no machine. Another runner image or an edited stage runs again by itself, a red stage always does, and one flag insists on a new run.',
   },
   {
     title: 'An operator machine',

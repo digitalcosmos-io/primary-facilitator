@@ -310,7 +310,9 @@ expect fail 'no request' 'cancelling a request that is not there says so' make -
 # for the first.
 echo applied >"$L/pipelines/pipeline-2.tfstate"
 rm -f "$L/hang"
-i=0; until [ -d "$L/pipelines/pipeline-2.claim" ] || ls "$L/pipelines/pipeline-2/runs"/*.result >/dev/null 2>&1 || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
+# Up to a minute: the request looks again every few seconds, and on a loaded machine twenty
+# seconds were not always enough.
+i=0; until [ -d "$L/pipelines/pipeline-2.claim" ] || ls "$L/pipelines/pipeline-2/runs"/*.result >/dev/null 2>&1 || [ "$i" -ge 300 ]; do sleep 0.2; i=$((i + 1)); done
 ls "$L/pipelines/pipeline-2/runs"/*"$T2"* >/dev/null 2>&1 || fail "the waiting request did not take the second pipeline when it came free"
 ok 'a waiting request takes whichever pipeline of the project is free first'
 i=0; until ls "$L/pipelines/pipeline-2/runs"/*.result >/dev/null 2>&1 || [ "$i" -ge 150 ]; do sleep 0.2; i=$((i + 1)); done
