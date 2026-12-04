@@ -7,6 +7,19 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **Where a stage runs, set and shown by one command**: `primary-facilitator policy` says which
+  offload level holds for a project on this machine and from where (a call, the session, this
+  machine, the manifest, the default); `policy set offload LEVEL|default` gives one machine its
+  own level, read by the helper. `project audit` names a level set for the machine or carried in
+  a session's environment.
+- **One verdict per stage and commit**: a stage that passed for a commit is answered from that
+  run and takes no node (`--fresh`, `verdict_reuse = off`). Run on a lab. A run still going is
+  not joined.
+- **Stages that start containers**: `stage.<name>.timeout_minutes`; the job is told what its own
+  Docker daemon has (`PRIMARY_FACILITATOR_DOCKER_CPUS`, `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB`).
+- **Measurements**: `benchmark` names a size that reserves far more than its runs used.
+- **This repository's procedures as workflow graphs** (`okf/workflows.jsonld`, `make dev-workflow`):
+  the graph gate refuses a loop that does not say what stops it.
 - **Cluster**: `primary-*`, `node-*` and `cluster-*` commands take a list of machines from
   password SSH to a k3s cluster with an image registry and priority classes. Power off, reboot
   and resume of the nodes. Removing a node or the cluster is written and not yet run for real.

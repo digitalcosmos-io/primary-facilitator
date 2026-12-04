@@ -72,6 +72,18 @@ grep -q '"run": "unit-abc1234-0a0b0c"' "$OUT" && grep -q '"verdict": "passed"' "
 ok 'the answer names the earlier run, passed, exit 0'
 expect 0 'stage unit of' 'run --fresh starts a new run' in_project run unit --fresh --dry-run
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
+# The level of this machine, set and shown by one command.
+expect 0 'offload .*, from the ' 'policy says which level holds here and where it comes from' in_project policy
+expect 0 'runs at offload busy' 'policy set offload sets the level of this machine' in_project policy set offload busy
+expect 0 '^busy$' 'policy get offload prints it, for the helper' in_project policy get offload
+expect 0 'offload busy, from this machine' 'and policy names this machine as its source' in_project policy
+PRIMARY_FACILITATOR_OFFLOAD=off expect 0 'offload off, from this session' 'a level in the session comes first' in_project policy
+expect 0 '"machine": "busy"' 'policy --json carries every source' in_project policy --json
+expect any 'level of this machine .*busy' 'project audit names a level set for this machine' in_project project audit
+expect 95 'usage: primary-facilitator policy set offload' 'an unknown level is refused' in_project policy set offload sometimes
+expect 0 'no longer sets a level' 'policy set offload default gives the decision back to the manifest' in_project policy set offload default
+[ -z "$(in_project policy get offload)" ] || fail "the level of this machine is still set"
+ok 'and nothing is set afterwards'
 expect 95 'names no changed_stages command' 'run --changed needs the project to say what a commit touches' in_project run --changed --dry-run
 git -C "$CO" checkout -q -- . 2>/dev/null || true
 sed -i.bak 's|^changed_stages =.*|changed_stages = printf "integration\\n"|' "$M" && rm -f "$M.bak"

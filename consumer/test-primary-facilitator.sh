@@ -31,6 +31,7 @@ case "\$1" in
   discover) printf '%s\n%s\n%s\n' '$1' '$2' '$3'; [ '$2' = true ] || exit 94 ;;
   run) [ '$4' = 0 ] || exit $4; echo unit-abc1234-0f0f0f ;;
   wait) sleep ${6:-0}; echo "stub followed run \$2 on the cluster"; exit $5 ;;
+  policy) cat "$BIN/machine-level" 2>/dev/null; exit 0 ;;
 esac
 STUB
   chmod 755 "$BIN/primary-facilitator"
@@ -130,6 +131,13 @@ offload; expect 0 'offload is heavy (offload = heavy in the manifest)' 'the mani
 ENVS=PRIMARY_FACILITATOR_OFFLOAD=all offload; on_cluster 'the environment overrules the manifest'
 ENVS=PRIMARY_FACILITATOR_OFFLOAD=all offload --offload off; expect 0 'local-run' 'the call overrules the environment'
 ENVS=PRIMARY_FACILITATOR_MODE=auto offload; on_cluster 'the earlier switch still works and overrules the manifest'
+# A level a person set for this machine, asked of the installed command: after the session's,
+# before the manifest's.
+echo landing >"$BIN/machine-level"
+offload; expect 0 "offload is landing (this machine's setting: primary-facilitator policy set offload landing)" 'a level set for this machine overrules the manifest'
+ENVS=PRIMARY_FACILITATOR_OFFLOAD=all offload; on_cluster 'and the session overrules the machine'
+rm "$BIN/machine-level"
+offload; expect 0 'offload is heavy (offload = heavy in the manifest)' 'without one the manifest decides again'
 manifest 'offload = all' 'stage.unit.offload = never'
 offload; expect 0 'running locally (stage.unit.offload = never)' 'a stage marked never stays local at level all'
 ENVS=PRIMARY_FACILITATOR_OFFLOAD=only offload; expect 0 'stage.unit.offload = never' 'and when the session asks for only'

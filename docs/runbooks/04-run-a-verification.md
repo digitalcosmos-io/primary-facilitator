@@ -50,6 +50,25 @@ repeating a verify that was cut off, read `primary-facilitator status`; the run 
 The first run after the profile or the runner changed rebuilds and pushes the image first; that
 takes a minute or two and is printed.
 
+## Where a project's stages run on this machine
+
+A project's verify command decides by its **offload level**: `all` (the default) is the cluster
+when it is usable and the project's local command when it is not; `off` is always local; `only`
+is the cluster or nothing. In the project:
+
+```sh
+primary-facilitator policy                         # which level holds here, and from where
+primary-facilitator policy set offload off         # this machine never uses the cluster for this project
+primary-facilitator policy set offload only        # this machine never runs it locally
+primary-facilitator policy set offload default     # the project's manifest decides again
+PRIMARY_FACILITATOR_OFFLOAD=off <the verify command>   # one session or one command only
+```
+
+The nearest setting wins: a call, then the session, then this machine, then the manifest. With no
+`primary-facilitator` installed at all, the project's command runs locally whatever is set: the
+helper it copied needs nothing from this repository to do that. `project audit` shows a level
+set for the machine, so it is not forgotten.
+
 ## When the lab is off
 
 `primary-facilitator discover` then says "not usable: no test node is ready", and a project's
