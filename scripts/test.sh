@@ -64,6 +64,16 @@ prefers_affinity() {
     }'
 }
 
+# affinity STAGE — the job's affinity: the nodes the stage prefers, and for the shards of one run
+# (GROUP set), a preference for a node no other shard of the run is on, so they spread out.
+affinity() {
+  local nodes
+  nodes=$(prefers_affinity "$1")
+  [ -n "$nodes" ] || [ -n "${GROUP:-}" ] || return 0
+  if [ -n "$nodes" ]; then printf '%s\n' "$nodes"; else printf '      affinity:\n'; fi
+  [ -z "${GROUP:-}" ] || printf '        podAntiAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:\n            - weight: 100\n              podAffinityTerm: {topologyKey: kubernetes.io/hostname, labelSelector: {matchLabels: {%s/group: "%s"}}}\n' "$LABEL" "$GROUP"
+}
+
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
@@ -102,14 +112,14 @@ kind: Job
 metadata:
   name: $id
   namespace: $ns
-  labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label", $LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}"$([ -z "${PRIMARY_FACILITATOR_PIPELINE_RUN:-}" ] || printf ', %s/pipeline-run: "%s"' "$LABEL" "$PRIMARY_FACILITATOR_PIPELINE_RUN")}
+  labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label", $LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}"$([ -z "${GROUP:-}" ] || printf ', %s/group: "%s"' "$LABEL" "$GROUP")$([ -z "${PRIMARY_FACILITATOR_PIPELINE_RUN:-}" ] || printf ', %s/pipeline-run: "%s"' "$LABEL" "$PRIMARY_FACILITATOR_PIPELINE_RUN")}
   annotations: {$LABEL/ref: "$ref", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
 spec:
   backoffLimit: 0
   ttlSecondsAfterFinished: $((ttl * 3600))
   template:
     metadata:
-      labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/run: "$id", $LABEL/size: "$label"}
+      labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/run: "$id", $LABEL/size: "$label"$([ -z "${GROUP:-}" ] || printf ', %s/group: "%s"' "$LABEL" "$GROUP")}
       annotations: {$LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
     spec:
       restartPolicy: Never
@@ -129,7 +139,7 @@ else
   fi
   [ -z "$node_label" ] || printf '        %s: "%s"\n' "${node_label%%=*}" "${node_label#*=}"
 fi)
-$(prefers_affinity "$stage")
+$(affinity "$stage")
       securityContext: {fsGroup: 10001}
 $(if [ "$inner" = 1 ]; then cat <<DIND
       initContainers:
@@ -337,7 +347,7 @@ result() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards
+  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
   dir=$(expand_home "$(pget checkout)")
@@ -356,8 +366,13 @@ cmd_test_run() {
       # A stage cut into shards runs as that many jobs side by side; each is told which it is.
       shards=$(pget "stage.$stage.shards")
       [[ ${shards:-1} =~ ^[1-9][0-9]*$ ]] || die "stage.$stage.shards must be a number: $shards"
+      # The shards of one run share a group id, which is what a caller is given and waits on.
+      GROUP=''
+      base=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
+      [ "${shards:-1}" = 1 ] || GROUP=$base
       for SHARD in $(seq 1 "${shards:-1}"); do
-        id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
+        id=$base
+        [ -z "$GROUP" ] || id=$base-s$SHARD
         if dry; then
           plan @local "kubectl apply   (wave $wave of $waves, run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards") at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
           manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
@@ -365,7 +380,7 @@ cmd_test_run() {
         fi
         manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
         say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards"), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
-        if [ "${WAIT:-1}" != 1 ]; then result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
+        if [ "${WAIT:-1}" != 1 ]; then [ -n "$GROUP" ] && [ "$SHARD" != "$shards" ] || result "${GROUP:-$id}" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
         submitted="$submitted$id $stage $label $cpus $mem $SHARD
 "
       done
@@ -436,6 +451,16 @@ need_run() {
 cmd_test_logs() {
   need_run
   if dry; then plan @local "kubectl logs -n primary-facilitator-$PROJECT -l $LABEL/run=$RUN --all-containers"; return; fi
+  # A run cut into shards: each shard's log in turn, under a line naming it.
+  local m f
+  if [ -n "$(members "$RUN")" ]; then
+    for m in $(members "$RUN"); do say "==> $m"; RUN=$m cmd_test_logs; done
+    return
+  fi
+  if [ -z "$(pod_of "$RUN")" ] && [ ! -f "$STATE/runs/$PROJECT/$RUN.log" ] && ls "$STATE/runs/$PROJECT/$RUN"-s*.log >/dev/null 2>&1; then
+    for f in "$STATE/runs/$PROJECT/$RUN"-s*.log; do say "==> $(basename "$f" .log)"; cat "$f"; done
+    return
+  fi
   # The pod is removed a day after the run; its log is kept here from the moment it was followed.
   if [ -n "$(pod_of "$RUN")" ]; then kc -n "primary-facilitator-$PROJECT" logs -l "$LABEL/run=$RUN" -c runner --tail=-1
   elif [ -f "$STATE/runs/$PROJECT/$RUN.log" ]; then cat "$STATE/runs/$PROJECT/$RUN.log"
@@ -444,10 +469,25 @@ cmd_test_logs() {
 
 # Follow a run that was submitted earlier (detached, or by a command that was interrupted) to its
 # end, and exit with the stage's own code.
+# members RUN — the jobs of a run cut into shards (RUN is its group id), one per line; nothing for
+# a run of one job.
+members() { kc -n "primary-facilitator-$PROJECT" get jobs -l "$LABEL/group=$1" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | sort || true; }
+
 cmd_test_wait() {
-  local rc=0
+  local rc=0 m all first_rc=0
   need_run
   if dry; then plan @local "follow run $RUN in primary-facilitator-$PROJECT and exit with its code"; return; fi
+  # A run cut into shards: follow every shard; the run passes when all of them pass.
+  all=$(members "$RUN")
+  if [ -n "$all" ]; then
+    for m in $all; do
+      rc=0
+      follow "$m" || rc=$?
+      if [ "$rc" = 0 ]; then say "[$m] PASSED"; else say "[$m] FAILED with exit code $rc"; [ "$first_rc" != 0 ] || first_rc=$rc; fi
+    done
+    if [ "$first_rc" = 0 ]; then say "[$RUN] PASSED, all $(printf '%s\n' "$all" | wc -l | tr -d ' ') shards"; else say "[$RUN] FAILED with exit code $first_rc"; fi
+    exit "$first_rc"
+  fi
   if [ -z "$(pod_of "$RUN")" ] && ! kc -n "primary-facilitator-$PROJECT" get job "$RUN" >/dev/null 2>&1; then
     die "no run $RUN here (see make test-status); a finished run is removed a day after it ends, its log stays: make test-logs RUN=$RUN"
   fi
@@ -459,6 +499,7 @@ cmd_test_wait() {
 cmd_test_cancel() {
   need_run
   if dry; then plan @local "kubectl delete job -n primary-facilitator-$PROJECT $RUN"; return; fi
+  if [ -n "$(members "$RUN")" ]; then kc -n "primary-facilitator-$PROJECT" delete job -l "$LABEL/group=$RUN" --wait=false; return; fi
   kc -n "primary-facilitator-$PROJECT" delete job "$RUN" --wait=false
 }
 

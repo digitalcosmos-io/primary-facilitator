@@ -43,6 +43,16 @@ ok 'one job per stage'
 sed -i.bak 's|^fetch_refs =.*|fetch_refs = main|' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 expect 0 'name: PRIMARY_FACILITATOR_FETCH_REFS, value: "main"' 'the job is told which other branches to fetch' make -s test-run DRY_RUN=1 STAGE=unit
 printf 'lab-host-a 7000 13000 1000 13000\n' >"$NODES"
+printf 'stage.lint.shards = 3\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect 0 'shard 3 of 3' 'a stage cut into shards is submitted as that many jobs' make -s test-run DRY_RUN=1 STAGE=lint
+grep -qE 'run lint-[0-9a-f]{7}-[0-9a-f]{6}-s1:' "$OUT" && grep -qE 'run lint-[0-9a-f]{7}-[0-9a-f]{6}-s3:' "$OUT" || fail "the shards of a run are not named after one group id"
+[ "$(grep -c 'primary-facilitator/group: "lint-' "$OUT")" = 9 ] || fail "every shard's job and pod must carry the group label"
+[ "$(grep -c 'podAntiAffinity:' "$OUT")" = 3 ] || fail "the shards do not prefer nodes apart from each other"
+ok 'the shards of one run share a group id and prefer different nodes'
+expect 0 'stage unit of' 'a stage of one job has no group' make -s test-run DRY_RUN=1 STAGE=unit
+! grep -q 'group:\|podAntiAffinity' "$OUT" || fail "a stage of one job must not carry a group"
+ok 'a stage of one job carries no group and no anti-affinity'
+sed -i.bak '/^stage.lint.shards/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
 expect fail "no size 'huge'" 'an unknown SIZE is refused' make -s test-run DRY_RUN=1 STAGE=integration SIZE=huge
