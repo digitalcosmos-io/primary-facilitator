@@ -487,6 +487,18 @@
    ]
   },
   {
+   "@id": "primary-facilitator:TestRunStage",
+   "@type": "okf:Entity",
+   "label": "run-stage.sh",
+   "kind": "test",
+   "path": "tests/run-stage.sh",
+   "description": "Proves the job's own script outside a cluster, with a local repository as the source and a stand-in Docker daemon: after a red stage, and after any kill for memory, the containers of the stage that ended badly are named with how they ended, their state and last lines, also when the stage removed them; a container that ended well is not named.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/run-stage.sh",
+   "verify": "make dev-lint dev-test"
+  },
+  {
    "@id": "primary-facilitator:TestProjectAudit",
    "@type": "okf:Entity",
    "label": "project-audit.sh",
