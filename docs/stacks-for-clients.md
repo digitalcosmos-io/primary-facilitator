@@ -1,6 +1,8 @@
 # Design: a project's stack kept on the cluster for a client
 
-**State: proposed. Nothing in it is built.** What exists today is a stack inside a test job:
+**State: step 1 built and run on a lab** (`stack up | status | logs | exec | open | down`, idle
+removal, on the primary); steps 2 to 4 proposed. Decided by the operator: a client's key may
+forward its own stack's ports, 4 hours unused, one per client and project, committed code first. What exists today is a stack inside a test job:
 started, used and removed by one stage of one commit (`runbooks/03-integrate-a-project.md`,
 stage C). This design is for the other reason a client machine runs Docker: someone, a person
 or an agent session, needs a project's stack **running** to work against it.

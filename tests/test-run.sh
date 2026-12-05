@@ -229,6 +229,20 @@ expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'a run that is no longer goin
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/going" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CALLS"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" "$FAKE"
 
+# A stack kept for a client: planned as a job of its own, below every test run, never a run.
+printf 'stack.command = docker compose up -d\nstack.ports = web:8080\nstack.cpus = 1\nstack.memory = 2Gi\nstack.idle_hours = 6\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+PROJECT=example-project DRY_RUN=1 scripts/test.sh stack-up >"$OUT" 2>&1 || fail "the stack could not be planned: $(tail -3 "$OUT")"
+grep -q 'kept until unused for 6 hours' "$OUT" || fail "the stack's idle time is not the manifest's"
+grep -q 'name: stack-primary' "$OUT" && grep -q 'primary-facilitator/part: stack' "$OUT" && ! grep -q 'primary-facilitator/part: run' "$OUT" || fail "the stack is not a job of its own, apart from the runs"
+grep -q 'priorityClassName: primary-facilitator-stack' "$OUT" || fail "the stack is not below every test run"
+grep -q 'privileged: true' "$OUT" || fail "the stack has no Docker daemon of its own"
+grep -q 'exec sleep infinity' "$OUT" || fail "the stack does not stay up after its command"
+ok 'a stack is planned as a job of its own with its own Docker daemon, below every test run, kept until unused'
+sed -i.bak 's/^stack.idle_hours = 6/stack.idle_hours = soon/' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect fail 'stack.idle_hours must be a whole number' 'an idle time that is not hours is refused' env PROJECT=example-project DRY_RUN=1 scripts/test.sh stack-up
+sed -i.bak '/^stack\./d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
+expect fail 'declares no stack.command' 'a project without a stack.command has none' env PROJECT=example-project DRY_RUN=1 scripts/test.sh stack-up
+
 expect 0 'No run of this project has been recorded yet' 'project-benchmark says so when nothing was recorded' make -s project-benchmark
 B=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project
 mkdir -p "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"

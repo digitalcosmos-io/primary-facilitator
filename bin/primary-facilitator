@@ -33,6 +33,11 @@ scripts under scripts/, which this command calls.
                                               this machine's own level for this project (off, landing, heavy,
                                               busy, all, only), without an environment variable; default: the
                                               manifest decides again
+  primary-facilitator stack up [--ref R] | status | logs [SERVICE] | exec SERVICE -- CMD … | open | down
+                                              this project's stack kept on the cluster for this machine:
+                                              its stack.command in a job of its own, ports on localhost with
+                                              open; below every test run; removed when unused for its
+                                              stack.idle_hours (4)
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
   primary-facilitator project audit [--json]  read-only: what keeps this project's work off the cluster
@@ -616,6 +621,44 @@ def cmd_policy(project, flags):
     return 0
 
 
+STACK_ACTIONS = ("up", "down", "status", "logs", "exec", "open", "prune")
+
+
+def cmd_stack(project, flags):
+    """A project's stack kept on the cluster for this client (docs/stacks-for-clients.md)."""
+    action = flags[0] if flags else ""
+    if action not in STACK_ACTIONS:
+        fail("usage: primary-facilitator stack up [--ref R] | status | logs [SERVICE] | exec SERVICE -- COMMAND … | open | down | prune")
+    rest, env = flags[1:], {}
+    if "--dry-run" in rest:
+        env["DRY_RUN"] = "1"
+        rest = [f for f in rest if f != "--dry-run"]
+    if action == "up":
+        need_usable(project)
+        ref = git("rev-parse", "--verify", "-q", option(rest, "--ref", "HEAD") + "^{commit}")
+        if not ref:
+            fail(f"{option(rest, '--ref', 'HEAD')} is not a commit here")
+        if "--ref" not in rest and git("status", "--porcelain"):
+            print(f"primary-facilitator: this tree has uncommitted changes; the stack runs commit {ref[:12]}, not the working tree", file=sys.stderr)
+        if not env.get("DRY_RUN"):
+            project.publish(ref)
+            ensure(project, quiet=False)
+        env["REF"] = ref
+        args = []
+    elif action == "exec":
+        if "--" not in rest or rest.index("--") != 1 or len(rest) < 3:
+            fail("usage: primary-facilitator stack exec SERVICE -- COMMAND …")
+        env["SERVICE"], args = rest[0], rest[2:]
+    elif action == "logs":
+        if rest:
+            env["SERVICE"] = rest[0]
+        args = []
+    else:
+        args = []
+    need_cluster(project)
+    return script("test.sh", f"stack-{action}", *args, env={**project.env(), **env}).returncode
+
+
 def need_cluster(project):
     """For commands about runs that already exist: the cluster must answer and the project be
     known, but no test node has to be ready (the lab may be off, the run on the primary)."""
@@ -1181,6 +1224,8 @@ def main(argv):
         return cmd_status(project, flags)
     if command == "pipeline":
         return cmd_pipeline(project, flags)
+    if command == "stack":
+        return cmd_stack(project, flags)
     if command in ("logs", "cancel", "wait"):
         if not flags:
             fail(f"usage: primary-facilitator {command} RUN")

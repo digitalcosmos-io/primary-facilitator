@@ -14,6 +14,9 @@ First usable shape, exercised on one lab of a primary and four machines.
 - **Several stages from one verify command**: the helper's `run-all <stage> '<local command>' …`
   runs each stage as `run` would, side by side, with one verdict line per stage and
   the first failing stage's code. Runbook 3 has a stage for a stack and one for a browser.
+- **A project's stack kept on the cluster**: `primary-facilitator stack up | status | logs | exec |
+  open | down`, one per project and machine, below every test run, removed when unused for
+  `stack.idle_hours`. On the primary; run on a lab.
 - **Downloads inside a stage's own Docker daemon no longer stall**: the daemon and every network
   it makes use the pod's packet size. Measured on a lab: GitHub downloads in a build that timed
   out three times of three took 0.2 s each.

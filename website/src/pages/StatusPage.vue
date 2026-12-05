@@ -156,6 +156,11 @@ const parts = [
     note: 'Its gates run on the cluster by themselves, several commits side by side on different machines. Its suites that start containers and its full test stack do not run there yet.',
   },
   {
+    part: "A project's stack kept on the cluster to work against",
+    state: 'proven',
+    note: 'For sessions on the primary: up, open its ports, exec, logs, down; removed when unused. From client machines not yet.',
+  },
+  {
     part: "The repository's own procedures as workflow graphs",
     state: 'proven',
     note: 'Steps, what fans out, and what stops each loop. The graph gate refuses a loop without a stop.',

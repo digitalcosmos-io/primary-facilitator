@@ -77,6 +77,25 @@ The nearest setting wins: a call, then the session, then this machine, then the 
 helper it copied needs nothing from this repository to do that. `project audit` shows a level
 set for the machine, so it is not forgotten.
 
+## A stack to work against
+
+When you need the project's stack running, not a test run of it, the cluster keeps one for you
+(the manifest's `stack.*` keys; `docs/stacks-for-clients.md`):
+
+```sh
+primary-facilitator stack up                  # this commit's stack, on a node; waits until it is ready
+primary-facilitator stack open                # its ports on localhost, until Ctrl-C
+primary-facilitator stack exec <service> -- <command …>
+primary-facilitator stack logs [<service>]    # the bring-up, or one service's log
+primary-facilitator stack status
+primary-facilitator stack down
+```
+
+One stack per project and machine. It runs below every test run, so it waits when the lab is
+full. Unused for `stack.idle_hours` (4), it is removed with everything in it; every `stack`
+command counts as use. On the primary, `make test-stacks` lists every project's stacks and
+`make test-stack-prune` removes the unused ones. From a client machine: not yet (step 2).
+
 ## When the lab is off
 
 `primary-facilitator discover` then says "not usable: no test node is ready", and a project's

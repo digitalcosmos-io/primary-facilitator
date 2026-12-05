@@ -158,4 +158,5 @@ a signed-in tool): leave it, and say why in a comment next to it.
 
 - Stage sizes are not set from what runs used: `primary-facilitator benchmark` names a size that
   reserves far more than its runs used, and the manifest stays the project's to change.
-- A stack the cluster keeps running for a client's own work, beyond a test run, is not built.
+- A stack the cluster keeps running for a client's own work: built for sessions on the primary
+  (`primary-facilitator stack`, runbook 4); not yet from a client machine.

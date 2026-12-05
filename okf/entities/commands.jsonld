@@ -1287,6 +1287,42 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdTestStacks",
+   "@type": "okf:Entity",
+   "label": "make test-stacks",
+   "kind": "command",
+   "group": "test",
+   "description": "The stacks kept for clients, in every project: whose, on which node, unused for how long",
+   "path": "make/test.mk",
+   "subsystem": "primary-facilitator:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptTest"
+    }
+   ],
+   "status": "done"
+  },
+  {
+   "@id": "primary-facilitator:CmdTestStackPrune",
+   "@type": "okf:Entity",
+   "label": "make test-stack-prune",
+   "kind": "command",
+   "group": "test",
+   "description": "Remove every project's stack unused for longer than its stack.idle_hours (each stack command does this too)",
+   "path": "make/test.mk",
+   "subsystem": "primary-facilitator:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptTest"
+    }
+   ],
+   "status": "done"
+  },
+  {
    "@id": "primary-facilitator:CmdTestStatus",
    "@type": "okf:Entity",
    "label": "make test-status",
