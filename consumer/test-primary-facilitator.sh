@@ -32,6 +32,7 @@ case "\$1" in
   run) [ '$4' = 0 ] || exit $4; echo unit-abc1234-0f0f0f ;;
   wait) sleep ${6:-0}; echo "stub followed run \$2 on the cluster"; exit $5 ;;
   policy) cat "$BIN/machine-level" 2>/dev/null; exit 0 ;;
+  pipeline) echo "stub pipeline \$2 on the cluster"; exit \${STUB_PIPELINE_EXIT:-0} ;;
 esac
 STUB
   chmod 755 "$BIN/primary-facilitator"
@@ -183,6 +184,22 @@ stub 1 true '' 0 0 2
 start=$(date +%s); all one true two true three true; took=$(( $(date +%s) - start ))
 [ "$rc" = 0 ] && [ "$took" -lt 5 ] && ok 'run-all runs the stages side by side' || { echo "    (exit $rc, ${took}s)" >>"$OUT"; bad 'run-all runs the stages side by side'; }
 stub 1 true '' 0 0
+# pipeline: the commit through a pipeline of the cluster, else the local command.
+pipe() {
+  rm -f "$RAN"
+  (cd "$TREE" && env PATH="$PATHS" "$@" bash "$HELPER" pipeline -- sh -c "echo local-run; touch '$RAN'") >"$OUT" 2>&1
+  rc=$?
+}
+stub 1 true '' 0 0
+pipe; expect 0 'stub pipeline request on the cluster' 'pipeline sends the commit through a pipeline at the default level'
+! ran_locally || bad 'a pipeline that passed also ran the local command'
+pipe STUB_PIPELINE_EXIT=3; expect 3 'stub pipeline request' "pipeline exits with the pipeline's verdict"
+pipe STUB_PIPELINE_EXIT=94; expect 0 'running locally instead' 'a cluster with no pipeline for the project falls back to the local command'
+pipe STUB_PIPELINE_EXIT=94 PRIMARY_FACILITATOR_OFFLOAD=only; expect 94 'not a verdict on the code' 'at level only, no pipeline is exit 94, not a local run'
+pipe PRIMARY_FACILITATOR_OFFLOAD=heavy; expect 0 'stub pipeline request' 'a pipeline counts as heavy unless the manifest says otherwise'
+pipe PRIMARY_FACILITATOR_OFFLOAD=off; expect 0 'local-run' 'at level off the pipeline is the local command'
+(cd "$TREE" && env PATH="$PATHS" bash "$HELPER" pipeline) >"$OUT" 2>&1; rc=$?; expect 95 'usage: primary-facilitator.sh pipeline' 'pipeline without a local command is a usage error'
+
 all one; expect 95 'usage: primary-facilitator.sh run-all' 'run-all without a command for each stage is a usage error'
 all one true one true; expect 95 'stage one is named twice' 'run-all refuses a stage named twice'
 all 'o ne' true; expect 95 'a stage name may hold' 'run-all refuses a stage name with a space'

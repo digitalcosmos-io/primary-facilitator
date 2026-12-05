@@ -20,14 +20,14 @@ scripts under scripts/, which this command calls.
   primary-facilitator wait RUN                follow a run to its end
   primary-facilitator status [--json]         the runs of this project: stage, size, state, node, seconds, image, started from
   primary-facilitator logs RUN | cancel RUN
-  primary-facilitator pipeline request [--ref R] [--detach] [--dry-run]
+  primary-facilitator pipeline request [--ref R] [--detach] [--dry-run] [--json]
                                               this commit through whichever pipeline of the project is
                                               free first: waits its turn, joins a run or a request of the
                                               same commit, exits with the verdict (--keep on the primary:
                                               leave the stack up and the pipeline taken)
-  primary-facilitator pipeline status         who holds this project's pipelines, and what waits
-  primary-facilitator pipeline wait [--ref R] follow the run or request of this commit to its end
-  primary-facilitator pipeline cancel [--ref R]  stop it, or take it out of the queue
+  primary-facilitator pipeline status [--json]  who holds this project's pipelines, and what waits
+  primary-facilitator pipeline wait [--ref R] [--json]  follow the run or request of this commit to its end
+  primary-facilitator pipeline cancel [--ref R] [--json]  stop it, or take it out of the queue
   primary-facilitator policy [--json]         what decides where this project's stages run here, and from where
   primary-facilitator policy set offload LEVEL|default
                                               this machine's own level for this project (off, landing, heavy,
@@ -751,25 +751,73 @@ def applied_pipelines(name):
     return found
 
 
+def pipeline_status_rows(text):
+    """The table of pipeline.sh status as lists: the project's pipelines and the requests that wait."""
+    pipelines, waiting, block = [], [], "pipelines"
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if line.startswith("PIPELINE "):
+            block = "pipelines"
+            continue
+        if line.startswith("WAITING "):
+            block = "waiting"
+            continue
+        if line.startswith("RUN "):
+            block = "runs"
+            continue
+        if block == "pipelines":
+            cells = line.split(None, 6) + [""] * 7
+            row = dict(zip(("pipeline", "project", "state", "commit", "from", "since", "step"), cells))
+            pipelines.append({k: (None if v in ("-", "") else v) for k, v in row.items()})
+        elif block == "waiting":
+            cells = line.split(None, 4) + [""] * 5
+            waiting.append(dict(zip(("request", "project", "commit", "from", "since"), cells)))
+    return {"pipelines": pipelines, "waiting": waiting}
+
+
 def cmd_pipeline(project, flags):
     """pipeline request | status | wait | cancel — one commit through a pipeline of this project."""
     action, rest = (flags[0] if flags else ""), flags[1:]
     if action not in PIPELINE_ACTIONS:
-        fail("usage: primary-facilitator pipeline request [--ref R] [--detach] [--dry-run] | status | wait [--ref R] | cancel [--ref R]")
+        fail("usage: primary-facilitator pipeline request [--ref R] [--detach] [--dry-run] | status | wait [--ref R] | cancel [--ref R]   (each: --json | --field NAME)")
     need_cluster(project)
     if not applied_pipelines(project.name):
         return not_usable(f"project {project.name} has no pipeline on this cluster (the operator makes one: make pipeline-plan, make pipeline-apply)")
     env = {**project.env(), "PROJECT": project.name}
+    as_json = structured(rest)
     if action == "status":
-        return script("pipeline.sh", "status", env={**env, "PIPELINE_PROJECT_ONLY": project.name}).returncode
+        if not as_json:
+            return script("pipeline.sh", "status", env={**env, "PIPELINE_PROJECT_ONLY": project.name}).returncode
+        done = script("pipeline.sh", "status", env={**env, "PIPELINE_PROJECT_ONLY": project.name}, capture=True)
+        if done.returncode:
+            sys.stderr.write(done.stderr)
+            return done.returncode
+        emit({"contract": CONTRACT, "project": project.name, **pipeline_status_rows(done.stdout)}, rest)
+        return 0
     ref = git("rev-parse", "--verify", "-q", option(rest, "--ref", "HEAD") + "^{commit}")
     if not ref:
         fail(f"{option(rest, '--ref', 'HEAD')} is not a commit here")
     env["REF"] = ref
+
+    def answer(name, *, detach=False, dry=False):
+        """Run pipeline.sh NAME; with --json its text goes to stderr and one answer to stdout."""
+        if not as_json:
+            return script("pipeline.sh", name, env=env).returncode
+        code = subprocess.run([os.path.join(ROOT, "scripts", "pipeline.sh"), name], env=env, text=True, stdout=sys.stderr).returncode
+        if dry:
+            return code
+        verdict = ("cancelled" if code == 0 else "failed") if action == "cancel" else \
+            "submitted" if detach and code == 0 else "passed" if code == 0 else "not-usable" if code == NOT_USABLE else \
+            "cancelled" if code == 130 else "infrastructure" if code in INFRASTRUCTURE else "failed"
+        emit({"contract": CONTRACT, "project": project.name, "action": action, "commit": ref, "verdict": verdict,
+              "exit_code": None if verdict == "submitted" else code, "detail": INFRASTRUCTURE.get(code, "")}, rest)
+        return code
+
     if action == "wait":
-        return script("pipeline.sh", "follow", env=env).returncode
+        return answer("follow")
     if action == "cancel":
-        return script("pipeline.sh", "cancel-commit", env=env).returncode
+        return answer("cancel-commit")
     need_usable(project)
     values = read_conf(project.profile)
     if not values.get("pipeline_stages") or not values.get("pipeline_stack"):
@@ -791,7 +839,7 @@ def cmd_pipeline(project, flags):
     env.update({"WAIT": "0" if "--detach" in rest else "1", "KEEP": "1" if "--keep" in rest else "0"})
     if dry:
         env["DRY_RUN"] = "1"
-    return script("pipeline.sh", "request", env=env).returncode
+    return answer("request", detach="--detach" in rest, dry=dry)
 
 
 def cmd_project_init(project, flags):
