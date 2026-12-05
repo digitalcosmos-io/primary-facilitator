@@ -42,7 +42,16 @@ fi
 # The clone, and every secret file placed in it, is removed when the stage ends: after a pass, a
 # failure, or a signal that can be caught. (A stage killed outright cannot clean up; the facilitator
 # then removes the whole pod.)
-cleanup() { rm -rf "$CHECKOUT" /tmp/fetch.err; }
+# Removing the clone never changes the verdict. A container the stage started may have written
+# into the checkout as another user (root, through a bind mount); the runner cannot remove that,
+# and under set -e the failed removal used to turn a passed stage into exit 1. What is the
+# runner's own, the secret files included, is removed; the rest goes with the job's pod.
+cleanup() {
+  local status=$?
+  rm -rf "$CHECKOUT" /tmp/fetch.err 2>/dev/null ||
+    log "left in $CHECKOUT what a container wrote there as another user; it goes with the job"
+  exit "$status"
+}
 trap cleanup EXIT
 trap 'exit 143' TERM INT
 

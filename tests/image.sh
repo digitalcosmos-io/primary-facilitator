@@ -100,6 +100,15 @@ W=$PRIMARY_FACILITATOR_LOCAL_DIR/work && mkdir -p "$W" && chmod 777 "$W"
 expect 7 'finished with exit code 7' 'a failing stage ends as before' run 'sh -c "exit 7"' -v "$W:/work"
 [ -z "$(ls -A "$W")" ] || fail "the clone and its secret file outlived the stage: $(ls -A "$W")"
 ok 'the clone, with the secret file placed in it, is gone when the stage ends, also after a failure'
+# A stage whose containers left files the runner may not remove (here: a directory it cannot
+# write) still ends with its own code; the cleanup says what it left and changes nothing else.
+expect 0 'left in /work/checkout what a container wrote there as another user' 'a passed stage stays passed when its checkout cannot be removed entirely' \
+  run 'mkdir -p kept && touch kept/f && chmod 0555 kept' -v "$W:/work"
+grep -q 'finished with exit code 0' "$OUT" || fail "the stage's own code was not 0"
+docker run --rm --user 0 --entrypoint sh -v "$W:/work" "$IMG" -c "rm -rf /work/checkout" >/dev/null 2>&1 || true  # as the files were left: by another user
+expect 7 'finished with exit code 7' 'and a failed stage keeps its own code' \
+  run 'mkdir -p kept && touch kept/f && chmod 0555 kept; exit 7' -v "$W:/work"
+docker run --rm --user 0 --entrypoint sh -v "$W:/work" "$IMG" -c "rm -rf /work/checkout" >/dev/null 2>&1 || true  # as the files were left: by another user
 expect 0 'Compose' 'the image carries the Docker client with compose' \
   docker run --rm --entrypoint docker "$IMG" compose version
 printf 'all %d checks passed\n' "$n"
