@@ -56,6 +56,12 @@ expect 0 '"stages"' 'capacity --json answers' in_project capacity --json
 [ "$(json 'sorted(d["primary"])')" = "['cpus', 'cpus_idle', 'memory_mb', 'memory_mb_available']" ] || fail "capacity --json lacks the primary's own resources"
 ok 'capacity --json names the size each stage would get, and what this machine has free'
 expect 0 'integration .* size large' 'capacity prints a table for a person' in_project capacity
+expect 0 '"asked"' 'capacity for a size answers before any stage has it' in_project capacity --json --cpus 3 --memory 6Gi
+[ "$(json '(d["asked"]["cpu_m"], d["asked"]["memory_mb"])')" = "(3000, 6144)" ] || fail "capacity --cpus --memory: the size was read wrongly: $(json 'd["asked"]')"
+[ "$(json 'sorted(d["asked"])')" = "['cpu_m', 'fits_ever', 'fits_now', 'memory_mb', 'nodes_ever', 'nodes_now']" ] || fail "capacity for a size lacks fields: $(json 'd["asked"]')"
+expect 0 '(asked)' 'capacity for a size prints its line for a person' in_project capacity --cpus 500m --memory 512Mi
+expect 95 'needs both --cpus and --memory' 'a size without memory is refused' in_project capacity --cpus 2
+ok 'capacity answers for a size given on the call'
 mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state/images"
 echo 'primary-facilitator/example-project-runner:abc123' >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/images/example-project"
 expect 0 'stage unit of' 'primary-facilitator run --dry-run prints the job it would submit' in_project run unit --dry-run

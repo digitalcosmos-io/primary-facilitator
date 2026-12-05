@@ -41,6 +41,9 @@ scripts under scripts/, which this command calls.
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
   primary-facilitator project audit [--json]  read-only: what keeps this project's work off the cluster
+  primary-facilitator capacity --cpus N --memory M
+                                              also: how many runs of that size fit now and on which nodes,
+                                              before any stage has the size (a stack's limits added up)
   primary-facilitator project suggest [--json]
                                               read-only: for each target audit lists, the stage to declare
                                               and the recipe that sends it to the cluster
@@ -380,8 +383,26 @@ def primary_resources():
     return {"cpus": cpus, "cpus_idle": max(0, round(cpus - load, 1)), "memory_mb": info["MemTotal"], "memory_mb_available": info["MemAvailable"]}
 
 
+def size_to(value, unit):
+    """A CPU count (2, 1.5, 500m) in millicores, or a memory (8Gi, 512Mi, 4G, 4096) in MB."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(m|Mi|Gi|M|G|MB|GB)?", (value or "").strip())
+    if not m:
+        fail(f"'{value}' is not a {'CPU count' if unit == 'cpu' else 'memory size'} (e.g. {'4 or 500m' if unit == 'cpu' else '8Gi or 512Mi'})")
+    number, suffix = float(m.group(1)), m.group(2) or ""
+    if unit == "cpu":
+        return int(number if suffix == "m" else number * 1000)
+    return int(number * 1024) if suffix in ("Gi", "G", "GB") else int(number)
+
+
 def cmd_capacity(project, flags):
     need_usable(project)
+    asked = None
+    if "--cpus" in flags or "--memory" in flags:
+        if not ("--cpus" in flags and "--memory" in flags):
+            fail("capacity for a size needs both --cpus and --memory")
+        asked = {"cpu_m": size_to(option(flags, "--cpus"), "cpu"), "memory_mb": size_to(option(flags, "--memory"), "memory")}
+        if asked["cpu_m"] <= 0 or asked["memory_mb"] <= 0:
+            fail("--cpus and --memory must be above zero")
     done = script("project.sh", "capacity-raw", env=project.env(), capture=True)
     if done.returncode != 0:
         fail(done.stderr.strip() or "could not read capacity", NOT_PREPARED)
@@ -400,6 +421,15 @@ def cmd_capacity(project, flags):
         chosen = next(x for x in stage["sizes"] if x["label"] == stage["chosen"])
         stage["runs_now"] = 0 if stage["queued"] else chosen["runs_at_once"]
     answer = {"contract": CONTRACT, "project": project.name, "nodes": nodes, "primary": primary_resources(), "stages": list(stages.values())}
+    if asked:
+        # A size before any stage has it: a stack to compare with what one node can hold.
+        def fits(node, kind):
+            return min(node["cpu_m"][kind] // asked["cpu_m"], node["memory_mb"][kind] // asked["memory_mb"])
+        asked["fits_now"] = sum(fits(n, "free") for n in nodes)
+        asked["fits_ever"] = sum(fits(n, "allocatable") for n in nodes)
+        asked["nodes_now"] = [n["name"] for n in nodes if fits(n, "free")]
+        asked["nodes_ever"] = [n["name"] for n in nodes if fits(n, "allocatable")]
+        answer["asked"] = asked
     if structured(flags):
         emit(answer, flags)
         return 0
@@ -413,6 +443,12 @@ def cmd_capacity(project, flags):
         size = next(x for x in s["sizes"] if x["label"] == s["chosen"])
         what = "would queue" if s["queued"] else f"{size['runs_at_once']} run(s) fit now"
         print(f"{s['name']:<16} size {s['chosen']:<8} {size['cpu_m'] / 1000:g} CPU / {size['memory_mb'] / 1024:g}Gi   {what}")
+    if asked:
+        print()
+        what = (f"{asked['fits_now']} fit now, on {', '.join(asked['nodes_now'])}" if asked["fits_now"]
+                else f"none fits now; {', '.join(asked['nodes_ever'])} could hold one when free" if asked["nodes_ever"]
+                else "no node can ever hold it: a pipeline divides a stack among nodes (runbook 7)")
+        print(f"{'(asked)':<16} {asked['cpu_m'] / 1000:g} CPU / {asked['memory_mb'] / 1024:g}Gi        {what}")
     return 0
 
 
