@@ -59,7 +59,7 @@ cmd_client_list() {
   [ -f "$AUTHORIZED" ] || return 0
   local name kind sent runs
   while read -r kind name; do
-    sent=$(for d in "$STATE"/sources/*/; do [ -d "$d.git" ] || continue; git -C "$d" rev-parse -q --verify "refs/primary-facilitator/$name" >/dev/null 2>&1 && basename "$d"; done | tr '\n' ' ')
+    sent=$(for d in "$STATE"/sources/*/; do [ -d "$d.git" ] || continue; if git -C "$d" rev-parse -q --verify "refs/primary-facilitator/$name" >/dev/null 2>&1; then basename "$d"; fi; done | tr '\n' ' ')
     # Runs of this client that are working or waiting for a node; "-" when no cluster answers.
     runs=-
     [ ! -f "$KUBECONFIG_FILE" ] || runs=$(kc --request-timeout=5s get jobs -A -l "$LABEL/client=$name" -o jsonpath='{range .items[?(@.status.active)]}x{end}' 2>/dev/null | wc -c || echo -)

@@ -137,9 +137,9 @@
   {
    "@id": "primary-facilitator:SizeChosenFromFreeCapacity",
    "@type": "okf:Invariant",
-   "label": "A run gets the largest size that fits what is free",
-   "rule": "At submission a stage's size is the largest that fits one node's free capacity, else the smallest, queued. Requests are the size, memory is also the limit, CPU has no limit.",
-   "rationale": "Memory cannot be shared out later; CPU can.",
+   "label": "A run gets the largest size that fits what is free, or the smallest while others wait",
+   "rule": "At submission a stage's size is the largest that fits one node's free capacity, else the smallest, queued. With size_policy = throughput, the smallest while another run of any project waits for a node. A size named on the call decides over both. Requests are the size, memory is also the limit, CPU has no limit.",
+   "rationale": "Memory cannot be shared out later; CPU can. With several clients the first to ask took most of a node and the next waited; the operator chooses between one run fast and more runs at once.",
    "mechanism": "test",
    "enforcedBy": [
     "primary-facilitator:TestTestRun",
