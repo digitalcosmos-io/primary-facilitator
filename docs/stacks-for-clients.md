@@ -1,0 +1,91 @@
+# Design: a project's stack kept on the cluster for a client
+
+**State: proposed. Nothing in it is built.** What exists today is a stack inside a test job:
+started, used and removed by one stage of one commit (`runbooks/03-integrate-a-project.md`,
+stage C). This design is for the other reason a client machine runs Docker: someone, a person
+or an agent session, needs a project's stack **running** to work against it.
+
+## The problem
+
+A client machine that runs no test stack any more still starts one to work: to try a change by
+hand, to run a migration and look at the data, to open the application in a browser, to debug
+the test that failed on the cluster. On a small machine that stack is what fills its memory and
+swap, and on a machine with Docker in a virtual machine (macOS) it is slower still. The tests
+already moved; the working stack has not.
+
+## What a client gets
+
+```sh
+primary-facilitator stack up                 # the project's stack, of this commit, on a node
+primary-facilitator stack status             # mine, and how long they are kept
+primary-facilitator stack open               # its ports here, on this machine's localhost
+primary-facilitator stack exec <service> -- <command>
+primary-facilitator stack logs [<service>]
+primary-facilitator stack sync               # this tree's changes into the running stack
+primary-facilitator stack down
+```
+
+- **`stack up`** runs one job like a test job with its own Docker daemon, on one node, sized by
+  the manifest, and runs the project's `stack.command` there (for example the backend layer of
+  its composition). It stays up until `stack down` or until it has been idle for
+  `stack.idle_hours`. One stack per client and project at a time, by default.
+- **`stack open`** makes the stack's declared ports reachable on the client's own `localhost`:
+  the primary forwards to the pod, and a client's connection to the primary carries them, so
+  nothing on a node listens on the network. A browser, a database tool or an agent's `curl`
+  on the client uses them as if the stack were local.
+- **`stack exec`** runs a command in a service of the stack (`artisan migrate`, `psql`), with
+  its output on the client: what `docker exec` does today.
+- **`stack sync`** sends the tree's uncommitted changes to the stack's checkout, so a service
+  that reloads (a development server, an interpreter) shows them. Without it the stack shows
+  the commit it was started from.
+
+## What a project declares
+
+| Key | Says |
+|---|---|
+| `stack.command` | what starts the stack in the job (the project's own, e.g. `make up STACK=backend`) |
+| `stack.ports` | `<name>:<port>` pairs that `stack open` forwards (`api:8080 db:5432`) |
+| `stack.ready` | a command that succeeds when the stack can be used |
+| `stack.size.<label>.cpus / .memory` | as for a stage |
+| `stack.idle_hours` | how long an unused stack is kept (default 4) |
+| `stack.cache` | as `stage.<name>.cache`, for the stack's package managers |
+
+## What it costs the cluster, and the rules for that
+
+A stack holds a node's share for hours, where a test run holds it for minutes. So:
+
+- **Tests go first.** A stack runs at a priority below every test run; it waits when the lab is
+  full and never delays a verdict. It is not evicted once it runs.
+- **A limit per client** (`stack_max = 1` in the cluster configuration, a client's own with
+  `client-limit`), counted apart from its runs.
+- **Idle means gone.** No `stack open`, `exec` or `sync` for `stack.idle_hours`: the stack is
+  removed, with a line in `stack status` saying why. Its data goes with it unless the project
+  keeps it (next).
+- **Data.** Default: a stack's databases live in the job and go with it, as in a test run. A
+  project that wants them kept between stacks names a directory as `stack.keep`, kept per client
+  on the node, like a cache; the next `stack up` of that client prefers that node.
+
+## What is built from what exists
+
+| Piece | Existing part |
+|---|---|
+| The job, its own Docker daemon, sizes, caches, the image cache | test jobs (`inner_docker`, `stage.<name>.cache`) |
+| The commit in the job | the source service a run fetches from |
+| A client's request answered on the primary | `serve` (`runbooks/08-operator-machines.md`) |
+| Forwarding to the client | the same SSH connection a client already uses, with port forwarding allowed for this key only |
+| Who holds what, idle time, removal | the claim and status of pipelines (`runbooks/07-pipelines.md`) |
+
+## Order of work
+
+1. `stack up | status | logs | down` for a commit, ports reachable on the primary only. Usable by
+   an agent session on the primary at once.
+2. `stack open` and `stack exec` from a client.
+3. `stack sync` of a tree's changes.
+4. `stack.keep` for data kept between stacks.
+
+## For the operator to decide
+
+- Whether a client's SSH key may forward ports (today it may only run `serve`).
+- The idle time and the limit per client.
+- Whether a stack may use the primary itself when the lab is off, or only the lab.
+- Whether `stack sync` is worth its cost, or a stack of a pushed commit is enough at first.

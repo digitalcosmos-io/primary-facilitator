@@ -162,6 +162,16 @@
    "source": "docs/filling-the-cluster.md"
   },
   {
+   "@id": "primary-facilitator:DocStacksForClients",
+   "@type": "okf:Entity",
+   "label": "stacks-for-clients.md",
+   "kind": "document",
+   "path": "docs/stacks-for-clients.md",
+   "description": "Proposed design: a project's stack kept running on a node for a client's own work, reached from the client's localhost; tests first, a limit per client, idle stacks removed.",
+   "subsystem": "primary-facilitator:OperatorMachines",
+   "source": "docs/stacks-for-clients.md"
+  },
+  {
    "@id": "primary-facilitator:DocIntegration",
    "@type": "okf:Entity",
    "label": "integration.md",
