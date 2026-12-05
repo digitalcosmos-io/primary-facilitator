@@ -97,8 +97,8 @@ field names and the exit codes are the contract and change only with its number.
 | `primary-facilitator run --stages A,B` | Runs just the named stages, in the order their needs allow; a stage they need that is not named is taken as passed. What a client sends after running `changed_stages` itself | the first failing stage's code · 0 |
 | `primary-facilitator wait <run>` | Follows a run submitted earlier to its end | the stage's own code |
 | `primary-facilitator status` · `logs <run>` · `cancel <run>` | Runs of this project; the full log of a run, also after it finished | 0 |
-| `primary-facilitator pipeline request [--ref R] [--detach]` | For a project whose test stack is divided among the nodes: this commit through whichever of the project's pipelines is free first. Waits its turn; joins a run or a request of the same commit. Capability `pipeline-request` | the stages' verdict · 96 the stack could not be prepared · 93 the run's time limit · 130 cancelled · 94 no pipeline for this project here |
-| `primary-facilitator pipeline status` · `wait [--ref R]` · `cancel [--ref R]` | Who holds the project's pipelines and what waits; follow the run or request of a commit; stop it (a client only what it asked for) | 0 · the run's code · 0 |
+| `primary-facilitator pipeline request [--ref R] [--detach] [--json]` | For a project whose test stack is divided among the nodes: this commit through whichever of the project's pipelines is free first. Waits its turn; joins a run or a request of the same commit. Capability `pipeline-request` | the stages' verdict · 96 the stack could not be prepared · 93 the run's time limit · 130 cancelled · 94 no pipeline for this project here |
+| `primary-facilitator pipeline status` · `wait [--ref R]` · `cancel [--ref R]`, each `[--json]` | Who holds the project's pipelines and what waits (`pipelines`, `waiting`); follow the run or request of a commit; stop it (a client only what it asked for). With `--json`, `request`, `wait` and `cancel` give one object: `verdict` (passed, failed, cancelled, submitted, not-usable, infrastructure) and `exit_code` | 0 · the run's code · 0 |
 | `primary-facilitator project init` · `project kit [--dir D] [--mk-dir M] [--dry-run]` | Writes the manifest template into the project; puts this installation's consumer kit there, or brings a copy up to date in place (the make fragment where the project keeps it; `--mk-dir` only to put it apart from the helper the first time) | 0 |
 | `primary-facilitator policy [--json]` · `policy set offload LEVEL\|default` · `policy get offload` | What decides where this project's stages run on this machine and from where (a call, the session, this machine, the manifest, the default); sets or removes this machine's own level, kept under `config/local/state/policy/`; prints it for the helper. Contacts no cluster | 0 · 95 an unknown level |
 | `primary-facilitator project audit [--json]` | Read-only: what still keeps this project's work off the cluster. The manifest and its level, the stages and which start containers, the kit's copies against this installation's, every verification target that starts containers without the helper, a level forced in agent settings | 0 · 1 something to look at |
@@ -234,7 +234,8 @@ A project's workflow asks with `primary-facilitator pipeline request`, on the pr
 operator machine that is a client (the commit travels with the request, as for `run`). The
 command is an addition to contract 1, announced by the capability `pipeline-request`; with no
 pipeline for the project it answers 94, so a workflow falls back as for any other command.
-The consumer kit's helper does not use it yet.
+The consumer kit's helper asks through `primary-facilitator.sh pipeline -- <local command>` (kit
+0.2.0) and runs the local command when no pipeline can be used.
 
 ## What stays out
 

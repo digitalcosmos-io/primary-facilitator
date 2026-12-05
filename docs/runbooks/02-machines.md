@@ -81,7 +81,7 @@ make node-reserve NODE=lab-host-b RESERVE_CPU=500m RESERVE_MEM=1Gi   # records i
 make cluster-join NODE=lab-host-b                                    # applies it: restarts the agent there
 ``` Running jobs on that machine are not interrupted by an agent restart.
 
-## Remove a machine from the cluster — proven for a machine that is off (`FORCE=1`)
+## Remove a machine from the cluster — proven, for a running machine and one that is off (`FORCE=1`)
 
 ```sh
 make test-status                         # nothing of yours should be running there
@@ -90,6 +90,28 @@ make cluster-leave NODE=lab-host-e       # drains, deletes the node, uninstalls 
 
 The machine stays enrolled and can join again. To remove access too:
 `make node-forget NODE=lab-host-e` (removes the key and the sudo rule; asks to confirm).
+
+**To leave nothing of this tool on the machine**, remove the start-up unit of `node-prepare`
+**before** `node-forget`, while the primary can still reach it:
+
+```sh
+make cluster-leave NODE=lab-host-e
+make node-prepare NODE=lab-host-e UNDO=1     # the unit goes; the governor returns at the next start
+make node-forget NODE=lab-host-e
+```
+
+Met for real: after `cluster-leave` and `node-forget` alone, the machine still had
+`primary-facilitator-node.service` enabled and an empty `/etc/rancher/node`, and the primary could
+no longer reach it to remove them. Then, as root on the machine:
+
+```sh
+systemctl disable --now primary-facilitator-node.service
+rm -f /etc/systemd/system/primary-facilitator-node.service && systemctl daemon-reload
+rm -rf /etc/rancher /var/lib/rancher         # left by the k3s uninstaller
+```
+
+The measuring tools (`node_tools`) stay installed; remove them with the package manager if
+nothing else uses them. To make the machine a client of the cluster instead: runbook 8.
 
 ## A machine is dead or unreachable — written, tested against a stopped host
 

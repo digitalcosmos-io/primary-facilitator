@@ -235,6 +235,9 @@ Added since the first runs, each from something that went wrong for real:
 - **One verdict per stage and commit**: a stage that passed for a commit is answered from that
   run and takes no node (`--fresh`, `FRESH=1` or `verdict_reuse = off` to run it again). Tested
   as a plan and proven on a lab. A request while the same stage of the commit is running follows that run, with the same image and stage (`state/going/`); tested against a scripted cluster.
+- **A size policy** (`size_policy = speed | throughput`): at `throughput` a run takes its
+  smallest size while another run of any project waits for a node. Tested as a plan; in use on
+  a lab with two clients.
 - **A stage's own time limit** (`stage.<name>.timeout_minutes`), and **what its Docker daemon
   has** told to a job that starts containers (`PRIMARY_FACILITATOR_DOCKER_CPUS`,
   `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB`). Tested as a plan; asked for by the first consumer.
@@ -281,10 +284,10 @@ project's directory, on the primary or from a client (written, tested as a plan)
 of a stack receive credentials as two Secrets a run creates and removes (`pipeline.env`,
 `pipeline_secret_file.<id>.source`; written, tested as a plan). Still to
 build, in this order: a plan that shows how many runners fit, and a check that the nodes have
-the room the plan counted on; removing a run's images from the registry; `--json` for the
-pipeline commands and their use in the consumer kit's helper.
+the room the plan counted on; removing a run's images from the registry. `--json` for the pipeline commands and the kit's
+`pipeline` command are built (tested as a plan; no project's stack has run through them yet).
 
-## 7c. Operator machines as clients; a primary that can move — written, tested over real SSH
+## 7c. Operator machines as clients; a primary that can move — clients proven, moving written
 
 The primary owns the lab; an operator machine (any system with Python 3, git and ssh) is a
 client of it. `client-init` on the machine, `client-add` on the primary: a key restricted to
@@ -301,8 +304,9 @@ stages it names (`run --stages`). `client-remove` stops keeping the commits the 
 A cluster command (`make test-queue`, …) on a client says that it belongs on the primary.
 `tests/client-ssh.sh` runs all of it against a real sshd in a disposable host.
 
-Run between two machines of a lab: a client's commits were verified on the cluster through the
-primary, and `status` and `benchmark` name the machine each run came from. Open: the limit per
+In use on a lab: a macOS and a Linux client (one of them a former node) verify a project's
+commits on the cluster through the primary, and `status`, `benchmark` and `client-list` name the
+machine each run came from. Open: the limit per
 client and moving the primary have not been used for real; the limit is checked when a run is
 asked for, so one request for several stages can pass it; a project run both from the primary's
 own checkout and by clients shares one source service, which then switches between the two

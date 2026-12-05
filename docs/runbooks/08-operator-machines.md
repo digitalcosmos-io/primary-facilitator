@@ -25,7 +25,9 @@ the primary.
 
 State: clients, serve, restore and sessions are tested (`tests/client.sh`), and the path from a
 client to a primary also over a real SSH connection to a disposable host
-(`tests/client-ssh.sh`). None of it has run between two machines of a real lab yet.
+(`tests/client-ssh.sh`). In use on a lab: a macOS and a Linux client verify a project's
+commits through the primary. Not yet used for real: the limit per client, a pipeline asked for
+by a client, and moving the primary.
 
 ## How a client talks to the primary
 
@@ -64,8 +66,12 @@ Before you start, on the operator machine:
 
 Nothing else of this repository is run on a client: no `primary-init`, no `node-*`, no
 `cluster-*`. An agent session there works in the project, not here; this clone only provides
-the command. State: written and tested on Linux; a macOS client has not been run yet, so a
-failure there is a finding worth reporting.
+the command. State: proven on Linux and on macOS.
+
+A machine that was a **node** becomes a client by leaving the cluster first (runbook 2, "Remove
+a machine": `cluster-leave`, `node-prepare UNDO=1`, `node-forget`), then `client-init` on it.
+Run `client-init` as the user who will work there, not as root: the key and the settings go to
+that user's home.
 Run that line on the primary:
 
 ```sh
