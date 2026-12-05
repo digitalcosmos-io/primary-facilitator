@@ -83,6 +83,26 @@ A stack holds a node's share for hours, where a test run holds it for minutes. S
 3. `stack sync` of a tree's changes.
 4. `stack.keep` for data kept between stacks.
 
+## What a first consuming project's stack needs
+
+Read from one project's own description of its development stack; input for step 1, not a
+decision.
+
+- **Layers it already has.** Data (databases, a cache, a message emulator), backend (the
+  application), an edge (a proxy on 80/443, a websocket server, a mail catcher), then add-ons it
+  starts one by one: two front-end dev servers (about 8.3 GiB and 2.8 GiB idle), a component
+  browser, a single sign-on server, a local model server (a 9 GB limit). `stack up` taking the
+  project's own layer list (a layer plus add-ons) fits it without a new description.
+- **Names, not ports.** Everything is reached as `https://<name>.<project>.local` through the
+  proxy, with a local CA. Forwarding 443 alone may be enough, if the client resolves those names
+  to `localhost` and trusts the stack's CA; `stack open` would have to say how.
+- **Sync decides the gain.** Its dev servers and its application container mount the checkout
+  for hot reload. Without step 3 a stack on a node serves a commit, not the person's edits; the
+  memory a small machine gets back is mostly the front-end dev servers', and moving them helps
+  only with sync. A stack of a commit (steps 1 and 2) still serves agents and reviews.
+- **A worktree cannot start it today** (a container mounts `.git`, a file in a worktree); a
+  stack built from a commit, as step 1 is, avoids that.
+
 ## For the operator to decide
 
 - Whether a client's SSH key may forward ports (today it may only run `serve`).
