@@ -12,6 +12,7 @@ The build order, the state of every stage and the open decisions are in one plac
 | Pipelines | A stack larger than one machine divided among nodes; one commit through it; a claim on the pipeline and a run owned by the primary | a run passed with a demonstration stack; claim, status, cancel, time limit and a queue of requests per project and requests through the command, from clients too, and nodes closed to other work for the length of a run, written; not yet run on a lab |
 | Operator machines | Machines that use the cluster through the primary over one restricted key; a limit per client | run between two machines of a lab: a client's commits verified on the cluster through the primary. The limit per client and moving the primary are tested over real SSH to a disposable host, not yet used for real |
 | Capacity | Several clients filling the cluster: one verdict per stage and commit, sizes that match use, a size policy, every setting on the one command | designed: `docs/filling-the-cluster.md`; built: `benchmark` points out a size that reserves over twice what its runs used; built: a stage that passed for a commit is answered from that run |
+| Stacks for clients | A project's stack kept running on a node for a client's own work, reached from the client | designed: `docs/stacks-for-clients.md`; nothing built |
 | Hardening | Storage limits and pruning, isolation between projects, retries, saved logs | partly done |
 | Supervisor | An optional orchestrator for projects that have none | planned |
 
