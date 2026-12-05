@@ -94,8 +94,10 @@ expect 0 'name: PRIMARY_FACILITATOR_REGISTRY, value: "192.0.2.1:5000"' 'a job is
 grep -q -- '--insecure-registry=192.0.2.1:5000' "$OUT" || fail "the job's Docker daemon is not allowed to pull from the cluster registry"
 ok "the job's own Docker daemon may pull from the cluster registry"
 ! grep -q -- '--registry-mirror' "$OUT" || fail "a job was pointed at an image cache nobody asked for"
+grep -qF -- '--mtu=$mtu --default-network-opt=bridge=com.docker.network.driver.mtu=$mtu' "$OUT" && grep -qF 'mtu=$(cat /sys/class/net/eth0/mtu' "$OUT" || fail "the job's Docker daemon does not take the pod's packet size"
+ok "the job's Docker daemon and every network it makes use the pod's packet size"
 ok 'without image_cache_port a job is given no cache'
-expect 0 '"--registry-mirror=http://192.0.2.1:5001", "--insecure-registry=192.0.2.1:5001"' 'with image_cache_port the job asks the cache for public images first' \
+expect 0 ' --registry-mirror=http://192.0.2.1:5001 --insecure-registry=192.0.2.1:5001' 'with image_cache_port the job asks the cache for public images first' \
   make -s test-run DRY_RUN=1 STAGE=integration IMAGE_CACHE_PORT=5001
 expect fail 'must differ from registry_port' 'the cache cannot share the port of the registry' make -s test-run DRY_RUN=1 STAGE=integration IMAGE_CACHE_PORT=5000
 expect 0 'primary-facilitator/role: primary' 'ON_PRIMARY=1 sends the run to the primary, past its taint' make -s test-run DRY_RUN=1 STAGE=integration ON_PRIMARY=1

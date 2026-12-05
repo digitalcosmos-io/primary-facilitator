@@ -175,7 +175,12 @@ $(if [ "$inner" = 1 ]; then cat <<DIND
         - name: docker
           image: $DIND_IMAGE
           restartPolicy: Always
-          command: ["dockerd", "--host=unix:///primary-facilitator/docker/docker.sock", "--group=10001"$([ -z "$registry" ] || printf ', "--insecure-registry=%s"' "$registry")$([ -z "$cache" ] || printf ', "--registry-mirror=http://%s", "--insecure-registry=%s"' "$cache" "$cache")]
+          # The pod's network carries smaller packets than Docker's default of 1500 (the overlay takes
+          # its share). A container or a build step in this daemon using 1500 then has its large
+          # downloads stall where a path drops what does not fit (met: package downloads from a code
+          # host timing out in a build on one node, never on another). Every network of this daemon,
+          # the default one and those a compose file makes, uses the pod's own size.
+          command: ["sh", "-c", "mtu=\$(cat /sys/class/net/eth0/mtu 2>/dev/null || echo 1450); exec dockerd --host=unix:///primary-facilitator/docker/docker.sock --group=10001 --mtu=\$mtu --default-network-opt=bridge=com.docker.network.driver.mtu=\$mtu$([ -z "$registry" ] || printf ' --insecure-registry=%s' "$registry")$([ -z "$cache" ] || printf ' --registry-mirror=http://%s --insecure-registry=%s' "$cache" "$cache")"]
           securityContext: {privileged: true}
           resources:
             requests: {cpu: ${dc}m, memory: ${dm}Mi}
