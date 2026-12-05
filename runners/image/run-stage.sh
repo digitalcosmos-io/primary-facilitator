@@ -144,6 +144,12 @@ if [ -n "${DOCKER_HOST:-}" ]; then
     sleep 1
   done
   log "Docker daemon ready"
+  # What happens to the stage's own containers, recorded as it happens: a suite that removes its
+  # stack when it fails leaves nothing to inspect afterwards, and the daemon goes with the job.
+  EVENTS=$(mktemp)
+  docker events --filter type=container --filter event=die --filter event=oom --filter event=kill \
+    --format '{{.Action}} {{.Actor.Attributes.name}} exit={{index .Actor.Attributes "exitCode"}}' >"$EVENTS" 2>/dev/null &
+  EVENTS_PID=$!
 fi
 
 unset GIT_ASKPASS
@@ -152,6 +158,28 @@ log "running: $PRIMARY_FACILITATOR_COMMAND"
 rc=0
 bash -c "$PRIMARY_FACILITATOR_COMMAND" || rc=$?
 log "stage ${PRIMARY_FACILITATOR_STAGE:-?} finished with exit code $rc"
+if [ -n "${EVENTS_PID:-}" ]; then
+  kill "$EVENTS_PID" 2>/dev/null || true
+  # Run its course on a red stage, or whenever the kernel killed one for memory: which of the
+  # stage's containers ended, how, and the last lines of each one that ended badly.
+  if [ "$rc" != 0 ] || grep -q '^oom ' "$EVENTS" 2>/dev/null; then
+    bad=$(awk '$1 == "oom" || ($1 == "die" && $3 != "exit=0" && $3 != "exit=") {print $2}' "$EVENTS" 2>/dev/null | sort -u)
+    if [ -n "$bad" ]; then
+      log "containers of this stage that ended badly (oom = killed for memory; exit=137 also is, or a kill):"
+      grep -E '^(oom|die|kill) ' "$EVENTS" | grep -v ' exit=0$' | sort | uniq -c | sed 's/^/[run-stage]   /'
+      for name in $bad; do
+        if docker inspect "$name" >/dev/null 2>&1; then
+          log "  $name: $(docker inspect "$name" --format 'state={{.State.Status}} exit={{.State.ExitCode}} oom_killed={{.State.OOMKilled}} memory_limit={{.HostConfig.Memory}}' 2>/dev/null)"
+          docker logs --tail 20 "$name" 2>&1 | sed "s/^/[run-stage]   $name| /"
+        else
+          log "  $name: already removed by the stage; only the events above remain"
+        fi
+      done
+    elif [ "$rc" != 0 ]; then
+      log "no container of this stage ended badly: the failure is the stage's own"
+    fi
+  fi
+fi
 # What the stage really used, read from this container's own accounting: the primary keeps it
 # next to what the job reserved. Containers a stage starts in its private Docker daemon are
 # accounted to that daemon, not here.
