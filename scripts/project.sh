@@ -50,12 +50,16 @@ cmd_project_list() {
 
 # ---------------------------------------------------------------- project-check
 
-# resolves CHECKOUT COMMAND — can the first word of the command be found: a make target that
+# resolves CHECKOUT COMMAND — can the first word of the command, after any NAME=value, be found: a make target that
 # exists (make -n, which runs nothing), a file in the checkout, or a program on PATH.
 resolves() {
-  local dir=$1 first rest
-  first=${2%% *}
-  rest=${2#"$first"}
+  local dir=$1 cmd=$2 first rest
+  # Leading NAME=value assignments set the environment; the command is the word after them.
+  while [[ $cmd =~ ^[A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*[[:space:]]+(.*)$ ]]; do
+    cmd=${BASH_REMATCH[1]}
+  done
+  first=${cmd%% *}
+  rest=${cmd#"$first"}
   if [ "$first" = make ]; then
     # shellcheck disable=SC2086
     make -C "$dir" -n $rest >/dev/null 2>&1

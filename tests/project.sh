@@ -43,6 +43,9 @@ ok 'project-sync DRY_RUN names the secret and prints no value'
 sed -i.bak '/^image_setup =/d; /^fetch_depth =/d' "$P"
 expect 0 'warn .*profile-keys .*fetch_depth image_setup' 'project-check names keys a profile from an older template lacks' make -s project-check
 mv "$P.bak" "$P"
+printf 'stage.envprefix.command = MODE=local JOBS=${CPUS:-2} make test-unit\nstage.envprefix.cpus = 1\nstage.envprefix.memory = 1Gi\n' >>"$P"
+expect 0 'ok .*stage:envprefix' 'project-check finds the command after leading NAME=value assignments' make -s project-check
+sed -i.bak '/^stage\.envprefix\./d' "$P" && rm -f "$P.bak"
 printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 500 6000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/nodes"
 expect 0 'small=2/4Gi, large=6/10Gi; the smallest fits on every node' 'project-check sizes a stage against the cluster' \
   env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" make -s project-check
