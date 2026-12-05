@@ -38,6 +38,16 @@ ok 'verification targets that start containers are named, with how'
 ! grep -q 'check-docs\|stack-up' "$OUT" || fail "a script that only mentions containers, or a target that is not verification, was counted"
 ok 'a mention in a comment and a target that only starts the stack are not counted'
 
+expect 0 'stage.test-e2e.command = make test-e2e-here' 'project suggest declares a stage for a target that starts containers' in_project project suggest
+grep -q 'stage.test-unit.inner_docker = 1' "$OUT" || fail "a target whose script starts a container has no stage suggested"
+grep -q '\$(call on-primary-facilitator,test-e2e,\$(MAKE) test-e2e-here)' "$OUT" || fail "the recipe that sends the target is not suggested"
+grep -q '#   test-e2e-here:' "$OUT" || fail "the original recipe is not kept as <target>-here"
+! grep -q 'check-docs\|stack-up' "$OUT" || fail "suggest names a target audit does not list"
+[ -z "$(git -C "$CO" status --porcelain)" ] || fail "project suggest wrote in the project"
+ok 'with the recipe split in two, and nothing written'
+printf 'test-exec:\n\tdocker exec app-1 phpunit\n' >>"$CO/Makefile"; commit exec
+expect 0 'look first: it runs a command in a container it does not start here' 'suggest says a docker exec needs its stack started in the job' in_project project suggest
+git -C "$CO" reset -q --hard HEAD~1
 expect 0 'added .*tools/primary-facilitator/primary-facilitator.sh' 'project kit puts the kit into a project without one' in_project project kit
 for f in primary-facilitator.sh test-primary-facilitator.sh primary-facilitator.mk; do
   cmp -s "consumer/$f" "$CO/tools/primary-facilitator/$f" || fail "the kit's $f was not copied as it is"

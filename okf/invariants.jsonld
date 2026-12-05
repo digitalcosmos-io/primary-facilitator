@@ -410,7 +410,7 @@
    "@id": "primary-facilitator:AuditOnlyReads",
    "@type": "okf:Invariant",
    "label": "The audit of a project reads and never changes it",
-   "rule": "primary-facilitator project audit names what keeps a project's work off the cluster (a stale or missing kit, a level below all, a level forced in agent settings, verification targets that start containers without the helper) and writes nothing in the project, on the primary or on the cluster. Changing the project is project kit, which the operator or the project's own change process runs, and the project's own edits.",
+   "rule": "primary-facilitator project audit names what keeps a project's work off the cluster (a stale or missing kit, a level below all, a level forced in agent settings, verification targets that start containers without the helper) and writes nothing in the project, on the primary or on the cluster. project suggest, as read-only, prints for each such target the stage to declare and the recipe that sends it, with what to look at first, and writes nothing either. Changing the project is project kit, which the operator or the project's own change process runs, and the project's own edits.",
    "rationale": "The facilitator provides resources and the project decides how it is verified; a check that repaired what it found would be deciding that for it, and could not be run safely by an agent or from a health check.",
    "mechanism": "test + code",
    "enforcedBy": [

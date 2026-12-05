@@ -41,6 +41,9 @@ scripts under scripts/, which this command calls.
   primary-facilitator doctor                  is this installation healthy
   primary-facilitator project init            write a manifest template into the current project
   primary-facilitator project audit [--json]  read-only: what keeps this project's work off the cluster
+  primary-facilitator project suggest [--json]
+                                              read-only: for each target audit lists, the stage to declare
+                                              and the recipe that sends it to the cluster
   primary-facilitator project kit [--dir D] [--mk-dir M] [--dry-run]
                                               put this installation's consumer kit into the project, or update it
   primary-facilitator client init USER@HOST   make this operator machine a client of a primary elsewhere:
@@ -891,16 +894,8 @@ def audit_rows(project, flags=()):
             else:
                 row("WARN", f"kit {name}", f"{copy} differs from this installation's: primary-facilitator project kit (or diff it with {os.path.join(KIT, name)})")
     # Make targets that start containers without going through the helper.
-    rules, wrapped, unwrapped = make_targets(tree, sorted(files)), 0, []
-    for name, target, recipe in rules:
-        if WRAPPED_WORDS.search(recipe):
-            wrapped += 1
-            continue
-        if not VERIFY_WORDS.search(target):
-            continue
-        why = starts_containers(tree, recipe, files, set())
-        if why:
-            unwrapped.append(f"{target} ({name}, through {why})")
+    wrapped, found = unwrapped_targets(tree, files)
+    unwrapped = [f"{target} ({name}, through {why})" for name, target, _, why in found]
     row("ok" if wrapped else "MISS", "wrapped targets", f"{wrapped} make target(s) go through the helper")
     for entry in unwrapped[:15]:
         row("WARN", "starts containers here", entry)
@@ -929,6 +924,96 @@ def audit_rows(project, flags=()):
     told = [f for f in guidance if "primary-facilitator" in open(os.path.join(tree, f), errors="replace").read()]
     row("ok" if told else "WARN", "agent instructions", ", ".join(told) if told else f"no AGENTS.md or CLAUDE.md mentions it: add {os.path.join(KIT, 'agent-instructions.md')}")
     return rows
+
+
+def unwrapped_targets(tree, files):
+    """(number of targets that go through the helper, [(file, target, recipe, why)] for every
+    verification target that starts containers without it)."""
+    wrapped, found = 0, []
+    for name, target, recipe in make_targets(tree, sorted(files)):
+        if WRAPPED_WORDS.search(recipe):
+            wrapped += 1
+            continue
+        if not VERIFY_WORDS.search(target):
+            continue
+        why = starts_containers(tree, recipe, files, set())
+        if why:
+            found.append((name, target, recipe, why))
+    return wrapped, found
+
+
+# What a recipe does that a job on a node does differently from this machine.
+SUGGEST_HINTS = (
+    (re.compile(r"(?:docker|podman)\s+exec\b|compose\b[^\n]*\sexec\b"),
+     "runs a command in a container it does not start here: the stage's command must start that container's stack first, in the job's own Docker"),
+    (re.compile(r"\blocalhost\b|127\.0\.0\.1|host\.docker\.internal|\b(?:\d{1,3}\.){3}\d{1,3}\b"),
+     "names this machine's network (localhost, a fixed address): in a job the stack's own service names and network apply"),
+    (re.compile(r"--cpus|--memory|mem_limit|cpus:"),
+     "sets its own container limits: make them follow PRIMARY_FACILITATOR_CPUS and _MEMORY_MB, or the stage is as slow on a node as here"),
+    (re.compile(r"(?:^|\s)(?:\.env|\S+\.env)\b|env_file"),
+     "reads an environment file: a job has only what the commit carries and what the operator's profile injects"),
+)
+
+
+def suggest_rows(project):
+    """For each verification target that starts containers without the helper: the stage to
+    declare, the recipe that sends it, and what to look at first. Writes nothing."""
+    tree = project.tree
+    files = set(tracked(tree))
+    manifest = os.path.join(tree, MANIFEST)
+    conf = read_conf(manifest) if os.path.exists(manifest) else {}
+    declared = {k.split(".")[1] for k in conf if k.startswith("stage.") and k.count(".") >= 2}
+    out = []
+    for name, target, recipe, why in unwrapped_targets(tree, files)[1]:
+        stage = re.sub(r"[^A-Za-z0-9_-]+", "-", target).strip("-") or "stage"
+        if not STAGE_RE.match(stage):
+            stage = "s-" + stage
+        here = f"{target}-here"
+        directory = os.path.dirname(name)
+        make = f"make -C {directory}" if directory and os.path.basename(name) in ("Makefile", "makefile", "GNUmakefile") else "make"
+        body = recipe
+        if why != "the recipe":
+            for word in re.findall(r"[A-Za-z0-9_./-]+\.(?:sh|py|mjs|js|bash)", recipe):
+                path = os.path.normpath(word.lstrip("./"))
+                if path in files:
+                    body += "\n" + code_lines(open(os.path.join(tree, path), errors="replace").read())
+        hints = [text for pattern, text in SUGGEST_HINTS if pattern.search(code_lines(body))]
+        if os.path.basename(name).endswith(".mk"):
+            hints.append(f"is defined in an included fragment: run the stage's command from the directory whose Makefile includes {name}")
+        out.append({"target": target, "file": name, "through": why, "stage": stage, "declared": stage in declared,
+                    "manifest": [f"stage.{stage}.command = {make} {here}", f"stage.{stage}.inner_docker = 1",
+                                 f"stage.{stage}.size.small.cpus = 2", f"stage.{stage}.size.small.memory = 4Gi",
+                                 f"stage.{stage}.size.large.cpus = 4", f"stage.{stage}.size.large.memory = 8Gi"],
+                    "makefile": [f"{target}:", f"\t$(call on-primary-facilitator,{stage},$(MAKE) {here})", f"{here}:"] + recipe.split("\n"),
+                    "look_at": hints})
+    return out
+
+
+def cmd_project_suggest(project, flags):
+    if not project.tree:
+        fail("not inside a git repository")
+    rows = suggest_rows(project)
+    if structured(flags):
+        emit({"contract": CONTRACT, "project": project.name, "targets": rows}, flags)
+        return 0
+    if not rows:
+        print("no verification target starts containers without the helper: nothing to suggest")
+        return 0
+    print(f"# {len(rows)} verification target(s) start containers on this machine. For each: the stage to add to")
+    print(f"# {MANIFEST}, and its recipe split in two, so the target goes to the cluster and the job runs")
+    print("# the original as <target>-here. Sizes are a first guess: correct them from primary-facilitator benchmark.")
+    print("# Nothing was written. A target that must stay on this machine: leave it, with a comment saying why.")
+    for r in rows:
+        print(f"\n# ---- {r['target']} ({r['file']}, starts containers through {r['through']})")
+        if r["declared"]:
+            print(f"# stage {r['stage']} is already in the manifest: only the recipe is missing")
+        for hint in r["look_at"]:
+            print(f"# look first: it {hint}")
+        if not r["declared"]:
+            print("\n".join(r["manifest"]))
+        print("# in " + r["file"] + ":")
+        print("\n".join("#   " + line.replace("\t", "    ") for line in r["makefile"]))
+    return 0
 
 
 def cmd_project_audit(project, flags):
@@ -1239,6 +1324,8 @@ def main(argv):
         return cmd_project_init(project, flags[1:])
     if command == "project" and flags[:1] == ["audit"]:
         return cmd_project_audit(project, flags[1:])
+    if command == "project" and flags[:1] == ["suggest"]:
+        return cmd_project_suggest(project, flags[1:])
     if command == "project" and flags[:1] == ["kit"]:
         return cmd_project_kit(project, flags[1:])
     fail(f"unknown command '{command}'; see primary-facilitator --help")

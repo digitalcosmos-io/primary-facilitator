@@ -29,6 +29,9 @@ The full procedure, with what to expect at each step: `../docs/runbooks/03-integ
    keeps work off the cluster: a stale kit, a level below `all`, a level forced in agent
    settings, and every verification target that starts containers without the helper. Runbook 3
    stage E goes through it.
+7. `primary-facilitator project suggest` prints, for each of those targets, the stage to add to
+   the manifest and the target's recipe split in two (the target sends, `<target>-here` is what
+   the job runs), with what to look at first. It writes nothing; you copy what fits.
 
 ## How much goes to the cluster
 
