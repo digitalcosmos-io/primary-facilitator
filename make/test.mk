@@ -1,5 +1,5 @@
 #@ test Verification as jobs on the cluster: one commit, one stage, one pod
-.PHONY: test-cancel test-logs test-queue test-run test-status test-wait
+.PHONY: test-cancel test-logs test-queue test-run test-status test-wait test-stack-prune test-stacks
 
 test-cancel: ## Stop and remove a run: RUN=<id> [PROJECT=…]
 	@scripts/test.sh cancel
@@ -18,3 +18,9 @@ test-status: ## Runs of a project: stage, size, state, node, duration [PROJECT=�
 
 test-wait: ## Follow a run submitted earlier to its end and exit with its code: RUN=<id> [PROJECT=…]
 	@scripts/test.sh wait
+
+test-stack-prune: ## Remove every project's stack unused for longer than its stack.idle_hours (each stack command does this too)
+	@scripts/test.sh stack-prune
+
+test-stacks: ## The stacks kept for clients, in every project: whose, on which node, unused for how long
+	@scripts/test.sh stack-list

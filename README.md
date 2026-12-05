@@ -32,6 +32,7 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | Fan control around work, and a table of real usage (`make cluster-usage`) | done; fans on Apple hardware only, raising them automatically around a run is written |
 | Operator machines as clients of the primary, sessions in tmux, moving the primary (`client-*`, `session-*`, `primary-restore`) | clients: run between two machines of a lab. The limit on runs per client, sessions and moving the primary: written, tested over a real SSH connection to a disposable host |
 | A first project running its full verification on the cluster | its gates run on the cluster by themselves, several commits side by side on different machines; its suites that start containers and its full test stack do not run there yet |
+| A project's stack kept on the cluster to work against (`primary-facilitator stack`) | done on a lab for sessions on the primary; from client machines not yet |
 | This repository's own procedures as workflow graphs (`make dev-workflow`) | done: steps, what fans out, and what stops each loop; the graph gate refuses a loop without a stop |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).

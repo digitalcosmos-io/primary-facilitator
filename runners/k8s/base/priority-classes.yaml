@@ -27,3 +27,14 @@ metadata:
 value: 1000
 preemptionPolicy: Never
 description: "Runs for new work that has no pull request yet."
+---
+# A project's stack kept for a client (primary-facilitator stack up): below every test run, so it
+# waits when the lab is full and never delays a verdict; never evicted once it runs.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: primary-facilitator-stack
+  labels: {primary-facilitator/part: base}
+value: 500
+preemptionPolicy: Never
+description: "A project's stack kept running for a client's own work."

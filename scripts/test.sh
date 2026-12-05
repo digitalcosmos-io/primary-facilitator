@@ -753,12 +753,185 @@ cmd_test_queue() {
 {{end}}'
 }
 
+# ---- a project's stack kept for a client (docs/stacks-for-clients.md) ---------------------------
+# One job per project and client, with its own Docker daemon, running the project's stack.command
+# and then kept until `stack down` or until unused for stack.idle_hours. Its pod is not a run: it
+# is labelled part=stack, scheduled below every test run, and never in `status` or the record.
+stack_client() { printf '%s' "${PRIMARY_FACILITATOR_CLIENT:-primary}" | tr 'A-Z_.' 'a-z--' | tr -cd 'a-z0-9-' | cut -c1-40; }
+stack_name() { printf 'stack-%s' "$(stack_client)"; }
+stack_ns() { printf 'primary-facilitator-%s' "$PROJECT"; }
+# stack_profile — the project's profile with its stack.* keys as those of a stage named stack, for
+# the job manifest the runs use; the stage always has its own Docker daemon, never ends by itself
+# and may live a week at most (it is removed long before when unused).
+stack_profile() {
+  local profile_copy
+  profile_copy=$(mktemp)
+  {
+    grep -v '^stage\.stack\.' "$PROFILE"
+    awk -F' *= *' '/^stack\./ && $1 != "stack.command" && $1 != "stack.ports" && $1 != "stack.ready" && $1 != "stack.idle_hours" {
+      k = $1; sub(/^stack\./, "", k); v = $0; sub(/^[^=]*= */, "", v); print "stage.stack." k " = " v }' "$PROFILE"
+    printf 'stage.stack.command = ( %s ) && echo "[stack] up" && exec sleep infinity\n' "$(pget stack.command)"
+    printf 'stage.stack.inner_docker = 1\nstage.stack.timeout_minutes = 10080\n'
+  } >"$profile_copy"
+  printf '%s' "$profile_copy"
+}
+stack_touch() { kc -n "$(stack_ns)" annotate --overwrite job "$1" "$LABEL/last-used=$(date +%s)" >/dev/null 2>&1 || true; }
+stack_pod() { kc -n "$(stack_ns)" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true; }
+need_stack() {
+  STACK=$(stack_name)
+  kc -n "$(stack_ns)" get job "$STACK" >/dev/null 2>&1 || die "no stack of $PROJECT for $(stack_client): primary-facilitator stack up"
+  POD=$(stack_pod "$STACK")
+  [ -n "$POD" ] || die "the stack $STACK has no pod yet: primary-facilitator stack status"
+}
+
+# stack-prune: every project's stacks unused for longer than their idle_hours are removed.
+cmd_stack_prune() {
+  local now line ns name last hours
+  if dry; then plan @local "kubectl: delete every stack job whose last use is older than its idle_hours"; return; fi
+  now=$(date +%s)
+  kc get jobs -A -l "$LABEL/part=stack" -o go-template='{{range .items}}{{.metadata.namespace}} {{.metadata.name}} {{or (index .metadata.annotations "primary-facilitator/last-used") "0"}} {{or (index .metadata.annotations "primary-facilitator/idle-hours") "4"}}
+{{end}}' 2>/dev/null | while read -r ns name last hours; do
+    [ -n "$name" ] || continue
+    if [ $((now - last)) -gt $((hours * 3600)) ]; then
+      kc -n "$ns" delete job "$name" --wait=false >/dev/null 2>&1 && say "removed $ns/$name: unused for more than $hours hours"
+    fi
+  done
+}
+
+# stack-list: every project's stacks.
+cmd_stack_list() {
+  local now
+  if dry; then plan @local "kubectl: the stacks of every project"; return; fi
+  now=$(date +%s)
+  printf '%-22s %-30s %-10s %-10s %10s\n' PROJECT STACK STATE NODE UNUSED_MIN
+  kc get pods -A -l "$LABEL/part=stack" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/project"}} {{index .metadata.labels "primary-facilitator/run"}} {{.status.phase}} {{or .spec.nodeName "-"}} {{.metadata.namespace}}
+{{end}}' 2>/dev/null | while read -r project name phase node ns; do
+    [ -n "$name" ] || continue
+    last=$(kc -n "$ns" get job "$name" -o go-template='{{or (index .metadata.annotations "primary-facilitator/last-used") "0"}}' 2>/dev/null || echo 0)
+    printf '%-22s %-30s %-10s %-10s %10d\n' "$project" "$name" "$phase" "$node" $(((now - last) / 60))
+  done
+}
+
+cmd_stack_up() {
+  local dir sha ref picked label cpus mem tmp idle ready i job_yaml
+  need_project
+  [ -n "$(pget stack.command)" ] || die "$PROJECT declares no stack.command in its manifest (docs/stacks-for-clients.md)"
+  idle=$(pget stack.idle_hours); idle=${idle:-4}
+  [[ $idle =~ ^[1-9][0-9]*$ ]] || die "stack.idle_hours must be a whole number of hours, not '$idle'"
+  STACK=$(stack_name)
+  dir=$(expand_home "$(pget checkout)")
+  ref=${REF:-HEAD}
+  sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
+  dry || cmd_stack_prune >/dev/null 2>&1 || true
+  if ! dry && kc -n "$(stack_ns)" get job "$STACK" >/dev/null 2>&1; then
+    stack_touch "$STACK"
+    say "[$STACK] already up (one stack per client and project): primary-facilitator stack status, or stack down first"
+    return 0
+  fi
+  tmp=$(stack_profile)
+  picked=$(PROFILE=$tmp pick_size stack) || { rm -f "$tmp"; exit 1; }
+  read -r label cpus mem <<<"$picked"
+  job_yaml=$(PROFILE=$tmp PRIORITY=new GROUP='' manifest "$STACK" stack "$sha" "$label" "$cpus" "$mem" |
+    sed -e "s#$LABEL/part: run#$LABEL/part: stack#g" -e "s#priorityClassName: primary-facilitator-new#priorityClassName: primary-facilitator-stack#")
+  rm -f "$tmp"
+  if dry; then
+    plan @local "kubectl apply   (stack $STACK of $PROJECT at $(printf '%s' "$sha" | cut -c1-12), size $label = $cpus CPU / $mem, kept until unused for $idle hours)"
+    printf '%s\n' "$job_yaml" | sed 's/^/    | /'
+    return
+  fi
+  printf '%s\n' "$job_yaml" | kc apply -f - >/dev/null
+  kc -n "$(stack_ns)" annotate --overwrite job "$STACK" "$LABEL/idle-hours=$idle" "$LABEL/last-used=$(date +%s)" >/dev/null
+  say "[$STACK] submitted: the stack of $PROJECT at $(printf '%s' "$sha" | cut -c1-12), size $label ($cpus CPU / $mem); below every test run in priority"
+  ready=$(pget stack.ready)
+  for i in $(seq 1 180); do
+    POD=$(stack_pod "$STACK")
+    if [ -n "$POD" ] && [ "$(kc -n "$(stack_ns)" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]; then
+      if kc -n "$(stack_ns)" logs "$POD" -c runner 2>/dev/null | grep -q '^\[stack\] up$'; then
+        if [ -z "$ready" ] || kc -n "$(stack_ns)" exec "$POD" -c runner -- bash -c "cd /work/checkout && $ready" >/dev/null 2>&1; then
+          say "[$STACK] up on $(kc -n "$(stack_ns)" get pod "$POD" -o jsonpath='{.spec.nodeName}')${ready:+, ready}. Ports: $(pget stack.ports | tr -s ' ' || true)"
+          say "  primary-facilitator stack open | exec <service> -- <command> | logs [<service>] | down"
+          return 0
+        fi
+      fi
+    elif [ -z "$(kc -n "$(stack_ns)" get job "$STACK" -o name 2>/dev/null)" ]; then
+      die "the stack $STACK is gone before it was up"
+    fi
+    sleep 10
+  done
+  die "[$STACK] not up after 30 minutes: primary-facilitator stack logs"
+}
+
+cmd_stack_down() {
+  need_project
+  STACK=$(stack_name)
+  if dry; then plan @local "kubectl delete job $STACK in $(stack_ns)"; return; fi
+  kc -n "$(stack_ns)" delete job "$STACK" --wait=false >/dev/null 2>&1 || die "no stack of $PROJECT for $(stack_client)"
+  say "[$STACK] removed, with everything in it"
+}
+
+cmd_stack_status() {
+  local now
+  need_project
+  if dry; then plan @local "kubectl: the stacks of $PROJECT"; return; fi
+  cmd_stack_prune || true
+  now=$(date +%s)
+  printf '%-34s %-10s %-10s %8s %10s\n' STACK STATE NODE MINUTES UNUSED_MIN
+  kc -n "$(stack_ns)" get pods -l "$LABEL/part=stack" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}} {{.status.phase}} {{or .spec.nodeName "-"}} {{.metadata.creationTimestamp}}
+{{end}}' 2>/dev/null | while read -r name phase node created; do
+    [ -n "$name" ] || continue
+    last=$(kc -n "$(stack_ns)" get job "$name" -o go-template='{{or (index .metadata.annotations "primary-facilitator/last-used") "0"}}' 2>/dev/null || echo 0)
+    printf '%-34s %-10s %-10s %8d %10d\n' "$name" "$phase" "$node" $(((now - $(date -d "$created" +%s)) / 60)) $(((now - last) / 60))
+  done
+}
+
+cmd_stack_logs() {
+  need_project
+  if dry; then plan @local "kubectl logs: the stack's bring-up, or a service's own log"; return; fi
+  need_stack; stack_touch "$STACK"
+  if [ -n "${SERVICE:-}" ]; then
+    kc -n "$(stack_ns)" exec "$POD" -c runner -- sh -c "c=\$(docker ps -q --filter label=com.docker.compose.service=$SERVICE | head -n 1); docker logs --tail 200 \"\${c:-$SERVICE}\""
+  else
+    kc -n "$(stack_ns)" logs "$POD" -c runner --tail 200
+  fi
+}
+
+# stack-exec: SERVICE and the command as the remaining arguments, run in that service's container.
+cmd_stack_exec() {
+  need_project
+  [ -n "${SERVICE:-}" ] || die "usage: primary-facilitator stack exec <service> -- <command …>"
+  if dry; then plan @local "kubectl exec into the stack, docker exec into $SERVICE: $*"; return; fi
+  need_stack; stack_touch "$STACK"
+  # shellcheck disable=SC2016 # expanded in the job
+  kc -n "$(stack_ns)" exec -i "$POD" -c runner -- sh -c 'c=$(docker ps -q --filter "label=com.docker.compose.service=$0" | head -n 1); exec docker exec -i "${c:-$0}" "$@"' "$SERVICE" "$@"
+}
+
+# stack-open: the stack's declared ports on this machine's localhost, until interrupted.
+cmd_stack_open() {
+  local args='' p
+  need_project
+  for p in $(pget stack.ports); do args="$args ${p##*:}:${p##*:}"; done
+  [ -n "$args" ] || die "$PROJECT declares no stack.ports (name:port …)"
+  if dry; then plan @local "kubectl port-forward the stack's ports to localhost:$args"; return; fi
+  need_stack; stack_touch "$STACK"
+  say "[$STACK] on localhost:$(printf '%s' "$args" | sed 's/:[0-9]*//g') — Ctrl-C to close"
+  # shellcheck disable=SC2086 # several port pairs
+  kc -n "$(stack_ns)" port-forward "pod/$POD" $args
+}
+
 case ${1:-} in
+  stack-up) cmd_stack_up ;;
+  stack-down) cmd_stack_down ;;
+  stack-status) cmd_stack_status ;;
+  stack-logs) cmd_stack_logs ;;
+  stack-exec) shift; cmd_stack_exec "$@" ;;
+  stack-open) cmd_stack_open ;;
+  stack-prune) cmd_stack_prune ;;
+  stack-list) cmd_stack_list ;;
   run) cmd_test_run ;;
   status) cmd_test_status ;;
   logs) cmd_test_logs ;;
   cancel) cmd_test_cancel ;;
   wait) cmd_test_wait ;;
   queue) cmd_test_queue ;;
-  *) die "usage: $0 run|status|logs|cancel|wait|queue" ;;
+  *) die "usage: $0 run|status|logs|cancel|wait|queue|stack-up|stack-down|stack-status|stack-logs|stack-exec|stack-open|stack-prune" ;;
 esac
