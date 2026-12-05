@@ -6,7 +6,7 @@ read them, own them. Design: `../docs/integration.md`.
 
 | File | Copy it to | Does |
 |---|---|---|
-| `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>`: the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `run-all <stage> '<local command>' …`: several stages side by side, each as `run`, one verdict line each, the first failing code. `status [<stage>]`; `version` |
+| `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>`: the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `run-all <stage> '<local command>' …`: several stages side by side, each as `run`, one verdict line each, the first failing code. `pipeline -- <local command>`: the commit through a pipeline of the project (its test stack divided among the nodes), waiting its turn, else the local command; heavy unless `stage.pipeline.offload` says otherwise. `status [<stage>]`; `version` |
 | `test-primary-facilitator.sh` | next to it | The helper's own assertion suite. It needs only bash, git and the helper, and stands in for the cluster with a stub it writes itself. Run it after copying and after every update |
 | `primary-facilitator.mk` | next to it | `$(call on-primary-facilitator,<stage>,<local command>)` for a Makefile, and the targets `primary-facilitator-status` and `primary-facilitator-audit`. Every name it defines carries the project's name |
 | `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `logs`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
@@ -91,6 +91,12 @@ Each line is a case in `test-primary-facilitator.sh`.
   for each, and exits with the first failing stage's code in the order named. Stages that fall
   back run their local commands at the same time, so the project's own lock inside each local
   command is what keeps them apart. Stopped, it stops its helpers, and each says its run continues.
+- **A whole stack is a pipeline.** `pipeline -- <local command>` asks
+  `primary-facilitator pipeline request` for this commit and exits with the pipeline's verdict.
+  It is decided like a stage named `pipeline` marked heavy. The cluster having no pipeline for
+  the project (exit 94), or failing, runs the local command instead, except at level `only`.
+  Stopped, the request stays in the primary's queue; `primary-facilitator pipeline wait` or
+  `pipeline cancel` follow or stop it.
 - **It says what it is**: `version` prints the helper's version and the contract it speaks, for
   a health check to show beside the installed command's.
 

@@ -20,6 +20,10 @@
 
 PRIMARY_FACILITATOR_HELPER := $(dir $(lastword $(MAKEFILE_LIST)))primary-facilitator.sh
 on-primary-facilitator = bash $(PRIMARY_FACILITATOR_HELPER) run $(3) $(1) -- $(2)
+# The commit through a pipeline (the whole test stack on the cluster), else the local command:
+#   verify-stack:
+#   	$(call on-primary-facilitator-pipeline,$(MAKE) test-stack)
+on-primary-facilitator-pipeline = bash $(PRIMARY_FACILITATOR_HELPER) pipeline $(2) -- $(1)
 
 .PHONY: primary-facilitator-status
 primary-facilitator-status: ## Where a verification stage would run right now, and why [STAGE=<name>]

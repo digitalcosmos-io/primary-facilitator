@@ -111,7 +111,15 @@ make pipeline-request                      # PROJECT=<name> when several are reg
 
 From a project's directory the same is `primary-facilitator pipeline request` (then `pipeline
 status`, `pipeline wait`, `pipeline cancel` for the commit of that directory), which is what a
-project's workflow and an operator machine that is a client use; see runbook 8.
+project's workflow and an operator machine that is a client use; see runbook 8. Each takes
+`--json` (or `--field NAME`): `pipeline status --json` gives `pipelines` (pipeline, state,
+commit, from, since, step) and `waiting`; `request`, `wait` and `cancel` print their log on
+stderr and one answer on stdout (`verdict`: passed, failed, cancelled, submitted, not-usable or
+infrastructure, with `exit_code`), and exit with the same code as without it.
+
+In the project's own `make`, the kit's helper does the asking and falls back to the local
+command when no pipeline can be used: `primary-facilitator.sh pipeline -- <local command>`, or
+`$(call on-primary-facilitator-pipeline,$(MAKE) test-stack)` with the kit's make fragment.
 
 A request, like a run, belongs to the primary: Ctrl-C or a lost connection stop the following
 and leave the request in the queue. Asking again for the same commit joins it again.

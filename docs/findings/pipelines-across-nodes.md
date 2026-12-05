@@ -150,8 +150,9 @@ a run as a plan.
   cancel`), on the primary or from an operator machine that is a client; a client's commit that
   names a `pipeline_build` needs the operator's word, since that command runs on the primary.
   Tested with the SSH connection replaced, as a plan; a whole run asked for by a client has
-  not been made. No `--json` for these commands yet, and the consumer kit's helper does not
-  use them.
+  not been made. Each takes `--json`; the consumer kit's helper asks through
+  `primary-facilitator.sh pipeline -- <local command>` and falls back locally (tested with a
+  stub, not yet from a project).
 - **A queue per project** (`make pipeline-request`): a request names a commit, waits its turn
   first come first served, takes the first free pipeline of the project, and joins a run or a
   request of the same commit. Tested against a cluster that is a script. Not in it: priorities

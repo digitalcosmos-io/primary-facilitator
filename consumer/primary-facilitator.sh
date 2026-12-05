@@ -11,6 +11,12 @@
 #                                      [<stage> '<local command>' …]
 #                                      several stages of this commit at once, each as `run` would;
 #                                      one verdict line per stage, then the first failing code
+#   primary-facilitator.sh pipeline [--offload LEVEL] [--priority P] -- <local command …>
+#                                      this commit through a pipeline of the project: its stack
+#                                      divided among the cluster's nodes and pipeline_stages run
+#                                      against it; waits its turn. Decided as a stage named
+#                                      "pipeline" that is heavy unless stage.pipeline.offload says
+#                                      otherwise; no pipeline on the cluster falls back as `run` does
 #   primary-facilitator.sh status [--offload LEVEL] [--priority P] [<stage>]
 #                                      one line: where a stage would run right now, and why
 #   primary-facilitator.sh version     this helper's version and the contract it speaks
@@ -60,7 +66,7 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.1.0
+KIT_VERSION=0.2.0
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
@@ -143,10 +149,12 @@ level() {
   case $PRIORITY in '' | new | fix | land) ;; *) say "the priority must be new, fix or land, not '$PRIORITY'"; exit "$USAGE" ;; esac
 }
 
-# decide STAGE — sets WHERE (cluster | local) and WHY, from the level and what the stage says.
+# decide STAGE [CLASS] — sets WHERE (cluster | local) and WHY, from the level and what the stage
+# says; CLASS is the stage's mark when the manifest gives none.
 decide() {
   local stage=$1 class='' limit load
   [ -z "$stage" ] || class=$(manifest "stage.$stage.offload")
+  class=${class:-${2:-}}
   case $class in '' | never | heavy | always) ;; *) say "stage.$stage.offload must be never, heavy or always, not '$class'"; exit "$USAGE" ;; esac
   WHERE=local WHY="offload is $LEVEL: $FROM"
   [ "$LEVEL" = off ] && return 0
@@ -239,6 +247,46 @@ cmd_run() {
   exit "$rc"
 }
 
+# pipeline: as run, but the commit goes through a pipeline (primary-facilitator pipeline request),
+# which waits its turn in the primary's queue and exits with the pipeline's verdict.
+cmd_pipeline() {
+  local reason rc=0 strict=0
+  options "$@"
+  set -- ${REST[@]+"${REST[@]}"}
+  if [ "${1:-}" != -- ] || [ $# -lt 2 ]; then
+    say "usage: primary-facilitator.sh pipeline [--offload LEVEL] [--priority new|fix|land] -- <local command …>"
+    exit "$USAGE"
+  fi
+  shift
+  level
+  decide pipeline heavy
+  if [ "$WHERE" = local ]; then
+    [ "$LEVEL" = off ] || say "pipeline: running locally ($WHY)"
+    exec "$@"
+  fi
+  [ "$LEVEL" != only ] || strict=1
+  reason=''
+  if ! reason=$(unusable_reason); then :
+  elif uncommitted; then reason="uncommitted changes: the cluster would test the last commit, not this tree"
+  fi
+  if [ -n "$reason" ]; then
+    if [ "$strict" = 1 ]; then say "pipeline: not run — $reason"; exit "$NOT_USABLE"; fi
+    say "pipeline: running locally ($reason)"
+    exec "$@"
+  fi
+  say "pipeline: this commit through a pipeline of the cluster (waits its turn)"
+  trap 'say "pipeline: interrupted — the request continues on the primary: primary-facilitator pipeline wait | pipeline cancel"; exit 130' INT TERM
+  primary-facilitator pipeline request || rc=$?
+  trap - INT TERM
+  case $rc in
+    9[0-9])
+      if [ "$strict" = 1 ]; then say "pipeline: not run on the cluster (exit $rc); this is not a verdict on the code"; exit "$rc"; fi
+      say "pipeline: the cluster could not run it (exit $rc), not the code — running locally instead"
+      exec "$@" ;;
+  esac
+  exit "$rc"
+}
+
 # run-all: several stages of this commit at once, each decided, run and fallen back as `run`
 # does, in a helper of its own; one verdict line per stage, then the first failing stage's code.
 cmd_run_all() {
@@ -281,7 +329,8 @@ cmd_run_all() {
 case ${1:-} in
   run) shift; cmd_run "$@" ;;
   run-all) shift; cmd_run_all "$@" ;;
+  pipeline) shift; cmd_pipeline "$@" ;;
   status) shift; cmd_status "$@" ;;
   version) echo "primary-facilitator.sh $KIT_VERSION (contract $CONTRACT)" ;;
-  *) say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …> | run-all [--offload LEVEL] [--priority P] <stage> '<local command>' … | status [<stage>] | version"; exit "$USAGE" ;;
+  *) say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …> | run-all [--offload LEVEL] [--priority P] <stage> '<local command>' … | pipeline [--offload LEVEL] -- <local command …> | status [<stage>] | version"; exit "$USAGE" ;;
 esac

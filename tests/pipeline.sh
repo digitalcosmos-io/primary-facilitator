@@ -333,17 +333,31 @@ expect 0 'join the run or the request' 'primary-facilitator pipeline request --d
 expect 0 '^pipeline-1 .* free ' "primary-facilitator pipeline status shows the project's pipelines" cli pipeline status
 ! grep -q 'another-project' "$OUT" || fail "a project is shown the pipelines of another"
 ok 'a project is not shown the pipelines of another'
+cli pipeline status --json >"$L/status.json" 2>/dev/null || fail "pipeline status --json failed"
+python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); p=a["pipelines"]; assert [x["pipeline"] for x in p]==["pipeline-1","pipeline-2"] and p[0]["state"]=="free" and p[0]["commit"] is None and a["waiting"]==[], a' "$L/status.json" ||
+  fail "pipeline status --json does not list the project's free pipeline as data"
+ok 'pipeline status --json gives the pipelines and the requests that wait as data'
+[ "$(cli pipeline status --field pipelines 2>/dev/null | head -c1)" = '[' ] || fail "--field does not work on pipeline status"
+ok 'pipeline status takes --field'
 expect fail 'usage: primary-facilitator pipeline' 'an unknown pipeline action is refused' cli pipeline bogus
 touch "$L/hang"
 PRIMARY_FACILITATOR_CLIENT=lab-client on_cluster make -s pipeline-request WAIT=0 >/dev/null
 i=0; until [ "$(awk -F' = ' '$1 == "step" { print $2 }' "$CLAIM/info" 2>/dev/null)" = stack ] || [ "$i" -ge 100 ]; do sleep 0.2; i=$((i + 1)); done
 expect 0 ' running .*lab-client' 'the status says which client asked for the run' cli pipeline status
+[ "$(cli pipeline status --json 2>/dev/null | python3 -c 'import json,sys; p=[x for x in json.load(sys.stdin)["pipelines"] if x["state"]!="free"][0]; print(p["state"], p["from"])')" = 'running lab-client' ] ||
+  fail "pipeline status --json does not say the pipeline runs for the client"
+ok 'pipeline status --json says who holds a pipeline'
 expect fail 'was asked for by lab-client; only that machine' 'a client cannot stop what another client asked for' env PRIMARY_FACILITATOR_CLIENT=other-client sh -c "cd '$CO' && PATH='$L/fake-bin':\$PATH '$CLI' pipeline cancel"
 [ -d "$CLAIM" ] || fail "the refused cancel stopped the run"
 ok 'the run goes on after a cancel that was refused'
 expect 0 'pipeline-1 is free' 'the client that asked can stop its run' env PRIMARY_FACILITATOR_CLIENT=lab-client sh -c "cd '$CO' && PATH='$L/fake-bin':\$PATH '$CLI' pipeline cancel"
 rm -f "$L/hang"
 expect 130 'cancelled (exit 130)' "primary-facilitator pipeline wait gives the log and the code of the commit's last run" cli pipeline wait
+code=0; cli pipeline wait --json >"$L/wait.json" 2>"$L/wait.err" || code=$?
+[ "$code" = 130 ] && grep -q 'cancelled (exit 130)' "$L/wait.err" &&
+  python3 -c 'import json,sys; a=json.load(open(sys.argv[1])); assert a["verdict"]=="cancelled" and a["exit_code"]==130 and a["action"]=="wait" and len(a["commit"])==40, a' "$L/wait.json" ||
+  fail "pipeline wait --json does not give one answer on stdout with the log on stderr"
+ok 'pipeline wait --json: the log on stderr, one answer with the verdict on stdout, the same exit code'
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m never-run
 expect fail 'no run and no request of commit' 'pipeline wait for a commit nobody asked about says so' cli pipeline wait
 rm -f "$L/pipelines/pipeline-9.conf" "$L/pipelines/pipeline-9.tfstate" "$L/pipelines/pipeline-1.tfstate"
