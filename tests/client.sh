@@ -193,6 +193,10 @@ expect fail 'a client may ask for' 'serve refuses a project name with a path in 
 expect 94 'has not reached the primary' 'a commit the primary never received is not usable' serve "primary-facilitator example-project 0000000000000000000000000000000000000001 status"
 expect 0 'contract 1' 'serve answers the version check' serve 'primary-facilitator version'
 expect 0 'lab-client  *ssh-ed25519 .* example-project' 'client-list names the projects a client has sent' make -s client-list
+# A project the client never sent, last in the listing, must not end the list (it did, under pipefail).
+git init -q "$T/state/sources/zz-other-project"
+expect 0 'lab-client  *ssh-ed25519 .* example-project' 'client-list lists a client that has not sent every project' make -s client-list
+rm -rf "$T/state/sources/zz-other-project"
 expect 0 'no longer kept: example-project' 'client-remove takes the access away and stops keeping what the client sent' make -s client-remove NAME=lab-client
 ! grep -q lab-client "$PRIMARY_FACILITATOR_AUTHORIZED_KEYS" || fail "the key line is still there"
 ok 'the key line is gone'

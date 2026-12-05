@@ -85,6 +85,13 @@ sed -i.bak '/^stage.lint.shards/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/exam
 expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
 expect fail "no size 'huge'" 'an unknown SIZE is refused' make -s test-run DRY_RUN=1 STAGE=integration SIZE=huge
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 3500 6000\n' >"$NODES"
+expect 0 'stage integration .* size large' 'size_policy throughput with nobody waiting takes the largest size that fits' env SIZE_POLICY=throughput PRIMARY_FACILITATOR_WAITING=0 make -s test-run DRY_RUN=1 STAGE=integration
+expect 0 'stage integration .* size small' 'size_policy throughput takes the smallest size while another run waits' env SIZE_POLICY=throughput PRIMARY_FACILITATOR_WAITING=2 make -s test-run DRY_RUN=1 STAGE=integration
+grep -q 'another run waits for a node' "$OUT" || fail "the smaller size is not explained"
+expect 0 'stage integration .* size large' 'size_policy speed ignores runs that wait' env SIZE_POLICY=speed PRIMARY_FACILITATOR_WAITING=2 make -s test-run DRY_RUN=1 STAGE=integration
+expect 0 'size large' 'SIZE= overrides size_policy throughput' env SIZE_POLICY=throughput PRIMARY_FACILITATOR_WAITING=2 make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
+expect fail 'size_policy must be speed or throughput' 'an unknown size_policy is refused' env SIZE_POLICY=fastest make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'wave 1 of 1, run lint-' 'STAGES= runs just the stages named' make -s test-run DRY_RUN=1 STAGES="integration lint"
 grep -q 'wave 1 of 1, run integration-' "$OUT" && ! grep -q 'run unit-' "$OUT" || fail "a stage that was not named ran, or a needed stage outside the set was waited for"
 ok 'a stage needed by one of them but not named is taken as passed'

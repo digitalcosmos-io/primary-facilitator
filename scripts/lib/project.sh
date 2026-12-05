@@ -82,6 +82,14 @@ node_capacity() {
 # sees only that pipeline's nodes: its test jobs are kept to them. Any other run sees the nodes
 # of a pipeline that is in use as having nothing free: they are closed to it until the pipeline
 # is given back.
+# runs_waiting — how many test runs of any project wait for a node now (pods of a run that are
+# Pending). PRIMARY_FACILITATOR_WAITING replaces the cluster with a number, for tests.
+runs_waiting() {
+  if [ -n "${PRIMARY_FACILITATOR_WAITING:-}" ]; then printf '%s\n' "$PRIMARY_FACILITATOR_WAITING"; return; fi
+  [ -f "$KUBECONFIG_FILE" ] || { echo 0; return; }
+  kc --request-timeout=5s get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Pending -o name 2>/dev/null | wc -l || echo 0
+}
+
 nodes_for_run() {
   local dir=$LOCAL/pipelines mine=${PRIMARY_FACILITATOR_PIPELINE:-} c held=''
   if [ -n "$mine" ] && [ -f "$dir/$mine.conf" ]; then

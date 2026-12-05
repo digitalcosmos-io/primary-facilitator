@@ -48,6 +48,13 @@ or an edited stage runs again by itself. A red stage always runs again. To insis
 primary-facilitator run <stage> --fresh            # a new run although one passed (FRESH=1 with make test-run)
 ```
 
+**The size a run takes.** With no size named on the call, a run takes the largest size of the
+stage that fits a node now (`size_policy = speed`, the default). With several clients sharing the
+cluster, `size_policy = throughput` in `config/local/cluster.conf` makes a run take its smallest
+size while another run of any project waits for a node, and prints one line saying so; when
+none waits it takes the largest that fits. More runs at once, each slower. `--size` (SIZE=)
+still decides.
+
 `verdict_reuse = off` in `config/local/cluster.conf` turns it off for every project. **A run that
 is still going is joined.** Asking for a stage of a commit while a run of it, with the same
 runner image and stage, is still going prints `[<run>] joined: …`, starts nothing and follows

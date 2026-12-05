@@ -13,10 +13,10 @@ DIND_IMAGE=${PRIMARY_FACILITATOR_DIND_IMAGE:-docker:27-dind}
 NODE_CACHE_DIR=/var/lib/primary-facilitator/cache
 RUN=${RUN:-}
 
-# pick_size STAGE — "label cpus memory": the SIZE= asked for, else the largest size that fits a
+# pick_size STAGE — "label cpus memory": the SIZE= asked for, else (size_policy) the largest size that fits a
 # node's free capacity now, else the smallest (the run then queues).
 pick_size() {
-  local sizes nodes label cpus mem chosen=''
+  local sizes nodes label cpus mem policy chosen=''
   sizes=$(stage_sizes "$1")
   if [ -n "${SIZE:-}" ]; then
     chosen=$(printf '%s\n' "$sizes" | awk -v l="$SIZE" '$1 == l')
@@ -26,6 +26,19 @@ pick_size() {
   fi
   # On the primary there is no capacity to weigh: the smallest size, unless one was asked for.
   if [ "${ON_PRIMARY:-0}" = 1 ]; then printf '%s\n' "$sizes" | head -n 1; return; fi
+  # size_policy = throughput: while another run waits for a node, take the smallest size so more
+  # runs fit at once; with none waiting, the largest that fits, as at speed.
+  policy=$(setting SIZE_POLICY size_policy speed)
+  case $policy in
+    speed) ;;
+    throughput)
+      if [ "$(runs_waiting)" -gt 0 ]; then
+        printf 'size_policy throughput: another run waits for a node; stage %s takes its smallest size\n' "$1" >&2
+        printf '%s\n' "$sizes" | head -n 1
+        return
+      fi ;;
+    *) die "size_policy must be speed or throughput, not '$policy'" ;;
+  esac
   nodes=$(nodes_for_run)
   while read -r label cpus mem; do
     [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && chosen="$label $cpus $mem" || true

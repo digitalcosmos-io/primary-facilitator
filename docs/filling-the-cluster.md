@@ -1,6 +1,6 @@
 # Design: several clients filling the cluster
 
-**State: proposed. Of "What to build", step 2 exists; "What exists" is in the tree today.**
+**State: proposed. Of "What to build", steps 1–4 exist and step 5 in part; "What exists" is in the tree today.**
 The aim: several machines and sessions verify at the same time, the cluster's CPUs are busy
 while anyone is waiting, and every choice can be made from the command line. Where the numbers
 come from: `findings/a-consuming-session-observed.md`, one lab of four unequal nodes.
@@ -72,8 +72,8 @@ In this order; each is useful without the next.
    the peak (with the amount that would hold it; none for a size that ran out of memory), or
    the CPUs used are under half of those reserved. The project changes its manifest; nothing is
    resized behind its back.
-3. **A policy for sizes, set by the operator.** `size_policy` in the cluster's configuration:
-   `speed` (today: the largest size that fits) or `throughput` (the smallest size while another
+3. **A policy for sizes, set by the operator — built.** `size_policy` in the cluster's configuration:
+   `speed` (the default: the largest size that fits) or `throughput` (the smallest size while another
    run of any project is waiting, the largest when none is). `--size` on a call still overrules.
 4. **Capacity for a size that is not a stage yet.** `capacity --cpus N --memory M [--count K]`:
    how many would fit now, and on which nodes. It answers "does this suite fit one node, or is
