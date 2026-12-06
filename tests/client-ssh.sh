@@ -52,7 +52,7 @@ direct() { ssh -T -i "$KEY" -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHost
 expect 0 "make client-add NAME=lab-client CLIENT_KEY='ssh-ed25519 " 'client-init creates the key of this machine' \
   env BIN_DIR="$T/bin" "$CLI" client init "agent@$ADDR" --name lab-client
 expect 94 'did not answer this client' 'before client-add the primary refuses the key' "$CLI" client check
-expect 94 'cannot be reached or refused this client' 'before client-add a command is answered not usable' as_client discover
+expect 94 'auth: the primary answered and refused' 'before client-add a command is answered not usable' as_client discover
 expect 0 'client lab-client may now use' 'client-add on the primary lets the key in' \
   on_primary -e NAME=lab-client -e MAX_RUNS=3 -e CLIENT_KEY="$(cat "$KEY.pub")" "$HOST" "$THERE/scripts/client.sh" add
 expect 0 "client 'lab-client' -> agent@$ADDR: primary-facilitator .* (contract 1)" 'client-check is answered by the primary over SSH' "$CLI" client check
@@ -82,7 +82,7 @@ expect fail 'a client may ask for' 'the key cannot read a repository back' direc
 ok "nothing but the key line is in the primary's SSH directory"
 
 expect 0 'client lab-client removed' 'client-remove on the primary takes the access away' on_primary -e NAME=lab-client "$HOST" "$THERE/scripts/client.sh" remove
-expect 94 'cannot be reached or refused this client' 'a removed client is answered not usable' as_client discover
+expect 94 'auth: the primary answered and refused' 'a removed client is answered not usable' as_client discover
 docker rm -f "$HOST" >/dev/null
 expect 94 'not usable' 'with the primary gone a command is answered not usable, not left hanging' as_client run unit
 expect 0 'no longer a client' 'client-leave removes the key and the settings of this machine' "$CLI" client leave
