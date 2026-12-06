@@ -66,7 +66,7 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.1
+KIT_VERSION=0.2.2
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
@@ -234,10 +234,14 @@ cmd_run() {
   if [ "$rc" = 0 ] && [ -n "$id" ]; then
     say "$stage: run $id on the cluster"
     # Followed in the background: bash runs a trap only once its foreground command ends, so a
-    # follower in the foreground would hold a stop until the run itself ended.
-    primary-facilitator wait "$id" &
+    # follower in the foreground would hold a stop until the run itself ended. In a process group
+    # of its own, so a stop ends all of it (the log stream under it too), and without the
+    # terminal's input, which a background group would stop on.
+    set -m
+    primary-facilitator wait "$id" </dev/null &
     follower=$!
-    trap 'kill -TERM "$follower" 2>/dev/null; say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM
+    set +m
+    trap 'kill -TERM -- "-$follower" 2>/dev/null; say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM
     wait "$follower" || rc=$?
     trap - INT TERM
   elif [ "$rc" = 0 ]; then
