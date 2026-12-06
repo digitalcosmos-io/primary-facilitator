@@ -158,6 +158,8 @@ manifest 'offload = landing' 'stage.unit.offload = heavy'
 expect 0 '^local (offload is landing (offload = landing in the manifest) and this is not a landing run)$' 'status for a stage says what decided'
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status --offload heavy unit) >"$OUT" 2>&1; rc=$?
 expect 0 '^cluster (stage.unit.offload = heavy)$' 'status takes the level of a call'
+(cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status --offload heavy pipeline) >"$OUT" 2>&1; rc=$?
+expect 0 '^cluster (stage.pipeline.offload = heavy)$' 'status pipeline decides as the pipeline verb does: heavy unless marked'
 git -C "$TREE" rm -rq .primary-facilitator; git -C "$TREE" -c user.name=t -c user.email=t@example.invalid commit -q -m 'no manifest'
 
 # Stopped while the run executes: the run continues, and the helper says how to reach it.
