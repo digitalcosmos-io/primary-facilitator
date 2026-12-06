@@ -203,7 +203,7 @@ cmd_status() {
 }
 
 cmd_run() {
-  local stage reason rc=0 id='' strict=0
+  local stage reason rc=0 id='' strict=0 follower
   options "$@"
   set -- ${REST[@]+"${REST[@]}"}
   stage=${1:-}
@@ -233,8 +233,12 @@ cmd_run() {
   id=$(primary-facilitator run "$stage" --detach --field run ${PRIORITY:+--priority "$PRIORITY"}) || rc=$?
   if [ "$rc" = 0 ] && [ -n "$id" ]; then
     say "$stage: run $id on the cluster"
-    trap 'say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM
-    primary-facilitator wait "$id" || rc=$?
+    # Followed in the background: bash runs a trap only once its foreground command ends, so a
+    # follower in the foreground would hold a stop until the run itself ended.
+    primary-facilitator wait "$id" &
+    follower=$!
+    trap 'kill -TERM "$follower" 2>/dev/null; say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM
+    wait "$follower" || rc=$?
     trap - INT TERM
   elif [ "$rc" = 0 ]; then
     rc=93
@@ -306,14 +310,19 @@ cmd_run_all() {
     shift 2
   done
   set -- ${REST[@]+"${REST[@]}"}
+  # Each stage in a process group of its own, so a stop reaches all of it, a local command too:
+  # a background job of a script would otherwise ignore the terminal's Ctrl-C. No stage reads the
+  # terminal: in a group of its own it would be stopped (SIGTTIN) and run-all would never end.
+  set -m
   while [ $# -gt 0 ]; do
-    bash "$self" run ${OFFLOAD_FLAG:+--offload "$OFFLOAD_FLAG"} ${PRIORITY:+--priority "$PRIORITY"} "$1" -- bash -c "$2" &
+    bash "$self" run ${OFFLOAD_FLAG:+--offload "$OFFLOAD_FLAG"} ${PRIORITY:+--priority "$PRIORITY"} "$1" -- bash -c "$2" </dev/null &
     pids="$pids $!"
     shift 2
   done
+  set +m  # the groups stay; job control's own "Terminated" lines do not
   # Stopped: each helper says for itself that its run continues on the cluster.
   # shellcheck disable=SC2086
-  trap 'kill -TERM $pids 2>/dev/null; wait; exit 130' INT TERM
+  trap 'for pid in $pids; do kill -TERM -- "-$pid" 2>/dev/null; done; wait; exit 130' INT TERM
   # shellcheck disable=SC2086 # names checked above: no spaces, no patterns
   set -- $stages
   for pid in $pids; do
