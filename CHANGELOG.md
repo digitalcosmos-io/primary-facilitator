@@ -7,6 +7,9 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **`status pipeline` tells the truth at levels heavy and busy**: the helper's `status` now
+  counts a pipeline as heavy unless the manifest says otherwise, exactly as `pipeline` decides it,
+  so it no longer reports `local` for a commit `pipeline` would send to the cluster.
 - **Per-commit images kept in bounds**: `make image-prune-commits` removes a project's
   `<image>:<commit>` tags in the cluster registry once the commit is older than
   `image_commit_days` (7), never a named tag or an image a newer commit shares; `GC=1` frees the

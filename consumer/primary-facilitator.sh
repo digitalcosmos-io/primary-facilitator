@@ -193,7 +193,8 @@ cmd_status() {
   local reason
   options "$@"
   level
-  decide "${REST[0]:-}"
+  # A pipeline counts as heavy unless the manifest says otherwise, as cmd_pipeline decides it.
+  if [ "${REST[0]:-}" = pipeline ]; then decide pipeline heavy; else decide "${REST[0]:-}"; fi
   if [ "$WHERE" = local ]; then echo "local ($WHY)"
   elif ! reason=$(unusable_reason); then echo "local ($reason)"
   elif uncommitted; then echo "local (uncommitted changes: the cluster would test the last commit, not this tree)"
