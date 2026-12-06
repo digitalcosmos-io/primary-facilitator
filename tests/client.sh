@@ -199,6 +199,9 @@ expect 94 'cannot be used: network: no route to the primary' 'no route is named 
   unreachable 'ssh: connect to host lab-host-a port 22: No route to host'
 expect 94 'cannot be used: auth: the primary answered and refused' 'a refused key is named an auth failure' \
   unreachable 'agent@lab-host-a: Permission denied (publickey).'
+expect 94 'network or host: the primary did not answer; it is off, asleep or behind a firewall (ssh: connect to host lab-host-a port 22: Host is down)$' \
+  "macOS's \"Host is down\" is named a network or host failure, and ssh's line is quoted, not git's advice" \
+  unreachable 'ssh: connect to host lab-host-a port 22: Host is down'
 expect 94 'has not reached the primary' 'a commit the primary never received is not usable' serve "primary-facilitator example-project 0000000000000000000000000000000000000001 status"
 expect 0 'contract 1' 'serve answers the version check' serve 'primary-facilitator version'
 expect 0 'lab-client  *ssh-ed25519 .* example-project' 'client-list names the projects a client has sent' make -s client-list
