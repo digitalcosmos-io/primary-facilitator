@@ -66,7 +66,7 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.0
+KIT_VERSION=0.2.1
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
@@ -193,7 +193,8 @@ cmd_status() {
   local reason
   options "$@"
   level
-  decide "${REST[0]:-}"
+  # The same decision the verb makes: a pipeline is heavy unless the manifest marks it otherwise.
+  if [ "${REST[0]:-}" = pipeline ]; then decide pipeline heavy; else decide "${REST[0]:-}"; fi
   if [ "$WHERE" = local ]; then echo "local ($WHY)"
   elif ! reason=$(unusable_reason); then echo "local ($reason)"
   elif uncommitted; then echo "local (uncommitted changes: the cluster would test the last commit, not this tree)"
