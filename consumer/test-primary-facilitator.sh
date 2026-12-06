@@ -207,9 +207,18 @@ stub 1 true '' 0 0 30
 (cd "$TREE" && exec env PATH="$PATHS" bash "$HELPER" run-all one true two true) >"$OUT" 2>&1 &
 helper=$!
 i=0; until [ "$(grep -c ': run .* on the cluster' "$OUT" 2>/dev/null)" = 2 ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
+stopped=$(date +%s)
 kill -TERM "$helper" 2>/dev/null
 wait "$helper" 2>/dev/null; rc=$?
 expect 130 'continues on the cluster' 'a stopped run-all says its runs continue'
+[ $(($(date +%s) - stopped)) -le 5 ] && ok 'a stopped run-all returns at once, not when its runs end' || bad 'a stopped run-all waited for its runs to end'
+# With offload off each stage is a local command; a stop ends it, none is left running.
+(cd "$TREE" && exec env PATH="$PATHS" PRIMARY_FACILITATOR_OFFLOAD=off bash "$HELPER" run-all one "sleep 41" two "sleep 41") >"$OUT" 2>&1 &
+helper=$!
+i=0; until [ "$(pgrep -f '^sleep 41' | wc -l)" -ge 2 ] || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
+kill -TERM "$helper" 2>/dev/null; wait "$helper" 2>/dev/null
+i=0; while pgrep -f '^sleep 41' >/dev/null && [ "$i" -lt 30 ]; do i=$((i + 1)); sleep 0.1; done
+pgrep -f '^sleep 41' >/dev/null && { pkill -f '^sleep 41'; bad 'a stopped run-all left its local commands running'; } || ok 'a stopped run-all ends its local commands'
 
 # What it is, and where a stage would run.
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" version) >"$OUT" 2>&1; rc=$?
@@ -219,6 +228,8 @@ stub 1 true '' 0 0
 expect 0 '^cluster$' 'status names the cluster when it would be used'
 (cd "$TREE" && env PATH="$SYS" bash "$HELPER" status) >"$OUT" 2>&1; rc=$?
 expect 0 '^local (no primary-facilitator command on PATH)$' 'status names the reason when it would not'
+(cd "$TREE" && env PATH="$PATHS" PRIMARY_FACILITATOR_OFFLOAD=heavy bash "$HELPER" status pipeline) >"$OUT" 2>&1; rc=$?
+expect 0 '^cluster' 'status pipeline counts a pipeline as heavy, as pipeline does'
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" run unit) >"$OUT" 2>&1; rc=$?
 expect 95 'usage:' 'a call without a local command is a usage error, exit 95'
 
