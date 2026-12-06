@@ -173,6 +173,14 @@ wait "$helper" 2>/dev/null; rc=$?
 expect 130 'interrupted — run unit-abc1234-0f0f0f continues on the cluster: primary-facilitator wait' 'a stopped helper says the run continues and how to reach it'
 i=0; while pgrep -f '^sleep 37' >/dev/null && [ "$i" -lt 30 ]; do i=$((i + 1)); sleep 0.1; done
 pgrep -f '^sleep 37' >/dev/null && { pkill -f '^sleep 37'; bad 'a stopped helper left its follower running'; } || ok 'a stopped helper ends its follower and everything under it'
+# Hung up (a dropped SSH session): the follower, in a group of its own, is ended as by a stop.
+stub 1 true '' 0 0 38
+(cd "$TREE" && exec env PATH="$PATHS" bash "$HELPER" run unit -- true) >"$OUT" 2>&1 &
+helper=$!
+i=0; until pgrep -f '^sleep 38' >/dev/null || [ "$i" -ge 50 ]; do i=$((i + 1)); sleep 0.1; done
+kill -HUP "$helper" 2>/dev/null; wait "$helper" 2>/dev/null
+i=0; while pgrep -f '^sleep 38' >/dev/null && [ "$i" -lt 30 ]; do i=$((i + 1)); sleep 0.1; done
+pgrep -f '^sleep 38' >/dev/null && { pkill -f '^sleep 38'; bad 'a hung-up helper left its follower running'; } || ok 'a hung-up helper ends its follower'
 
 # Several stages at once: each as `run` would, one verdict line each, the first failing code.
 all() { (cd "$TREE" && env PATH="$PATHS" ${ENVS:-} bash "$HELPER" run-all "$@") >"$OUT" 2>&1; rc=$?; }

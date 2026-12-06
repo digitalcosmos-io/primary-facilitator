@@ -66,7 +66,7 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.2
+KIT_VERSION=0.2.3
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
@@ -236,14 +236,16 @@ cmd_run() {
     # Followed in the background: bash runs a trap only once its foreground command ends, so a
     # follower in the foreground would hold a stop until the run itself ended. In a process group
     # of its own, so a stop ends all of it (the log stream under it too), and without the
-    # terminal's input, which a background group would stop on.
+    # terminal's input, which a background group would stop on. Being apart, it is ended only
+    # by the trap below: a hang-up of the caller (a dropped SSH session) is trapped too, but a
+    # KILL of the caller's group cannot be, and leaves the follower until its run ends.
     set -m
     primary-facilitator wait "$id" </dev/null &
     follower=$!
     set +m
-    trap 'kill -TERM -- "-$follower" 2>/dev/null; say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM
+    trap 'kill -TERM -- "-$follower" 2>/dev/null; say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM HUP
     wait "$follower" || rc=$?
-    trap - INT TERM
+    trap - INT TERM HUP
   elif [ "$rc" = 0 ]; then
     rc=93
   fi
@@ -284,9 +286,9 @@ cmd_pipeline() {
     exec "$@"
   fi
   say "pipeline: this commit through a pipeline of the cluster (waits its turn)"
-  trap 'say "pipeline: interrupted — the request continues on the primary: primary-facilitator pipeline wait | pipeline cancel"; exit 130' INT TERM
+  trap 'say "pipeline: interrupted — the request continues on the primary: primary-facilitator pipeline wait | pipeline cancel"; exit 130' INT TERM HUP
   primary-facilitator pipeline request || rc=$?
-  trap - INT TERM
+  trap - INT TERM HUP
   case $rc in
     9[0-9])
       if [ "$strict" = 1 ]; then say "pipeline: not run on the cluster (exit $rc); this is not a verdict on the code"; exit "$rc"; fi
@@ -326,7 +328,7 @@ cmd_run_all() {
   set +m  # the groups stay; job control's own "Terminated" lines do not
   # Stopped: each helper says for itself that its run continues on the cluster.
   # shellcheck disable=SC2086
-  trap 'for pid in $pids; do kill -TERM -- "-$pid" 2>/dev/null; done; wait; exit 130' INT TERM
+  trap 'for pid in $pids; do kill -TERM -- "-$pid" 2>/dev/null; done; wait; exit 130' INT TERM HUP
   # shellcheck disable=SC2086 # names checked above: no spaces, no patterns
   set -- $stages
   for pid in $pids; do
@@ -335,7 +337,7 @@ cmd_run_all() {
     if [ "$rc" = 0 ]; then say "$stage: passed"
     else say "$stage: failed (exit $rc)"; failed="$failed $stage"; [ "$first" != 0 ] || first=$rc; fi
   done
-  trap - INT TERM
+  trap - INT TERM HUP
   [ -z "$failed" ] || say "failed:$failed"
   exit "$first"
 }
