@@ -190,6 +190,15 @@ expect fail 'a client may ask for' 'serve refuses a command that is not a reques
 expect fail 'a client may ask for' 'serve refuses a shell' serve ''
 expect fail 'a client may ask for' 'serve refuses a ref of its own choosing' serve "primary-facilitator example-project $REF run unit --ref main"
 expect fail 'a client may ask for' 'serve refuses a project name with a path in it' serve "primary-facilitator ../x $REF status"
+# A failed connection says whether nothing answered (network or host) or the key was refused (auth).
+unreachable() { printf '#!/bin/sh\necho "%s" >&2\nexit 255\n' "$1" >"$T/fake-ssh-down"; chmod +x "$T/fake-ssh-down"
+  (cd "$CO" && PRIMARY_FACILITATOR_ENDPOINT=$CLIENT PRIMARY_FACILITATOR_SSH=$T/fake-ssh-down "$CLI" discover); }
+expect 94 'cannot be used: network or host: the primary did not answer' 'a primary that does not answer is named a network or host failure' \
+  unreachable 'ssh: connect to host lab-host-a port 22: Operation timed out'
+expect 94 'cannot be used: network: no route to the primary' 'no route is named a network failure' \
+  unreachable 'ssh: connect to host lab-host-a port 22: No route to host'
+expect 94 'cannot be used: auth: the primary answered and refused' 'a refused key is named an auth failure' \
+  unreachable 'agent@lab-host-a: Permission denied (publickey).'
 expect 94 'has not reached the primary' 'a commit the primary never received is not usable' serve "primary-facilitator example-project 0000000000000000000000000000000000000001 status"
 expect 0 'contract 1' 'serve answers the version check' serve 'primary-facilitator version'
 expect 0 'lab-client  *ssh-ed25519 .* example-project' 'client-list names the projects a client has sent' make -s client-list

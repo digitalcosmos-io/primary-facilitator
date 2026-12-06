@@ -1174,6 +1174,30 @@ def ssh_base(remote):
     return base
 
 
+# What ssh and git print when a connection fails, and what each says about the cause: the
+# network or the host (nothing answered), or this client's credentials (something answered and said no).
+CONNECT_FAILURES = (
+    ("could not resolve hostname", "network: the primary's name does not resolve here"),
+    ("no route to host", "network: no route to the primary; this machine is on another network or the host is off"),
+    ("network is unreachable", "network: this machine has no network path to the primary"),
+    ("operation timed out", "network or host: the primary did not answer; it is off, asleep or behind a firewall"),
+    ("connection timed out", "network or host: the primary did not answer; it is off, asleep or behind a firewall"),
+    ("connection refused", "host: the primary answered but no SSH server listens on that port"),
+    ("connection closed", "host: the primary closed the connection before login; sshd refused it or is overloaded"),
+    ("host key verification failed", "auth: the primary's host key changed since this client was enrolled; re-enrol the client"),
+    ("permission denied", "auth: the primary answered and refused this client's key; check the client enrolment"),
+    ("does not appear to be a git repository", "primary: logged in, but the project is not known there; the primary has no profile for it"),
+)
+
+
+def connect_failure(stderr):
+    """The cause of a failed connection, read from what ssh or git printed, and its last line."""
+    last = (stderr.strip().splitlines() or ["no message"])[-1]
+    lowered = stderr.lower()
+    cause = next((why for text, why in CONNECT_FAILURES if text in lowered), "unknown: see the message")
+    return f"{cause} ({last})"
+
+
 def not_usable(reason):
     print(f"primary-facilitator: not usable: {reason}", file=sys.stderr)
     return NOT_USABLE
@@ -1217,7 +1241,7 @@ def cmd_remote(remote, command, flags):
                                 env={**os.environ, "GIT_SSH_COMMAND": " ".join(shlex.quote(part) for part in base)}, capture_output=True, text=True,
                                 stdin=subprocess.DEVNULL)
         if pushed.returncode != 0:
-            return not_usable(f"the primary at {where} cannot be reached or refused this client ({(pushed.stderr.strip().splitlines() or ['no message'])[-1]})")
+            return not_usable(f"the primary at {where} cannot be used: {connect_failure(pushed.stderr)}")
     rest, skip = [], False
     for flag in flags:
         if skip or flag == "--ref":

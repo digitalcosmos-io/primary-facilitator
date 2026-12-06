@@ -175,7 +175,8 @@ SAME_MACHINE=1`.
 
 | What you see | Cause | Do |
 |---|---|---|
-| `not usable: the primary at … cannot be reached or refused this client` | primary off, another network, or the key was not added | `make client-check`; on the primary `make client-list` |
+| `not usable: the primary at … cannot be used: network…` / `network or host: …` / `host: …` | nothing answered: primary off, asleep, another network, or no sshd on the port | `ping` the primary; switch it on or rejoin its network |
+| `not usable: the primary at … cannot be used: auth: …` | the primary answered and refused the key, or its host key changed | `make client-check`; on the primary `make client-list`, `make client-add` |
 | `a client may ask for: …` | something other than the command used the client's key | the key only serves the command; use a login of your own for a shell |
 | `this machine is a client of the primary at … and holds no cluster of its own` | a cluster command (`make test-*`, `make cluster-*`) typed on an operator machine | run it on the primary; in a project use `primary-facilitator run`, `status`, `logs` |
 | `client … already has N run(s) on the cluster and its limit is N` | the client's limit | wait for a run to end, or on the primary `make client-limit NAME=… MAX_RUNS=…`; the helper has already run the stage locally |

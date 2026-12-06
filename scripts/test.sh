@@ -859,7 +859,7 @@ cmd_stack_up() {
   for i in $(seq 1 180); do
     POD=$(stack_pod "$STACK")
     if [ -n "$POD" ] && [ "$(kc -n "$(stack_ns)" get pod "$POD" -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ]; then
-      if kc -n "$(stack_ns)" logs "$POD" -c runner 2>/dev/null | grep -q '^\[stack\] up$'; then
+      if grep -q '^\[stack\] up$' <<<"$(kc -n "$(stack_ns)" logs "$POD" -c runner 2>/dev/null)"; then
         if [ -z "$ready" ] || kc -n "$(stack_ns)" exec "$POD" -c runner -- bash -c "cd /work/checkout && $ready" >/dev/null 2>&1; then
           say "[$STACK] up on $(kc -n "$(stack_ns)" get pod "$POD" -o jsonpath='{.spec.nodeName}')${ready:+, ready}. Ports: $(pget stack.ports | tr -s ' ' || true)"
           say "  primary-facilitator stack open | exec <service> -- <command> | logs [<service>] | down"
