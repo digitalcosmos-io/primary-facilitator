@@ -1180,6 +1180,10 @@ CONNECT_FAILURES = (
     ("could not resolve hostname", "network: the primary's name does not resolve here"),
     ("no route to host", "network: no route to the primary; this machine is on another network or the host is off"),
     ("network is unreachable", "network: this machine has no network path to the primary"),
+    # macOS says "Host is down" when the host has left the local network's address table, and
+    # "Operation timed out" while it is still in it: the same primary, off, either way.
+    ("host is down", "network or host: the primary did not answer; it is off, asleep or behind a firewall"),
+    ("host is unreachable", "network or host: the primary did not answer; it is off, asleep or behind a firewall"),
     ("operation timed out", "network or host: the primary did not answer; it is off, asleep or behind a firewall"),
     ("connection timed out", "network or host: the primary did not answer; it is off, asleep or behind a firewall"),
     ("connection refused", "host: the primary answered but no SSH server listens on that port"),
@@ -1191,11 +1195,15 @@ CONNECT_FAILURES = (
 
 
 def connect_failure(stderr):
-    """The cause of a failed connection, read from what ssh or git printed, and its last line."""
-    last = (stderr.strip().splitlines() or ["no message"])[-1]
+    """The cause of a failed connection, read from what ssh or git printed, and the line that says it.
+    git ends with the same advice on every failure ("… and the repository exists."), so the line
+    quoted is the one that matched, else ssh's own, else the first."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
     lowered = stderr.lower()
-    cause = next((why for text, why in CONNECT_FAILURES if text in lowered), "unknown: see the message")
-    return f"{cause} ({last})"
+    text, cause = next(((text, why) for text, why in CONNECT_FAILURES if text in lowered), ("", "unknown: see the message"))
+    said = next((line for line in lines if text and text in line.lower()), None) or \
+        next((line for line in lines if line.startswith("ssh:")), None) or (lines or ["no message"])[0]
+    return f"{cause} ({said})"
 
 
 def not_usable(reason):
