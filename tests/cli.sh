@@ -141,4 +141,17 @@ ok 'the installed command and its alias work, and the discovery file names the c
 expect 0 'removed' 'primary-uninstall-cli removes both' make -s primary-uninstall-cli
 [ ! -e "$B/primary-facilitator" ] && [ ! -e "$B/pf" ] && [ ! -e "$XDG_CONFIG_HOME/primary-facilitator/endpoint.json" ] || fail "uninstall left something behind"
 ok 'nothing is left after uninstall'
+# status --json says what a run that has not started waits on, so a caller need not parse the scheduler's text.
+W=$(python3 -c '
+import importlib.machinery, importlib.util, sys, json
+loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+spec = importlib.util.spec_from_loader("cli", loader); cli = importlib.util.module_from_spec(spec); loader.exec_module(cli)
+row = lambda state, detail: {"state": state, "detail": detail}
+print(json.dumps([cli.waiting(row("pending", "0/4 nodes are available: 1 Insufficient memory, 3 Insufficient cpu.")),
+                  cli.waiting(row("pending", "0/4 nodes are available: 1 Insufficient memory.")),
+                  cli.waiting(row("pending", "0/4 nodes are available: 1 node(s) had untolerated taint")),
+                  cli.waiting(row("running", "Insufficient cpu"))]))' "$CLI")
+[ "$W" = '[["cpu,memory", "0/4 nodes are available: 1 Insufficient memory, 3 Insufficient cpu."], ["memory", "0/4 nodes are available: 1 Insufficient memory."], ["other", "0/4 nodes are available: 1 node(s) had untolerated taint"], [null, ""]]' ] ||
+  fail "status --json: a pending run does not say what it waits on: $W"
+ok 'status --json names what a pending run waits on: cpu, memory, both, or other; nothing for a run that started'
 printf 'all %d checks passed\n' "$n"

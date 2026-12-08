@@ -97,6 +97,14 @@ HERE=$(facts "$CO")
   fail "a run on the primary did not put its commit into the project's sources"
 git -C "$T/state/sources/example-project" rev-parse -q --verify refs/heads/main >/dev/null || fail "the primary's branches are not in the sources"
 ok "a run on the primary puts its commit and branches into the project's sources"
+# Legs of a pipeline and clients publish at the same moment: every one of them must get its commit in
+# (git alone fails all but one with "failed to update ref" when pushes meet on a ref's lock).
+for i in 1 2 3 4 5 6 7 8; do facts "$CO" >"$T/publish.$i" 2>&1 & done
+wait
+for i in 1 2 3 4 5 6 7 8; do
+  grep -qE '^[0-9a-f]{16}$' "$T/publish.$i" || { cp "$T/publish.$i" "$OUT"; fail "publishing the same commit eight at a time: one failed"; }
+done
+ok "publishing into the project's sources eight at a time: every one succeeds"
 SERVED_TREE=$T/state/sources/example-project-served
 git -C "$T/state/sources/example-project" worktree add -q --detach "$SERVED_TREE" refs/primary-facilitator/primary
 THERE=$(PRIMARY_FACILITATOR_SERVED=1 facts "$SERVED_TREE")
