@@ -7,6 +7,14 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **Publishing a commit to the project's sources is serialised**: runs that start together (the
+  legs of a pipeline, two clients) used to collide on git's ref locks and all but one failed with
+  `could not put commit … failed to push some refs`. One lock per project now covers the
+  publish, and the message gives git's cause, not its closing line. *Consuming projects: nothing to
+  change; run `primary-facilitator project audit` to confirm.*
+- **`status --json` says what a pending run waits on**: `waiting` (`cpu`, `memory`, `cpu,memory`,
+  `other`, null) and `waiting_on`. Additive; the contract stays 1 and the kit is unchanged, so
+  `project kit` has nothing to copy.
 - **Per-commit images kept in bounds**: `make image-prune-commits` removes a project's
   `<image>:<commit>` tags in the cluster registry once the commit is older than
   `image_commit_days` (7), never a named tag or an image a newer commit shares; `GC=1` frees the

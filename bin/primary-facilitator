@@ -248,12 +248,21 @@ class Project:
         if not os.path.isdir(os.path.join(repository, ".git")):
             os.makedirs(repository, exist_ok=True)
             subprocess.run(["git", "init", "-q", repository], check=True, stdout=sys.stderr)
-        # Nothing is ever checked out there; a branch named like its HEAD may still be updated.
-        subprocess.run(["git", "-C", repository, "config", "receive.denyCurrentBranch", "ignore"], check=True)
-        done = subprocess.run(["git", "-C", self.tree, "push", "-q", "--force", repository, f"{ref}:refs/primary-facilitator/primary",
-                               "+refs/heads/*:refs/heads/*", "+refs/remotes/origin/*:refs/remotes/origin/*"], capture_output=True, text=True)
+        # Several runs of one project publish at once (a pipeline's legs, two clients). A push updates
+        # refs one lock file at a time, so two at once make all but one fail "failed to update ref":
+        # one lock per project's sources, held for the setting and the push.
+        os.makedirs(SOURCES, exist_ok=True)
+        with open(os.path.join(SOURCES, f".{self.name}.lock"), "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            # Nothing is ever checked out there; a branch named like its HEAD may still be updated.
+            subprocess.run(["git", "-C", repository, "config", "receive.denyCurrentBranch", "ignore"], check=True)
+            done = subprocess.run(["git", "-C", self.tree, "push", "-q", "--force", repository, f"{ref}:refs/primary-facilitator/primary",
+                                   "+refs/heads/*:refs/heads/*", "+refs/remotes/origin/*:refs/remotes/origin/*"], capture_output=True, text=True)
         if done.returncode != 0:
-            fail(f"could not put commit {ref[:12]} into {repository}: {(done.stderr.strip().splitlines() or ['no message'])[-1]}", NOT_PREPARED)
+            # git ends with a line that only says "failed to push some refs"; the cause is above it.
+            lines = [line.strip() for line in done.stderr.splitlines() if line.strip()]
+            cause = [line for line in lines if "failed to push some refs" not in line] or lines or ["no message"]
+            fail(f"could not put commit {ref[:12]} into {repository}: {'; '.join(cause[:3])}", NOT_PREPARED)
 
 
 def script(name, *args, env=None, capture=False):
@@ -719,6 +728,17 @@ def passthrough(project, name, env_extra):
     return script("test.sh", name, env={**project.env(), **env_extra}).returncode
 
 
+def waiting(row):
+    """For a run that has not started: what the scheduler says it waits on. ("cpu", "memory", or
+    "cpu,memory") when the cluster has no room, ("other", text) for any other reason, (None, "")
+    for a run that is not pending. A caller waits on this instead of guessing from the text."""
+    if row["state"] != "pending":
+        return None, ""
+    text = row.get("detail", "")
+    lack = [name for name in ("cpu", "memory") if re.search(rf"Insufficient {name}\b", text)]
+    return (",".join(lack) if lack else "other"), text
+
+
 def cmd_status(project, flags):
     """The runs of this project: the table, or for a program the same rows as a list."""
     if not structured(flags):
@@ -734,6 +754,7 @@ def cmd_status(project, flags):
         row = dict(zip(names, line.split(None, len(names) - 1) + [""]))
         row["seconds"] = int(row["seconds"]) if row["seconds"].isdigit() else None
         row["state"] = row["state"].lower()
+        row["waiting"], row["waiting_on"] = waiting(row)
         runs.append(row)
     emit({"contract": CONTRACT, "runs": runs}, flags)
     return 0
