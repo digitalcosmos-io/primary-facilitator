@@ -65,6 +65,7 @@ The project is the git repository of the current directory (a worktree counts as
 repository). It is described by .primary-facilitator/project.conf in that tree, or, failing that, by a
 local profile registered for the same checkout.
 """
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -251,9 +252,7 @@ class Project:
         # Several runs of one project publish at once (a pipeline's legs, two clients). A push updates
         # refs one lock file at a time, so two at once make all but one fail "failed to update ref":
         # one lock per project's sources, held for the setting and the push.
-        os.makedirs(SOURCES, exist_ok=True)
-        with open(os.path.join(SOURCES, f".{self.name}.lock"), "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)
+        with sources_lock(self.name):
             # Nothing is ever checked out there; a branch named like its HEAD may still be updated.
             subprocess.run(["git", "-C", repository, "config", "receive.denyCurrentBranch", "ignore"], check=True)
             done = subprocess.run(["git", "-C", self.tree, "push", "-q", "--force", repository, f"{ref}:refs/primary-facilitator/primary",
@@ -263,6 +262,53 @@ class Project:
             lines = [line.strip() for line in done.stderr.splitlines() if line.strip()]
             cause = [line for line in lines if "failed to push some refs" not in line] or lines or ["no message"]
             fail(f"could not put commit {ref[:12]} into {repository}: {'; '.join(cause[:3])}", NOT_PREPARED)
+
+
+@contextlib.contextmanager
+def sources_lock(name):
+    """One writer at a time in a project's sources: the primary's publish, a client's push, a
+    client's tree checked out for its request. Held as a lock on a file beside the repository."""
+    os.makedirs(SOURCES, exist_ok=True)
+    with open(os.path.join(SOURCES, f".{name}.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def stale_source_locks(name):
+    """Lock files git left in a project's sources when a push was killed: while one is there,
+    every push that needs that ref is refused. Only those older than ten minutes count."""
+    repository = os.path.join(SOURCES, name, ".git")
+    found = []
+    for base, _dirs, files in os.walk(repository):
+        if os.sep + "objects" in base:
+            continue
+        for entry in files:
+            path = os.path.join(base, entry)
+            if entry.endswith(".lock") and time.time() - os.path.getmtime(path) > 600:
+                found.append(os.path.relpath(path, repository))
+    return found
+
+
+def check_sources():
+    """doctor's part on the projects' sources: each repository takes a push (it can be written,
+    and no lock file of a killed push stands in the way). 1 when one cannot, with what to do."""
+    bad = 0
+    for name in sorted(os.listdir(SOURCES)) if os.path.isdir(SOURCES) else []:
+        repository = os.path.join(SOURCES, name)
+        if name.startswith(".") or not os.path.isdir(os.path.join(repository, ".git")):
+            continue
+        if not os.access(os.path.join(repository, ".git"), os.W_OK):
+            print(f"  FAIL  sources of {name}: {repository} cannot be written by {os.environ.get('USER', 'this user')}; a push is refused")
+            bad = 1
+            continue
+        locks = stale_source_locks(name)
+        if locks:
+            print(f"  FAIL  sources of {name}: a push is refused while {', '.join(locks[:3])} stands; "
+                  f"no push is running, so remove it: rm {' '.join(shlex.quote(os.path.join(repository, '.git', l)) for l in locks[:3])}")
+            bad = 1
+        else:
+            print(f"  ok    sources of {name}: takes a push")
+    return bad
 
 
 def script(name, *args, env=None, capture=False):
@@ -1321,7 +1367,10 @@ def cmd_serve(argv):
         if not os.path.isdir(os.path.join(repository, ".git")):
             os.makedirs(repository, exist_ok=True)
             subprocess.run(["git", "init", "-q", repository], check=True, stdout=sys.stderr)
-        os.execvp("git", ["git", "receive-pack", repository])
+        # The same lock as publish(): a client's push and the primary's own, or two clients', would
+        # otherwise race on the repository's ref locks and one would be refused.
+        with sources_lock(receive.group(1)):
+            return subprocess.run(["git", "receive-pack", repository]).returncode
     try:
         words = shlex.split(asked)
     except ValueError:
@@ -1339,8 +1388,9 @@ def cmd_serve(argv):
     # clients never see each other's commit. The cluster fetches the commit from the repository.
     tree = tempfile.mkdtemp(prefix=f"{name}-", dir=SOURCES)
     try:
-        for step in (["worktree", "add", "-q", "--detach", "--no-checkout", "--force", tree, commit],):
-            subprocess.run(["git", "-C", repository, *step], check=True, stdout=sys.stderr)
+        with sources_lock(name):
+            subprocess.run(["git", "-C", repository, "worktree", "add", "-q", "--detach", "--no-checkout", "--force", tree, commit],
+                           check=True, stdout=sys.stderr)
         subprocess.run(["git", "-C", tree, "checkout", "-q", commit, "--", ".primary-facilitator"], stdout=sys.stderr, stderr=subprocess.DEVNULL)
         if command == "run" or (command == "pipeline" and flags[:1] == ["request"]):
             limit, active = client_limit(client), client_runs(client)
@@ -1352,7 +1402,8 @@ def cmd_serve(argv):
         ref = ["--ref", commit] if command == "run" or (command == "pipeline" and flags[0] != "status") else []
         return subprocess.run([os.path.realpath(__file__), command, *flags, *ref], cwd=tree, env=env).returncode
     finally:
-        subprocess.run(["git", "-C", repository, "worktree", "remove", "--force", tree], capture_output=True)
+        with sources_lock(name):
+            subprocess.run(["git", "-C", repository, "worktree", "remove", "--force", tree], capture_output=True)
         shutil.rmtree(tree, ignore_errors=True)
 
 
@@ -1454,7 +1505,7 @@ def main(argv):
         return passthrough(project, command, {"RUN": flags[0]})
     if command == "doctor":
         code = script("primary.sh", "check").returncode
-        return cmd_discover(project, []) or code
+        return check_sources() or cmd_discover(project, []) or code
     if command == "policy":
         return cmd_policy(project, flags)
     if command == "project" and flags[:1] == ["init"]:

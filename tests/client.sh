@@ -105,6 +105,16 @@ for i in 1 2 3 4 5 6 7 8; do
   grep -qE '^[0-9a-f]{16}$' "$T/publish.$i" || { cp "$T/publish.$i" "$OUT"; fail "publishing the same commit eight at a time: one failed"; }
 done
 ok "publishing into the project's sources eight at a time: every one succeeds"
+# A push killed half-way leaves a lock file in the sources, and every later push of that ref is
+# refused: doctor names it and says how to clear it.
+STALE=$T/state/sources/example-project/.git/refs/heads/main.lock
+: >"$STALE" && touch -t 202001010000 "$STALE"
+(cd "$CO" && "$CLI" doctor) >"$OUT" 2>&1 || true
+grep -q 'FAIL  sources of example-project: a push is refused while refs/heads/main.lock stands' "$OUT" || fail "doctor did not name a stale lock in the sources"
+rm -f "$STALE"
+(cd "$CO" && "$CLI" doctor) >"$OUT" 2>&1 || true
+grep -q 'ok    sources of example-project: takes a push' "$OUT" || fail "doctor did not say the sources take a push"
+ok "doctor says whether each project's sources take a push, and names a lock left by a killed one"
 SERVED_TREE=$T/state/sources/example-project-served
 git -C "$T/state/sources/example-project" worktree add -q --detach "$SERVED_TREE" refs/primary-facilitator/primary
 THERE=$(PRIMARY_FACILITATOR_SERVED=1 facts "$SERVED_TREE")
