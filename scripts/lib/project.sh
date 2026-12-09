@@ -35,6 +35,15 @@ need_project() {
 
 stages() { awk -F'[.= ]' '/^stage\.[a-z0-9-]+\./ { if (!seen[$2]++) print $2 }' "$PROFILE"; }
 secret_ids() { awk -F'[.= ]' '/^secret_file\.[A-Za-z0-9_-]+\./ { if (!seen[$2]++) print $2 }' "$PROFILE"; }
+# stage_secret_ids STAGE — the secret files a job of this stage gets: those without
+# secret_file.<id>.stages, and those whose list names the stage (`stack` for a kept stack).
+stage_secret_ids() {
+  local id stages
+  for id in $(secret_ids); do
+    stages=$(pget "secret_file.$id.stages")
+    case " $stages " in "  " | *" $1 "*) printf '%s\n' "$id" ;; esac
+  done
+}
 
 to_millicpu() { awk -v v="$1" 'BEGIN { if (v ~ /m$/) print v + 0; else print v * 1000 }'; }
 to_mi() {

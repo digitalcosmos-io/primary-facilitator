@@ -17,6 +17,10 @@ First usable shape, exercised on one lab of a primary and four machines.
   the primary published could still be refused. **`doctor` on the primary says whether each
   project's sources take a push** and names a lock file left by a killed push, with the command
   that clears it. *Consuming projects: nothing to change.*
+- **A secret file for named stages only**: `secret_file.<id>.stages = <stage> …` (`stack` for a
+  kept stack). A job of another stage is not told of the file and does not mount it; without the
+  key every stage gets it, as before. `make project-check` says which stages get each file.
+  *Consuming projects: nothing to change; add the key where a file belongs to one stage.*
 - **`status --json` says what a pending run waits on**: `waiting` (`cpu`, `memory`, `cpu,memory`,
   `other`, null) and `waiting_on`. Additive; the contract stays 1 and the kit is unchanged, so
   `project kit` has nothing to copy.

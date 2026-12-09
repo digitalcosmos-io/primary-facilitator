@@ -37,6 +37,17 @@ ok 'the job names the image, the size and the default priority'
 grep -q 'name: PRIMARY_FACILITATOR_DOCKER_CPUS, value: "4.8"' "$OUT" && grep -q 'name: PRIMARY_FACILITATOR_DOCKER_MEMORY_MB, value: "8192"' "$OUT" || fail "the job is not told what its Docker daemon has"
 [ "$(grep -c 'PRIMARY_FACILITATOR_DOCKER_CPUS' "$OUT")" = 1 ] || fail "a stage without its own Docker daemon is told a share of one"
 ok 'only the stage that asks for it gets a private Docker daemon'
+# A secret file named for one stage reaches that stage's job only, and only it is mounted there.
+P=$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf
+printf 'secret_file.model.source = model.onnx\nsecret_file.model.target = models/model.onnx\nsecret_file.model.stages = lint\n' >>"$P"
+make -s test-run DRY_RUN=1 STAGES="lint unit" >"$OUT" 2>&1 || true
+job_of() { awk -v s="$1" '/run [a-z]+-[0-9a-f]+-/ { on = ($0 ~ "run " s "-") } on' "$OUT"; }
+LINT_JOB=$(job_of lint) UNIT_JOB=$(job_of unit)
+grep -q 'model=models/model.onnx' <<<"$LINT_JOB" && grep -q -- '- {key: model, path: model}' <<<"$LINT_JOB" ||
+  fail "the stage named by secret_file.model.stages does not get the file"
+! grep -q 'model' <<<"$UNIT_JOB" || fail "a stage not named by secret_file.model.stages gets the file"
+ok 'a secret file with .stages reaches the stages it names and no other'
+sed -i.bak '/^secret_file.model/d' "$P"
 # Caches kept on the node for a stage that names them, in the runner and in its Docker daemon.
 printf 'stage.integration.cache = /home/runner/.npm /home/runner/.cache/pip\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 make -s test-run DRY_RUN=1 STAGE=integration >"$OUT" 2>&1 || fail "a stage with caches could not be planned"

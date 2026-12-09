@@ -125,7 +125,8 @@ manifest() {
   [[ ${timeout:-60} =~ ^[1-9][0-9]*$ ]] || die "the time limit of stage $stage must be a number of minutes: $timeout"
   ttl=$(setting RUN_TTL_HOURS run_ttl_hours 24)
   mc=$(to_millicpu "$cpus") mi=$(to_mi "$mem")
-  for sid in $(secret_ids); do secret_files="$secret_files$sid=$(pget "secret_file.$sid.target") "; done
+  # Only the files meant for this stage are named, and only they are mounted (secret_file.<id>.stages).
+  for sid in $(stage_secret_ids "$stage"); do secret_files="$secret_files$sid=$(pget "secret_file.$sid.target") "; done
   # With a private Docker daemon the containers the stage starts run inside the daemon's
   # container, so it gets most of the size; the runner keeps a fifth.
   # The runner still has to hold the clone and the stage's own command: at least 512Mi of the
@@ -248,7 +249,10 @@ $(i=0; for path in $caches; do i=$((i + 1)); printf '            - {name: cache-
       volumes:
         - {name: work, emptyDir: {}}
         - name: secret-files
-          secret: {secretName: files, optional: true}
+$(if [ -n "$secret_files" ]; then
+    printf '          secret:\n            secretName: files\n            optional: true\n            items:\n'
+    for sid in $secret_files; do printf '              - {key: %s, path: %s}\n' "${sid%%=*}" "${sid%%=*}"; done
+  else printf '          emptyDir: {}\n'; fi)
 $([ "$inner" != 1 ] || printf '        - {name: docker-socket, emptyDir: {}}\n        - {name: docker-data, emptyDir: {}}\n')
 $(i=0; for path in $caches; do i=$((i + 1)); printf '        - {name: cache-%s, hostPath: {path: %s/%s/%s/%s, type: DirectoryOrCreate}}\n' "$i" "$NODE_CACHE_DIR" "$PROJECT" "$stage" "$i"; done)
 YAML
