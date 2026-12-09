@@ -173,7 +173,7 @@ cmd_project_check() {
     if [ -z "$src" ] || [ -z "$tgt" ]; then row MISS "secret:$id" "needs source and target"
     elif [ ! -f "$SECRETS/$PROJECT/$src" ]; then row MISS "secret:$id" "$SECRETS/$PROJECT/$src does not exist"
     elif [ -d "$CHECKOUT_DIR" ] && ! git -C "$CHECKOUT_DIR" check-ignore -q "$tgt"; then row warn "secret:$id" "target $tgt is not gitignored in the project"
-    else row ok "secret:$id" "$src -> $tgt"; fi
+    else row ok "secret:$id" "$src -> $tgt, for $(if [ -n "$(pget "secret_file.$id.stages")" ]; then printf 'stage(s) %s' "$(pget "secret_file.$id.stages")"; else printf 'every stage'; fi)"; fi
   done
   [ ! -f "$SECRETS/$PROJECT/env" ] || row ok secret:env "environment file present"
   [ ! -f "$SECRETS/$PROJECT/pipeline.env" ] || row ok secret:pipeline.env "environment file for the services of a pipeline stack present"
