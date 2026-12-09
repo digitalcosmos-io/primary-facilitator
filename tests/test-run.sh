@@ -190,7 +190,7 @@ case "\$*" in
   *"get job"*go-template*) printf 'unit|small|$SHA' ;;
   *"get pod "*go-template*) printf 'lab-host-a|unit|small|1600m+400m+|1536Mi+512Mi+|2026-01-01T10:00:00Z|2026-01-01T10:00:05Z|2026-01-01T10:01:05Z' ;;
   *"get pods"*) echo unit-wait-1-pod ;;
-  *logs*) echo 'the stage ran' ;;
+  *logs*) printf 'the stage ran\n[run-stage] used: cpu_seconds=10 memory_peak_mb=100\n[run-stage] inner used: cpu_seconds=50 memory_peak_mb=900\n' ;;
   *status.phase*) echo Succeeded ;;
   *terminated.exitCode*) echo 0 ;;
   *nodeName*) echo lab-host-a ;;
@@ -204,10 +204,13 @@ ok 'and its verdict is kept for the next request'
 # Its line in the record: the whole pod's reservation (runner and Docker daemon), marked as a
 # stage that starts containers; the summary then makes no size suggestion from the runner alone.
 grep -q "$(printf 'unit-wait-1\tunit\tsmall\tlab-host-a\t2000\t2048\t5\t60\tpassed')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the run's record does not carry what the whole pod reserved: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
-grep -q "$(printf '\tinner$')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "a run of a stage that starts containers is not marked"
-ok 'a run records what its whole pod reserved, and that it started containers'
-expect 0 'unit small on lab-host-a starts containers: USED_CPUS and PEAK_MB are its runner alone' 'the summary says so instead of suggesting a size' env PATH="$FAKE:$PATH" make -s project-benchmark
-! grep -q 'unit small on lab-host-a reserves' "$OUT" || fail "a size was suggested from the runner's figures alone"
+grep -q "$(printf '\t60\t1000\tprimary\tinner-measured$')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the containers' use was not added to the runner's: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
+ok 'a run records what its whole pod reserved, and what its containers used, added to the runner'"'"'s'
+expect 0 'unit small on lab-host-a reserves 2048 MB and peaked at 1000 MB' 'the summary then suggests a size from the whole pod' env PATH="$FAKE:$PATH" make -s project-benchmark
+! grep -q 'runner alone' "$OUT" || fail "a run whose containers were measured is still read as the runner alone"
+# A run recorded without the containers' figures is still read as the runner alone.
+sed -i.bak 's/inner-measured$/inner/' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv"; rm -f "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv.bak"
+expect 0 'unit small on lab-host-a starts containers: USED_CPUS and PEAK_MB are its runner alone' 'an older record says so instead of suggesting a size' env PATH="$FAKE:$PATH" make -s project-benchmark
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks"
 
 # One run per stage and commit while it is going: a second request follows it.

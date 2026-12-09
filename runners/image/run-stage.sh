@@ -150,6 +150,21 @@ if [ -n "${DOCKER_HOST:-}" ]; then
   docker events --filter type=container --filter event=die --filter event=oom --filter event=kill \
     --format '{{.Action}} {{.Actor.Attributes.name}} exit={{index .Actor.Attributes "exitCode"}}' >"$EVENTS" 2>/dev/null &
   EVENTS_PID=$!
+  # What the stage's containers use, sampled while it runs: they are accounted to the daemon
+  # beside this container, so this container's own accounting (read at the end) never sees them.
+  # One line per sample: time, CPU as a percentage of one core, memory in MiB, both summed.
+  USAGE=$(mktemp)
+  (
+    while :; do
+      docker stats --no-stream --format '{{.CPUPerc}} {{.MemUsage}}' 2>/dev/null | awk -v t="$(date +%s.%N)" '
+        function mib(v,   n, u) { n = v + 0; u = v; sub(/^[0-9.]+/, "", u)
+          return n * (u ~ /^GiB/ ? 1024 : u ~ /^GB/ ? 953.67 : u ~ /^MiB/ ? 1 : u ~ /^MB/ ? 0.9537 : u ~ /^KiB/ ? 1 / 1024 : u ~ /^kB/ ? 0.00095 : 0) }
+        { c += $1 + 0; m += mib($2); seen = 1 }
+        END { if (seen) printf "%s %.1f %.1f\n", t, c, m }' >>"$USAGE"
+      sleep 1
+    done
+  ) &
+  USAGE_PID=$!
 fi
 
 unset GIT_ASKPASS
@@ -159,7 +174,7 @@ rc=0
 bash -c "$PRIMARY_FACILITATOR_COMMAND" || rc=$?
 log "stage ${PRIMARY_FACILITATOR_STAGE:-?} finished with exit code $rc"
 if [ -n "${EVENTS_PID:-}" ]; then
-  kill "$EVENTS_PID" 2>/dev/null || true
+  kill "$EVENTS_PID" "${USAGE_PID:-}" 2>/dev/null || true
   # Run its course on a red stage, or whenever the kernel killed one for memory: which of the
   # stage's containers ended, how, and the last lines of each one that ended badly.
   if [ "$rc" != 0 ] || grep -q '^oom ' "$EVENTS" 2>/dev/null; then
@@ -180,9 +195,15 @@ if [ -n "${EVENTS_PID:-}" ]; then
     fi
   fi
 fi
+# The containers' use, integrated over the samples: CPU seconds are percent over the time each
+# sample stood for; the memory peak is the largest sum seen at one moment.
+if [ -s "${USAGE:-/nonexistent}" ]; then
+  awk 'NR > 1 { c += prev * ($1 - pt) / 100 } { pt = $1; prev = $2; if ($3 > m) m = $3 }
+       END { if (NR) printf "[run-stage] inner used: cpu_seconds=%d memory_peak_mb=%d\n", c, m }' "$USAGE"
+fi
 # What the stage really used, read from this container's own accounting: the primary keeps it
 # next to what the job reserved. Containers a stage starts in its private Docker daemon are
-# accounted to that daemon, not here.
+# accounted to that daemon, not here; the "inner used:" line above carries them.
 peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)
 cpu=$(sed -n 's/^usage_usec //p' /sys/fs/cgroup/cpu.stat 2>/dev/null || true)
 [ -z "$peak$cpu" ] || log "used: cpu_seconds=$((${cpu:-0} / 1000000)) memory_peak_mb=$((${peak:-0} / 1048576))"
