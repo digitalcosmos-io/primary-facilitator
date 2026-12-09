@@ -553,7 +553,7 @@
    "label": "primary-facilitator",
    "kind": "script",
    "path": "bin/primary-facilitator",
-   "description": "The command a project's workflow uses (contract 1): version, discover, capacity (also for a size given on the call), run (a stage, --changed, --stages), status, logs, wait, cancel, pipeline (request, status, wait, cancel), doctor, project init, client (init, check, leave), serve. Finds the project from the current directory, reads its manifest or a local profile, and calls the scripts. On an operator machine that is a client it passes the request, with the commit, to the primary; on the primary serve answers a client behind its restricted key. Python, standard library only.",
+   "description": "The command a project's workflow uses (contract 1): version, discover, capacity (also for a size given on the call), run (a stage, --changed, --stages), status, logs, wait, cancel, pipeline (request, status, wait, cancel), doctor, kubectl (kubectl pinned to this installation's cluster, whatever the global context), project init, client (init, check, leave), serve. Finds the project from the current directory, reads its manifest or a local profile, and calls the scripts. On an operator machine that is a client it passes the request, with the commit, to the primary; on the primary serve answers a client behind its restricted key. Python, standard library only.",
    "subsystem": "primary-facilitator:ConsumerInterface",
    "partOf": "primary-facilitator:DirBin",
    "source": "bin/primary-facilitator",
