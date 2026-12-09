@@ -12,6 +12,11 @@ First usable shape, exercised on one lab of a primary and four machines.
   `could not put commit … failed to push some refs`. One lock per project now covers the
   publish, and the message gives git's cause, not its closing line. *Consuming projects: nothing to
   change; run `primary-facilitator project audit` to confirm.*
+- **A client's push takes the same lock**, and so does the tree checked out for its request: the
+  lock above covered only the primary's own publish, so a client's commit arriving while a run on
+  the primary published could still be refused. **`doctor` on the primary says whether each
+  project's sources take a push** and names a lock file left by a killed push, with the command
+  that clears it. *Consuming projects: nothing to change.*
 - **`status --json` says what a pending run waits on**: `waiting` (`cpu`, `memory`, `cpu,memory`,
   `other`, null) and `waiting_on`. Additive; the contract stays 1 and the kit is unchanged, so
   `project kit` has nothing to copy.
