@@ -16,6 +16,16 @@ git -C "$CO" init -q -b main
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
 
 expect 0 'contract 1' 'primary-facilitator version names the contract' "$CLI" version
+expect fail 'no cluster on this machine' 'primary-facilitator kubectl without a cluster refuses' "$CLI" kubectl get nodes
+FAKE=$PRIMARY_FACILITATOR_LOCAL_DIR/fake-bin; mkdir -p "$FAKE" "$PRIMARY_FACILITATOR_LOCAL_DIR/state"
+printf '#!/bin/sh\necho "KUBECONFIG=$KUBECONFIG ARGS=$*"\n' >"$FAKE/kubectl"; chmod +x "$FAKE/kubectl"
+touch "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"
+expect 0 "KUBECONFIG=$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig ARGS=get nodes" \
+  'primary-facilitator kubectl runs kubectl on this installation'"'"'s kubeconfig, whatever KUBECONFIG says' \
+  env KUBECONFIG=/elsewhere PATH="$FAKE:$PATH" "$CLI" kubectl get nodes
+expect fail 'drop --kubeconfig and --context' 'primary-facilitator kubectl refuses another context' \
+  env PATH="$FAKE:$PATH" "$CLI" kubectl --context=other get nodes
+rm "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"
 expect 94 'no cluster has been set up' 'discover without a cluster is "not usable", exit 94' in_project discover
 printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 500 6000\n' >"$NODES"
 export PRIMARY_FACILITATOR_NODES_FILE=$NODES

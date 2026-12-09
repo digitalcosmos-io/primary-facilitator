@@ -39,6 +39,8 @@ scripts under scripts/, which this command calls.
                                               open; below every test run; removed when unused for its
                                               stack.idle_hours (4)
   primary-facilitator doctor                  is this installation healthy
+  primary-facilitator kubectl ARGS…           kubectl on this installation's cluster only, whatever the
+                                              global kubeconfig or context points at (on the primary)
   primary-facilitator project init            write a manifest template into the current project
   primary-facilitator project audit [--json]  read-only: what keeps this project's work off the cluster
   primary-facilitator capacity --cpus N --memory M
@@ -1611,6 +1613,22 @@ def cmd_client(flags):
     fail("usage: primary-facilitator client init USER@HOST [--name NAME] [--port PORT] | client check | client leave")
 
 
+def cmd_kubectl(argv):
+    """kubectl pinned to this installation's cluster: the machine may also hold other clusters' contexts."""
+    kubeconfig = os.path.join(STATE, "kubeconfig")
+    if not os.path.isfile(kubeconfig):
+        fail(f"no cluster on this machine ({kubeconfig} is missing); on a client, run kubectl on the primary")
+    if any(a == "--kubeconfig" or a.startswith("--kubeconfig=") or a == "--context" or a.startswith("--context=")
+           for a in argv):
+        fail("primary-facilitator kubectl always uses this installation's cluster: drop --kubeconfig and --context")
+    tool = shutil.which("kubectl") or shutil.which("k3s")
+    if not tool:
+        fail("neither kubectl nor k3s is on PATH")
+    words = [tool] + (["kubectl"] if os.path.basename(tool) == "k3s" else []) + argv
+    env = dict(os.environ, KUBECONFIG=kubeconfig)  # plugins and kubectl itself see only this file
+    os.execvpe(tool, words, env)
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help", "help"):
         print(__doc__.strip())
@@ -1623,6 +1641,8 @@ def main(argv):
         return cmd_serve(flags)
     if command == "client":
         return cmd_client(flags)
+    if command == "kubectl":
+        return cmd_kubectl(flags)
     remote = endpoint()
     if remote.get("remote") and command in SERVED_COMMANDS:
         return cmd_remote(remote, command, flags)
