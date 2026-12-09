@@ -254,6 +254,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdClusterUpgrade",
+   "@type": "okf:Entity",
+   "label": "make cluster-upgrade",
+   "kind": "command",
+   "group": "cluster",
+   "status": "written",
+   "description": "Upgrade k3s: this machine first, then each node drained, upgraded and checked before the next [K3S_VERSION=… FORCE=1 CONFIRM=yes]",
+   "path": "make/cluster.mk",
+   "subsystem": "primary-facilitator:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptCluster"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdClusterUsage",
    "@type": "okf:Entity",
    "label": "make cluster-usage",

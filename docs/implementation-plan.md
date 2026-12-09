@@ -381,7 +381,7 @@ What must hold, and gets tested with disposable hosts before real ones:
 
 | Command | Does |
 |---|---|
-| `cluster-upgrade [K3S_VERSION=…]` | Server first, then nodes one at a time, each drained and checked before the next. |
+| `cluster-upgrade [K3S_VERSION=…]` | **Written.** Server first, then nodes one at a time, each drained and checked Ready at the new version before the next; refuses a downgrade, a skipped minor version, and running runs or kept stacks without `FORCE=1`. |
 | `node-reserve NODE=… RESERVE_CPU=… RESERVE_MEM=…` | **Written.** Record what a node keeps back for its other workload; `cluster-join` applies it. |
 | `primary-backup TO=…` | **Done.** One private archive of `config/local/` (the fleet key, kubeconfig, profiles, secrets). Losing that folder means re-enrolling every node. |
 

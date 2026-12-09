@@ -7,6 +7,10 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **`make cluster-upgrade`** moves k3s to a newer version (`K3S_VERSION=`, else `k3s_version`,
+  else the channel's current one): the server on the primary first, then each test node drained,
+  upgraded and checked Ready before the next. Refuses a downgrade, a skipped minor version, and
+  running runs or kept stacks unless `FORCE=1`. *Consuming projects: nothing to change.*
 - **A stack from a client**: `primary-facilitator stack up | status | logs | exec | open | down`
   work on an operator machine, through the primary, for the client's own stack. `stack open`
   puts every port of `stack.ports` on the client's localhost over the client's existing,

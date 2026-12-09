@@ -60,6 +60,14 @@ expect 0 'system-reserved=cpu=500m,memory=1Gi' 'cluster-join DRY_RUN carries the
   make -s cluster-join DRY_RUN=1 NODE=lab-host-b
 expect 0 'registry.primary-facilitator.internal' 'cluster-join DRY_RUN maps the registry name to the primary' \
   make -s cluster-join DRY_RUN=1 NODE=lab-host-b PRIMARY_ADDR=192.0.2.1
+expect 0 'kubectl drain lab-host-b' 'cluster-upgrade DRY_RUN drains each node before upgrading it' \
+  make -s cluster-upgrade DRY_RUN=1 K3S_VERSION=v1.33.2+k3s1
+mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state" && echo v1.33.1+k3s1 >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/k3s-version"
+expect fail 'cannot go back' 'cluster-upgrade refuses an older version' make -s cluster-upgrade DRY_RUN=1 K3S_VERSION=v1.32.9+k3s1
+expect fail 'skips a minor version' 'cluster-upgrade refuses to skip a minor version' make -s cluster-upgrade DRY_RUN=1 K3S_VERSION=v1.35.0+k3s1
+expect 0 "INSTALL_K3S_VERSION='v1.34.0+k3s1' sh -s - agent" 'cluster-upgrade takes the next minor version' \
+  make -s cluster-upgrade DRY_RUN=1 K3S_VERSION=v1.34.0+k3s1 NODE=lab-host-b
+rm -f "$PRIMARY_FACILITATOR_LOCAL_DIR/state/k3s-version"
 expect 0 'http://192.0.2.1:5001' 'cluster-registry DRY_RUN plans the registry and the node mapping' \
   make -s cluster-registry DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 REGISTRY_PORT=5001
 ! grep -q 'docker.io' "$OUT" || fail "nodes were pointed at an image cache nobody asked for"
