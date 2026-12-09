@@ -926,7 +926,10 @@ cmd_stack_exec() {
 cmd_stack_open() {
   local args='' p
   need_project
-  for p in $(pget stack.ports); do args="$args ${p##*:}:${p##*:}"; done
+  # STACK_OPEN_ANY_PORT=1 (a client's stack open): free ports of this machine, said by kubectl.
+  for p in $(pget stack.ports); do
+    if [ "${STACK_OPEN_ANY_PORT:-}" = 1 ]; then args="$args :${p##*:}"; else args="$args ${p##*:}:${p##*:}"; fi
+  done
   [ -n "$args" ] || die "$PROJECT declares no stack.ports (name:port …)"
   if dry; then plan @local "kubectl port-forward the stack's ports to localhost:$args"; return; fi
   need_stack; stack_touch "$STACK"
@@ -942,6 +945,7 @@ case ${1:-} in
   stack-logs) cmd_stack_logs ;;
   stack-exec) shift; cmd_stack_exec "$@" ;;
   stack-open) cmd_stack_open ;;
+  stack-touch) need_project; need_stack; stack_touch "$STACK" ;;
   stack-prune) cmd_stack_prune ;;
   stack-list) cmd_stack_list ;;
   run) cmd_test_run ;;
@@ -950,5 +954,5 @@ case ${1:-} in
   cancel) cmd_test_cancel ;;
   wait) cmd_test_wait ;;
   queue) cmd_test_queue ;;
-  *) die "usage: $0 run|status|logs|cancel|wait|queue|stack-up|stack-down|stack-status|stack-logs|stack-exec|stack-open|stack-prune" ;;
+  *) die "usage: $0 run|status|logs|cancel|wait|queue|stack-up|stack-down|stack-status|stack-logs|stack-exec|stack-open|stack-touch|stack-prune" ;;
 esac
