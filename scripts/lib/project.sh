@@ -149,7 +149,7 @@ benchmark_summary() {
         n = ok = cs = cw = pk = oom = 0
       }
       { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
-        if ($18 == "inner" || index(inner_stages, " " $1 " ")) inner = 1
+        if ($18 == "inner" || ($18 != "inner-measured" && index(inner_stages, " " $1 " "))) inner = 1
         s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
         # No less memory is suggested for a size that has run out of it.
         if ($14 == "out-of-memory") oom = 1
@@ -177,7 +177,7 @@ benchmark_summary() {
 # summary beside it is written again from it every time. A run is followed by whoever waits for
 # it, from the primary and from clients at once: the first to get here records it, once.
 record_run() {
-  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used cs peak secs queued result tries=0 part total_cpu=0 total_mem=0 parts=0 inner
+  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used iused cs peak secs queued result tries=0 part total_cpu=0 total_mem=0 parts=0 inner
   [ -n "${FACTS:-}" ] || return 0
   IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
   [ -n "$started" ] && [ -n "$finished" ] || return 0
@@ -193,6 +193,14 @@ record_run() {
   used=$(grep -a '^\[run-stage\] used: ' "$log" 2>/dev/null | tail -n 1 || true)
   cs=$(printf '%s' "$used" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p')
   peak=$(printf '%s' "$used" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p')
+  # A stage that starts containers also prints what they used (sampled from its Docker daemon):
+  # added to the runner's, the figures are the whole pod's, and the record says so.
+  iused=$(grep -a '^\[run-stage\] inner used: ' "$log" 2>/dev/null | tail -n 1 || true)
+  if [ -n "$iused" ] && [ -n "$cs$peak" ]; then
+    cs=$(( ${cs:-0} + $(printf '%s' "$iused" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p') ))
+    peak=$(( ${peak:-0} + $(printf '%s' "$iused" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p') ))
+    inner='inner-measured'
+  fi
   case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
   mkdir -p "$dir"
   # One at a time, so two followers cannot both find the run absent. A directory left by a
