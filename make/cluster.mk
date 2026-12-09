@@ -1,5 +1,5 @@
 #@ cluster The k3s test cluster on enrolled nodes
-.PHONY: cluster-destroy cluster-init cluster-join cluster-leave cluster-registry cluster-services cluster-status cluster-usage
+.PHONY: cluster-destroy cluster-init cluster-join cluster-leave cluster-registry cluster-services cluster-status cluster-upgrade cluster-usage
 
 cluster-destroy: ## Remove k3s from every node and from this machine (asks to confirm)
 	@scripts/cluster.sh destroy
@@ -21,6 +21,9 @@ cluster-services: ## Apply the base manifests: namespace and priority classes fo
 
 cluster-status: ## Nodes, readiness, allocatable vs. requested CPU and memory, registry
 	@scripts/cluster.sh status
+
+cluster-upgrade: ## Upgrade k3s: this machine first, then each node drained, upgraded and checked before the next [K3S_VERSION=… FORCE=1 CONFIRM=yes]
+	@scripts/cluster.sh upgrade
 
 cluster-usage: ## Read-only: per machine, what jobs reserved next to real load, memory, swap, temperature and fan [NODE=…]
 	@scripts/cluster.sh usage

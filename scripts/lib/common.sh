@@ -246,6 +246,21 @@ write_ssh_config() {
   } >"$SSH_CONFIG"
 }
 
+have_cluster() { [ -f "$KUBECONFIG_FILE" ] && kc get nodes >/dev/null 2>&1; }
+
+# Refuses while test runs are executing on a target, unless FORCE=1: powering a machine off
+# under a run loses it.
+refuse_running_runs() { # TARGETS
+  local busy
+  have_cluster || return 0
+  busy=$(kc get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Running \
+    -o jsonpath='{range .items[*]}{.spec.nodeName} {.metadata.labels.primary-facilitator/run}{"\n"}{end}' 2>/dev/null |
+    awk -v t=" $(printf '%s' "$1" | tr '\n' ' ') " 'index(t, " " $1 " ") { printf "  %s on %s\n", $2, $1 }')
+  [ -z "$busy" ] || [ "${FORCE:-0}" = 1 ] ||
+    die "test runs are executing on these machines; wait, cancel them (make test-cancel), or add FORCE=1:
+$busy"
+}
+
 need_node() { [ -n "$NODE" ] || die "this command acts on one node: add NODE=<name>"; }
 
 confirm() { # QUESTION

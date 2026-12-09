@@ -430,8 +430,130 @@ cmd_cluster_destroy() {
   say "cluster removed; nodes stay enrolled (make node-forget NODE=… removes access)"
 }
 
+# ---------------------------------------------------------------- upgrade
+
+# k3s_target — the version to upgrade to: K3S_VERSION, else k3s_version, else what the channel
+# (k3s_channel, default stable) points at now.
+k3s_target() {
+  local v ch
+  v=$(setting K3S_VERSION k3s_version "")
+  if [ -z "$v" ]; then
+    ch=$(setting K3S_CHANNEL k3s_channel stable)
+    [[ $ch =~ ^[A-Za-z0-9.-]+$ ]] || die "bad K3S_CHANNEL"
+    v=$(curl -sS -m 20 -o /dev/null -w '%{redirect_url}' "${K3S_CHANNEL_URL:-https://update.k3s.io/v1-release/channels}/$ch") ||
+      die "could not ask which version the k3s channel '$ch' points at; pass K3S_VERSION=v1.X.Y+k3sN"
+    v=${v##*/}
+  fi
+  [[ $v =~ ^v[0-9]+\.[0-9]+\.[0-9]+[0-9A-Za-z.+-]*$ ]] || die "K3S_VERSION must look like v1.33.1+k3s1: '$v'"
+  printf '%s\n' "$v"
+}
+
+# minor_of VERSION — 37 for v1.37.3+k3s1.
+minor_of() { printf '%s\n' "$1" | sed 's/^v[0-9]*\.\([0-9]*\)\..*/\1/'; }
+
+# older A B — true when version A sorts before version B.
+older() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | sort -V | head -n 1)" = "$1" ]; }
+
+# kubelet_version NODE — the k3s version a node of the cluster reports, empty if it is not there.
+kubelet_version() { kc get "node/$1" -o jsonpath='{.status.nodeInfo.kubeletVersion}' 2>/dev/null || true; }
+
+# wait_version NODE VERSION — until the node is Ready and reports VERSION, at most 3 minutes.
+wait_version() {
+  local i=0
+  until [ "$(kubelet_version "$1")" = "$2" ] && kc wait --for=condition=Ready "node/$1" --timeout=10s >/dev/null 2>&1; do
+    i=$((i + 1))
+    [ "$i" -lt 18 ] || return 1
+    sleep 5
+  done
+}
+
+# Upgrade k3s: the server on this machine first, then each test node in turn — cordoned, drained,
+# upgraded, checked Ready at the new version and given back to the scheduler before the next one.
+# A node already at the version is passed over, so running it again after a stop carries on.
+cmd_cluster_upgrade() {
+  local target current primary_node sel name _a _u role _rest have busy left=0
+  if dry; then current=$(cat "$STATE/k3s-version" 2>/dev/null || echo '<server version>')
+  else
+    [ -f "$STATE/k3s-version" ] && have_cluster || die "no cluster to upgrade: run make cluster-init first"
+    current=$(cat "$STATE/k3s-version")
+  fi
+  target=$(k3s_target)
+  if [ "$current" != '<server version>' ]; then
+    ! older "$target" "$current" || die "k3s cannot go back: the cluster runs $current, asked for $target"
+    [ $(($(minor_of "$target") - $(minor_of "$current"))) -le 1 ] ||
+      die "$current to $target skips a minor version, which Kubernetes does not support; go one minor at a time: K3S_VERSION=v1.$(($(minor_of "$current") + 1)).<patch>+k3s<n>"
+  fi
+  sel=$(nodes_selected 2>/dev/null | awk '$4 == "agent"' || true)
+  if dry; then
+    plan @local "curl -sfL $INSTALLER_URL -o $INSTALLER   (a fresh installer for the new version)"
+    plan @local "sudo -n env INSTALL_K3S_VERSION='$target' sh $INSTALLER server; wait until this node is Ready at $target"
+    while read -r name _rest; do
+      [ -n "$name" ] || continue
+      plan @local "kubectl cordon $name; kubectl drain $name --ignore-daemonsets --delete-emptydir-data"
+      plan "$name" "sudo -n env INSTALL_K3S_VERSION='$target' sh -s - agent   < $INSTALLER"
+      plan @local "wait until $name is Ready at $target; kubectl uncordon $name"
+    done <<<"$sel"
+    return 0
+  fi
+  if [ -z "$(kc get nodes -o jsonpath='{range .items[*]}{.status.nodeInfo.kubeletVersion}{"\n"}{end}' | grep -vxF "$target" || true)" ]; then
+    say "every node already runs k3s $target; nothing to upgrade"
+    return 0
+  fi
+  # A drained node loses what runs on it: runs, and stacks kept for clients.
+  refuse_running_runs "$(kc get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}')"
+  busy=$(kc get pods -A -l "$LABEL/part=stack" --field-selector=status.phase=Running \
+    -o jsonpath='{range .items[*]}{.spec.nodeName} {.metadata.namespace}/{.metadata.name}{"\n"}{end}' 2>/dev/null || true)
+  [ -z "$busy" ] || [ "${FORCE:-0}" = 1 ] ||
+    die "stacks kept for clients are running and would be stopped; take them down (primary-facilitator stack down), or add FORCE=1:
+$(printf '%s\n' "$busy" | sed 's/^/  /')"
+  confirm "Upgrade k3s from $current to $target: this machine first, then $(printf '%s\n' "$sel" | awk '{ printf "%s ", $1 }')one at a time, each drained?"
+
+  rm -f "$INSTALLER"
+  fetch_installer
+  primary_node=$(kc get nodes -l "$LABEL/role=primary" -o jsonpath='{.items[0].metadata.name}')
+  [ -n "$primary_node" ] || die "no node carries the label $LABEL/role=primary; is this the primary?"
+  if [ "$(kubelet_version "$primary_node")" = "$target" ]; then
+    say "$primary_node (this machine): already at $target"
+  else
+    say "sudo is needed on this machine to upgrade the k3s server"
+    sudo -v
+    on @local "sudo -n env INSTALL_K3S_VERSION='$target' sh $INSTALLER server"
+    wait_version "$primary_node" "$target" ||
+      die "the k3s server did not come back Ready at $target within 3 minutes; see: sudo journalctl -u k3s. The test nodes were not touched"
+    say "$primary_node (this machine): upgraded to $target and Ready"
+  fi
+  say "$target" >"$STATE/k3s-version"
+
+  while read -r name _a _u role _rest <&3; do
+    [ -n "$name" ] || continue
+    have=$(kubelet_version "$name")
+    if [ -z "$have" ]; then say "$name: not in the cluster; make cluster-join NODE=$name brings it in at $target"; continue; fi
+    if [ "$have" = "$target" ]; then say "$name: already at $target"; continue; fi
+    if ! kc wait --for=condition=Ready "node/$name" --timeout=5s >/dev/null 2>&1 || ! node_ssh "$name" 'sudo -n true' </dev/null 2>/dev/null; then
+      warn "$name: not Ready, or no key login with sudo; left at $have. Run make cluster-upgrade again when it is back"
+      left=1
+      continue
+    fi
+    kc cordon "$name" >/dev/null
+    if ! kc drain "$name" --ignore-daemonsets --delete-emptydir-data --timeout=300s >/dev/null; then
+      kc uncordon "$name" >/dev/null
+      die "$name: could not be drained within 5 minutes; it is back in scheduling at $have. The nodes after it were not touched"
+    fi
+    say "$name: drained, upgrading from $have"
+    node_ssh "$name" "sudo -n env INSTALL_K3S_VERSION='$target' sh -s - agent" <"$INSTALLER" ||
+      die "$name: the k3s installer failed; the node stays out of scheduling. After fixing it: make cluster-upgrade (or primary-facilitator kubectl uncordon $name)"
+    wait_version "$name" "$target" ||
+      die "$name: not Ready at $target within 3 minutes; it stays out of scheduling and the nodes after it were not touched. See on it: sudo journalctl -u k3s-agent"
+    kc uncordon "$name" >/dev/null
+    say "$name: upgraded to $target, Ready and schedulable"
+  done 3<<<"$sel"
+  [ "$left" = 0 ] || die "some nodes were left at the old version (above)"
+  say "the cluster runs k3s $target. Next: make cluster-status"
+}
+
 case ${1:-} in
   init) cmd_cluster_init ;;
+  upgrade) cmd_cluster_upgrade ;;
   join) cmd_cluster_join ;;
   status) cmd_cluster_status ;;
   usage) cmd_cluster_usage ;;
@@ -440,5 +562,5 @@ case ${1:-} in
   registry) cmd_cluster_registry ;;
   leave) cmd_cluster_leave ;;
   destroy) cmd_cluster_destroy ;;
-  *) die "usage: $0 init|join|status|usage|services|registry|leave|destroy" ;;
+  *) die "usage: $0 init|join|status|usage|services|registry|leave|destroy|upgrade" ;;
 esac

@@ -58,6 +58,33 @@ out of scheduling, recorded but not joined, in the cluster but not recorded.
 4. `make primary-check` reads the running k3s, not the file: it says if a setting is written
    but not applied.
 
+## Upgrade k3s — written, run once for real with nothing to do
+
+```sh
+make test-queue                              # nothing should be running
+make cluster-upgrade DRY_RUN=1               # the version it would go to, and the steps
+make cluster-upgrade                         # or K3S_VERSION=v1.X.Y+k3sN; asks to confirm (CONFIRM=yes)
+make cluster-status
+```
+
+Without `K3S_VERSION` the target is `k3s_version` from `cluster.conf`, else what `k3s_channel`
+(default `stable`) points at now. It fetches a fresh installer, upgrades the server on this
+machine **(sudo)**, then each test node in turn: out of scheduling, drained, upgraded, checked
+Ready at the new version, back into scheduling. A cluster already at the version is told so and
+left alone.
+
+- It refuses a lower version, and a step of more than one minor version (Kubernetes supports
+  one at a time): go through each minor version in turn.
+- It refuses while runs execute or stacks are kept for clients; `FORCE=1` goes on and loses
+  them.
+- A node that is off or not answering is passed over and named; run `make cluster-upgrade`
+  again when it is back. A node that fails to come back stops the upgrade there and stays out
+  of scheduling; `primary-facilitator kubectl uncordon <name>` after fixing it, or run the
+  upgrade again.
+- A node joined later with `cluster-join` gets the version recorded by the upgrade.
+- The operating system and kernel are not upgraded by this tool: `sudo apt full-upgrade` on the
+  machine, then `make node-reboot NODE=<name>`.
+
 ## Disk on the primary
 
 The registry and the control plane live on the primary's disk.
