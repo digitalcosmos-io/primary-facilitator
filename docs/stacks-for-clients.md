@@ -1,7 +1,8 @@
 # Design: a project's stack kept on the cluster for a client
 
 **State: step 1 built and run on a lab** (`stack up | status | logs | exec | open | down`, idle
-removal, on the primary); steps 2 to 4 proposed. Decided by the operator: a client's key may
+removal, on the primary); **step 2 built, not yet run on a lab**: the same commands from a client
+(below, "From a client"); steps 3 and 4 proposed. Decided by the operator: a client's key may
 forward its own stack's ports, 4 hours unused, one per client and project, committed code first. What exists today is a stack inside a test job:
 started, used and removed by one stage of one commit (`runbooks/03-integrate-a-project.md`,
 stage C). This design is for the other reason a client machine runs Docker: someone, a person
@@ -40,6 +41,23 @@ primary-facilitator stack down
 - **`stack sync`** sends the tree's uncommitted changes to the stack's checkout, so a service
   that reloads (a development server, an interpreter) shows them. Without it the stack shows
   the commit it was started from.
+
+## From a client
+
+`stack up | status | logs | exec | down` are passed to the primary like `run`, with the commit;
+the stack is the client's own (one per client and project). `stack exec` passes the caller's
+input, so a seed can be piped in. `stack open` keeps one SSH connection to the primary, where
+the stack's ports are forwarded to free ports of the primary's loopback; each connection made to
+`localhost:<port>` on the client travels as `stack connect <port>` over that same connection
+(SSH multiplexing). The client's key stays restricted to `serve`: no SSH port forwarding, and
+nothing listens on the network of the primary or a node. While `open` runs, the stack counts as
+used (it is touched every ten minutes), so `stack.idle_hours` runs from when it closes.
+
+Names: the facilitator does not resolve `*.<project>.local`. With the stack's proxy among the
+ports (`stack.ports = https:443 http:80`), one line in the client's `/etc/hosts` per name
+(`127.0.0.1 ui.example-project.local api.example-project.local`) and the stack's CA trusted on
+the client make the names work as with a local stack. macOS lets any user open ports below 1024
+on localhost; on Linux `sudo sysctl net.ipv4.ip_unprivileged_port_start=80` does.
 
 ## What a project declares
 

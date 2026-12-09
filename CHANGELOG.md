@@ -7,6 +7,12 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A stack from a client**: `primary-facilitator stack up | status | logs | exec | open | down`
+  work on an operator machine, through the primary, for the client's own stack. `stack open`
+  puts every port of `stack.ports` on the client's localhost over the client's existing,
+  restricted key (each connection travels as `stack connect`; no port forwarding is allowed to
+  the key), and keeps the stack from counting as idle while it is open. *Consuming projects:
+  declare `stack.*` in the manifest (docs/stacks-for-clients.md); the primary needs this version.*
 - **Publishing a commit to the project's sources is serialised**: runs that start together (the
   legs of a pipeline, two clients) used to collide on git's ref locks and all but one failed with
   `could not put commit … failed to push some refs`. One lock per project now covers the

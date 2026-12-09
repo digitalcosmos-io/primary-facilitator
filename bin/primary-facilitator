@@ -74,8 +74,10 @@ import os
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import sys
+import threading
 import tempfile
 
 CONTRACT = 1
@@ -94,7 +96,9 @@ ENDPOINT = os.environ.get("PRIMARY_FACILITATOR_ENDPOINT") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "primary-facilitator", "endpoint.json")
 SOURCES = os.path.join(STATE, "sources")
 SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
-SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait", "pipeline", "benchmark")
+SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait", "pipeline", "benchmark", "stack")
+# What a client may ask of its stack: prune is the primary's, connect carries one connection of stack open.
+SERVED_STACK_ACTIONS = ("up", "down", "status", "logs", "exec", "open", "connect")
 PIPELINE_ACTIONS = ("request", "status", "wait", "cancel")
 NAME_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,62}$")
 STAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
@@ -715,7 +719,143 @@ def cmd_policy(project, flags):
     return 0
 
 
-STACK_ACTIONS = ("up", "down", "status", "logs", "exec", "open", "prune")
+STACK_ACTIONS = ("up", "down", "status", "logs", "exec", "open", "prune", "connect")
+
+
+def read_json(path):
+    try:
+        with open(path) as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return None
+
+
+def stack_forwards_file(project):
+    client = os.environ.get("PRIMARY_FACILITATOR_CLIENT", "primary")
+    return os.path.join(STATE, "stack-forwards", f"{project.name}.{client}.json")
+
+
+def bridge(reader, writer, on_end=None):
+    """Copy bytes from reader (a socket or a file descriptor) to writer until either ends."""
+    def read(n):
+        return reader.recv(n) if hasattr(reader, "recv") else os.read(reader, n)
+
+    def write(data):
+        if hasattr(writer, "sendall"):
+            writer.sendall(data)
+        else:
+            while data:
+                data = data[os.write(writer, data):]
+    try:
+        while True:
+            data = read(65536)
+            if not data:
+                break
+            write(data)
+    except OSError:
+        pass
+    if on_end:
+        on_end()
+
+
+def served_stack_open(project):
+    """On the primary, for a client: forward the stack's declared ports to free ports of this
+    machine's loopback, say which, and keep them until the client goes. The client's connections
+    reach them through stack connect, over its restricted key: nothing listens on the network."""
+    need_cluster(project)
+    forward = subprocess.Popen([os.path.join(ROOT, "scripts", "test.sh"), "stack-open"], env={**project.env(), "STACK_OPEN_ANY_PORT": "1"},
+                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, stdin=subprocess.DEVNULL)
+    wanted = [p.rsplit(":", 1)[-1] for p in read_conf(project.profile).get("stack.ports", "").split()]
+    ports, path = {}, stack_forwards_file(project)
+    # The client closes its end of the connection when it stops: then the forward stops too.
+    threading.Thread(target=lambda: (sys.stdin.read(), forward.terminate()), daemon=True).start()
+    last_touch = time.time()
+    for line in forward.stdout:
+        found = re.search(r"Forwarding from 127\.0\.0\.1:(\d+) -> (\d+)", line)
+        if found:
+            ports[found.group(2)] = int(found.group(1))
+            if set(wanted) <= set(ports):
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                with open(path, "w") as handle:
+                    json.dump(ports, handle)
+                print("forwarding " + " ".join(sorted(ports, key=int)), flush=True)
+        elif "Forwarding from [::1]" not in line:
+            print(line.rstrip(), flush=True)
+        if time.time() - last_touch > 600:
+            # A stack in use is not idle while its ports are open (stack.idle_hours).
+            script("test.sh", "stack-touch", env=project.env(), capture=True)
+            last_touch = time.time()
+    code = forward.wait()
+    if os.path.exists(path):
+        os.remove(path)
+    return code
+
+
+def served_stack_connect(project, rest):
+    """One connection of a client's stack open: this command's input and output are the bytes of
+    the connection to one port of the stack, through the forward stack open keeps on this machine."""
+    if len(rest) != 1 or not rest[0].isdigit():
+        fail("usage: primary-facilitator stack connect PORT")
+    ports = read_json(stack_forwards_file(project)) or {}
+    if rest[0] not in ports:
+        fail(f"port {rest[0]} of the stack is not open: primary-facilitator stack open")
+    conn = socket.create_connection(("127.0.0.1", ports[rest[0]]))
+    out = sys.stdout.fileno()
+    threading.Thread(target=bridge, args=(conn, out, lambda: os.close(out)), daemon=True).start()
+    bridge(sys.stdin.fileno(), conn, lambda: conn.shutdown(socket.SHUT_WR))
+    time.sleep(0.2)
+    return 0
+
+
+def client_stack_open(remote, base, name, commit, manifest):
+    """On a client: the stack's declared ports on this machine's localhost. One connection to the
+    primary keeps the stack's forward; each connection made here travels as a stack connect over
+    the same SSH connection (multiplexed), so the client's key needs no port forwarding."""
+    wanted = [p.rsplit(":", 1)[-1] for p in manifest.get("stack.ports", "").split()]
+    if not wanted:
+        fail(f"{name} declares no stack.ports (name:port …) in {MANIFEST}")
+    control = os.path.join(os.path.dirname(ENDPOINT), f"cm-{os.getpid()}")
+    shared = base + ["-o", "ControlMaster=auto", "-o", f"ControlPath={control}", "-o", "ControlPersist=30"]
+    where = remote["remote"]
+    keeper = subprocess.Popen(shared + [where, "--", shlex.join(["primary-facilitator", name, commit, "stack", "open"])],
+                              stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+    for line in keeper.stdout:
+        if line.startswith("forwarding "):
+            break
+        sys.stderr.write(line)
+    else:
+        code = keeper.wait()
+        return not_usable(f"the stack's ports could not be opened through the primary at {where}") if code == 255 else (code or 1)
+    listeners = []
+    for port in wanted:
+        server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            server.bind(("127.0.0.1", int(port)))
+        except OSError as error:
+            keeper.terminate()
+            fail(f"localhost:{port} cannot be opened here ({error.strerror}); stop what uses it (a local stack?) and try again")
+        server.listen(64)
+        listeners.append((port, server))
+
+    def serve_port(port, server):
+        while True:
+            conn, _ = server.accept()
+            hop = subprocess.Popen(shared + [where, "--", shlex.join(["primary-facilitator", name, commit, "stack", "connect", port])],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, bufsize=0)
+            threading.Thread(target=bridge, args=(conn, hop.stdin.fileno(), hop.stdin.close), daemon=True).start()
+            threading.Thread(target=bridge, args=(hop.stdout.fileno(), conn, conn.close), daemon=True).start()
+    for port, server in listeners:
+        threading.Thread(target=serve_port, args=(port, server), daemon=True).start()
+    print(f"the stack of {name} on localhost:" + ", localhost:".join(wanted) + " — Ctrl-C to close", file=sys.stderr)
+    try:
+        for line in keeper.stdout:
+            sys.stderr.write(line)
+        keeper.wait()
+    finally:
+        keeper.terminate()
+        subprocess.run(shared + ["-O", "exit", where], capture_output=True)
+    return 0
 
 
 def cmd_stack(project, flags):
@@ -724,6 +864,10 @@ def cmd_stack(project, flags):
     if action not in STACK_ACTIONS:
         fail("usage: primary-facilitator stack up [--ref R] | status | logs [SERVICE] | exec SERVICE -- COMMAND … | open | down | prune")
     rest, env = flags[1:], {}
+    if action in ("open", "connect") and SERVED:
+        return served_stack_open(project) if action == "open" else served_stack_connect(project, rest)
+    if action == "connect":
+        fail("stack connect is how a client's stack open reaches the stack; on the primary use stack open")
     if "--dry-run" in rest:
         env["DRY_RUN"] = "1"
         rest = [f for f in rest if f != "--dry-run"]
@@ -1308,8 +1452,8 @@ def cmd_remote(remote, command, flags):
     if command == "pipeline" and "--keep" in flags:
         fail("--keep works on the primary only, not from a client")
     base = ssh_base(remote)
-    if command in ("discover", "capacity", "run") or (command == "pipeline" and flags[:1] == ["request"]):
-        if command in ("run", "pipeline") and "--ref" not in flags and git("status", "--porcelain"):
+    if command in ("discover", "capacity", "run", "stack") or (command == "pipeline" and flags[:1] == ["request"]):
+        if (command in ("run", "pipeline") or flags[:1] == ["up"]) and "--ref" not in flags and git("status", "--porcelain"):
             print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {commit[:12]}, not the working tree", file=sys.stderr)
         # The commit travels to the primary over the same connection; it need not be on a code host.
         pushed = subprocess.run(["git", "push", "-q", "--force", f"ssh://{where}/{name}", f"{commit}:refs/primary-facilitator/{remote.get('client', 'client')}"],
@@ -1323,6 +1467,12 @@ def cmd_remote(remote, command, flags):
             skip = flag == "--ref"
             continue
         rest.append(flag)
+    if command == "stack" and flags[:1] == ["open"]:
+        return client_stack_open(remote, base, name, commit, manifest)
+    if command == "stack" and flags[:1] == ["exec"]:
+        # A command run in a service may read its input (a seed piped in, psql): it gets the caller's.
+        done = subprocess.run(base + [where, "--", shlex.join(["primary-facilitator", name, commit, command, *rest])])
+        return not_usable(f"the connection to the primary at {where} failed or was lost") if done.returncode == 255 else done.returncode
     # No command a client sends reads its input. Left with the caller's, ssh would read the terminal:
     # in a background job that stops the whole job at the first key pressed, and in a script it
     # swallows the input meant for whatever comes next.
@@ -1377,7 +1527,8 @@ def cmd_serve(argv):
         words = []
     if len(words) < 4 or words[0] != "primary-facilitator" or not NAME_RE.match(words[1]) or not re.match(r"^[0-9a-f]{40}$", words[2]) \
             or words[3] not in SERVED_COMMANDS or "--changed" in words or "--on-primary" in words or "--ref" in words \
-            or (words[3] == "pipeline" and (len(words) < 5 or words[4] not in PIPELINE_ACTIONS or "--keep" in words)):
+            or (words[3] == "pipeline" and (len(words) < 5 or words[4] not in PIPELINE_ACTIONS or "--keep" in words)) \
+            or (words[3] == "stack" and (len(words) < 5 or words[4] not in SERVED_STACK_ACTIONS)):
         fail("a client may ask for: " + ", ".join(SERVED_COMMANDS) + " (through the primary-facilitator command on the client)")
     name, commit, command, flags = words[1], words[2], words[3], words[4:]
     repository = os.path.join(SOURCES, name)
@@ -1399,7 +1550,7 @@ def cmd_serve(argv):
                                   "wait for one to end (primary-facilitator status) or run this stage locally")
         env = {**os.environ, "PRIMARY_FACILITATOR_SERVED": "1", "PRIMARY_FACILITATOR_CLIENT": client}
         env.pop("SSH_ORIGINAL_COMMAND", None)
-        ref = ["--ref", commit] if command == "run" or (command == "pipeline" and flags[0] != "status") else []
+        ref = ["--ref", commit] if command == "run" or (command == "pipeline" and flags[0] != "status") or flags[:1] == ["up"] and command == "stack" else []
         return subprocess.run([os.path.realpath(__file__), command, *flags, *ref], cwd=tree, env=env).returncode
     finally:
         with sources_lock(name):

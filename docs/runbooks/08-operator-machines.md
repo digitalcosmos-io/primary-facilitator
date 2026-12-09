@@ -36,7 +36,7 @@ thing there: start `primary-facilitator serve`. No shell, no forwarding. Through
 
 1. pushes the commit under test into a repository the primary keeps per project
    (`config/local/state/sources/<project>`), so the commit need not be on a code host;
-2. asks one of: `discover`, `capacity`, `run`, `status`, `logs`, `wait`, `cancel`, `pipeline`.
+2. asks one of: `discover`, `capacity`, `run`, `status`, `logs`, `wait`, `cancel`, `pipeline`, `stack`.
 
 The primary reads the project's manifest from that commit, builds the image if the manifest
 changed, submits the job and streams the log and the exit code back. On the client the
@@ -133,6 +133,23 @@ What a client cannot do: change the lab, read another project's secrets, read a 
 back from the primary, or choose `--on-primary`.
 A project used from a client must ship its manifest (`.primary-facilitator/project.conf`);
 secrets and quotas for it stay in the primary's local profile.
+
+## A stack from a client
+
+For a project that declares `stack.*` (`docs/stacks-for-clients.md`), in the project on the
+operator machine:
+
+```sh
+primary-facilitator stack up                  # this commit's stack, on a node; one per client and project
+primary-facilitator stack open                # its stack.ports on this machine's localhost, until Ctrl-C
+primary-facilitator stack exec api -- make seed   # a command in a service; input is passed through
+primary-facilitator stack status | logs [SERVICE] | down
+```
+
+`stack open` stops with `localhost:<port> cannot be opened here` when something on the client
+already uses the port (a local stack): stop it first. Names such as `ui.<project>.local` need a
+line in `/etc/hosts` pointing them at `127.0.0.1`. State: built and tested without a cluster;
+not yet run from a client on a lab.
 
 ## Sessions that outlive your terminal
 

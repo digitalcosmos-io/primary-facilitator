@@ -65,6 +65,27 @@ ok "the run tests the client's commit"
 ok 'a served request leaves no tree behind'
 expect fail 'works on the primary only' 'a client cannot ask for --on-primary' as_client run unit --on-primary
 
+# A client's stack: the actions it may ask for, and one connection of stack open carried as the
+# input and output of stack connect to the forward the primary keeps.
+expect fail 'a client may ask for' 'serve refuses stack prune from a client' serve "primary-facilitator example-project $REF stack prune"
+expect fail 'is not open' 'stack connect to a port that is not open is refused' serve "primary-facilitator example-project $REF stack connect 8080"
+python3 -c '
+import socket, sys
+s = socket.socket(); s.bind(("127.0.0.1", 0)); s.listen(1); print(s.getsockname()[1], flush=True)
+c, _ = s.accept(); data = b""
+while not data.endswith(b"\n"):
+    data += c.recv(100)
+c.sendall(b"echo:" + data); c.close()' >"$T/echo-port" &
+ECHO=$!
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$T/echo-port" ] && break; sleep 0.2; done
+mkdir -p "$T/state/stack-forwards"
+printf '{"8080": %s}' "$(cat "$T/echo-port")" >"$T/state/stack-forwards/example-project.lab-client.json"
+printf 'hello\n' | serve "primary-facilitator example-project $REF stack connect 8080" >"$OUT" 2>&1 || true
+wait "$ECHO" || true
+grep -q '^echo:hello$' "$OUT" || fail "stack connect did not carry the connection to the stack's port"
+ok "stack connect carries one connection of a client's stack open to the stack's forwarded port"
+rm -f "$T/state/stack-forwards/example-project.lab-client.json"
+
 # The connection to the primary never takes the caller's input: an ssh that read the terminal
 # would stop a background job at the first key, and eat the input of a script's next command.
 cat >"$T/fake-ssh-reading" <<F
