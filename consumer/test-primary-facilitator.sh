@@ -152,7 +152,30 @@ stub 1 true '' 0 0
 offload --offload sometimes; expect 95 'must be off, landing, heavy, busy, all or only' 'an unknown level is a usage error, exit 95'
 offload --priority urgent; expect 95 'must be new, fix or land' 'an unknown priority is a usage error, exit 95'
 manifest 'stage.unit.offload = maybe'
-offload; expect 95 'must be never, heavy or always' "an unknown word for a stage is a usage error, exit 95"
+offload; expect 95 'must be never, heavy, always or only' "an unknown word for a stage is a usage error, exit 95"
+# A stage marked only: the cluster or nothing, whatever the level, so a heavy stage never falls
+# back on the machine it was meant to spare.
+manifest 'offload = all' 'stage.unit.offload = only'
+offload; on_cluster 'a stage marked only goes to the cluster'
+PATHS=$SYS offload; expect 0 'running locally (no primary-facilitator command on PATH; stage.unit.offload = only holds only where' 'a contributor without primary-facilitator still runs a stage marked only, locally'
+PATHS=$BIN:$SYS
+offload --offload landing; on_cluster 'at every level but off'
+stub 1 false 'no test node is ready' 0 0
+offload; expect 94 'not run — no test node is ready' 'a stage marked only is not run locally when the cluster cannot be used'
+ran_locally && bad 'and its local command did not run' || ok 'and its local command did not run'
+(cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status unit) >"$OUT" 2>&1; rc=$?
+expect 0 '^not run (no test node is ready; stage.unit.offload = only)$' 'status says such a stage would not run, and why'
+stub 1 true '' 0 0
+stub 1 true '' 0 91
+offload; expect 91 'the cluster failed (exit 91); this is not a verdict on the code' 'a failure of the cluster is not followed by a local run'
+ran_locally && bad 'and nothing ran here' || ok 'and nothing ran here'
+stub 1 true '' 0 0
+ENVS=PRIMARY_FACILITATOR_OFFLOAD=off offload; expect 94 'not run — stage.unit.offload = only and offload is off' 'at level off from the session it is not run at all'
+ran_locally && bad 'not even locally' || ok 'not even locally'
+offload --offload off; expect 0 'running locally (--offload off overrules stage.unit.offload = only)' 'a person asking for off on the call runs it here, and is told'
+echo change >"$TREE/uncommitted-file"
+offload; expect 94 'not run — uncommitted changes' 'with uncommitted changes it refuses rather than test the tree here'
+rm "$TREE/uncommitted-file"
 manifest 'offload = landing' 'stage.unit.offload = heavy'
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status unit) >"$OUT" 2>&1; rc=$?
 expect 0 '^local (offload is landing (offload = landing in the manifest) and this is not a landing run)$' 'status for a stage says what decided'

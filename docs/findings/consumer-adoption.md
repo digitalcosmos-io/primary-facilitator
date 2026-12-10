@@ -131,6 +131,7 @@ to; the improvements are not built.
 
 - First real run of a containerised suite as a stage: time against the local stack, memory
   peak against node size (no swap is the goal).
-- Whether projects need a way to mark a stage "must not fall back" while others may. Asked
-  for real: the browser end-to-end stage, to protect a small operator machine when the
-  cluster is off.
+- A stage marked "must not fall back" now exists (`stage.<name>.offload = only`, kit 0.2.4),
+  asked for by the browser end-to-end stage to protect a small operator machine when the
+  cluster is off. Not yet used by a project: whether an agent session, told exit 94 for it,
+  reports it rather than running the suite by hand is still to see.
