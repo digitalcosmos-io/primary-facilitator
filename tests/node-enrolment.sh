@@ -102,6 +102,14 @@ printf 'lab-host-a 7000 13000 1000 8000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/usag
 expect 0 'lab-host-a .* 6.0/7.0 ' 'cluster-usage puts what jobs reserved next to what the machine really does' env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" make -s cluster-usage
 grep -q '^(this-machine) ' "$OUT" || fail "the primary is not in the usage table"
 ok 'the usage table includes this machine'
+# A machine at 92 C whose sensors report no fan is named as such; one with a fan reading is only hot.
+docker exec primary-facilitator-test-a sh -c 'mkdir -p /tmp/hwmon/hwmon0 && echo 92000 >/tmp/hwmon/hwmon0/temp1_input'
+expect 0 'lab-host-a .* 92C  *-  *hot no-fan-reading' 'cluster-usage names a hot machine with no fan to read' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans make -s cluster-usage NODE=lab-host-a
+docker exec primary-facilitator-test-a sh -c 'echo 2400 >/tmp/hwmon/hwmon0/fan1_input'
+expect 0 'lab-host-a .* 92C  *2400  *hot$' 'a fan any sensor chip reports is read when node-fan has none' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans make -s cluster-usage NODE=lab-host-a
+docker exec primary-facilitator-test-a rm -rf /tmp/hwmon
 expect 0 'read-only' 'cluster-usage DRY_RUN contacts nothing' make -s cluster-usage DRY_RUN=1
 expect 0 'lab-host-b: sudo -n systemctl poweroff' 'node-poweroff DRY_RUN plans every cluster node' make -s node-poweroff DRY_RUN=1
 expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reboot' make -s node-reboot DRY_RUN=1 NODE=lab-host-a

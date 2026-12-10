@@ -7,6 +7,11 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **`make cluster-usage` says when a hot machine has no fan to read.** The FAN column read only
+  the controller `node-fan` drives, so another machine's fan was `-` even when its sensor chip
+  reports one, and a machine at 92 C with no fan reading looked no different from one whose fan
+  was simply not read. It now falls back to any sensor chip's fan and notes `no-fan-reading` on a
+  hot machine that has none. *Consuming projects: nothing to change.*
 - **A client's runs are counted as runs.** `make client-list` and a client's limit
   (`client-limit`, `client_max_runs`) counted the client's active jobs: one run cut into four
   shards was up to four runs, and a stack the client kept was one more for as long as it was
