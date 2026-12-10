@@ -237,20 +237,30 @@ record_run() {
   fi
   case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
   mkdir -p "$dir"
-  # One at a time, so two followers cannot both find the run absent. A directory left by a
-  # follower that was killed is passed after five seconds and removed below.
-  until mkdir "$dir/.recording" 2>/dev/null; do
-    tries=$((tries + 1))
-    [ "$tries" -lt 50 ] || break
-    sleep 0.1
-  done
+  # One at a time, so two followers cannot both find the run absent. flock, whose lock goes
+  # with the process: one that is killed leaves nothing behind. A directory as the lock was not
+  # enough: the mkdir of uutils, the default on Ubuntu 26.04, told two callers at once that each
+  # had made it (met: runs in the record twice, at the same second). Without flock, the
+  # directory still, passed after five seconds when a killed follower left it.
+  if have flock; then
+    exec 7>"$dir/.record-lock"
+    flock -w 30 7 || true
+  else
+    until mkdir "$dir/.recording" 2>/dev/null; do
+      tries=$((tries + 1))
+      [ "$tries" -lt 50 ] || break
+      sleep 0.1
+    done
+  fi
   [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\n' >"$dir/runs.tsv"
   if ! cut -f2 "$dir/runs.tsv" | grep -qxF -- "$id"; then
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
       "$total_cpu" "$total_mem" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$inner" >>"$dir/runs.tsv"
     benchmark_summary >"$dir/summary.txt.$$" && mv -f "$dir/summary.txt.$$" "$dir/summary.txt"
   fi
+  # The directory is also what an earlier version left when it was killed.
   rmdir "$dir/.recording" 2>/dev/null || true
+  if have flock; then exec 7>&-; fi
 }
 
 # fits COLUMN_CPU COLUMN_MEM CPUS MEMORY — how many nodes (stdin: node_capacity) have that much.
