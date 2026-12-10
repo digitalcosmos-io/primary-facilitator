@@ -272,7 +272,7 @@
    "@id": "primary-facilitator:PipelineClaimedWhileUsed",
    "@type": "okf:Invariant",
    "label": "A pipeline in use is held by a claim",
-   "rule": "One commit at a time goes through a pipeline. Whoever uses it holds a claim taken in one step, so two requests in the same moment cannot both get it; the claim says who asked, for which commit, since when and at which step, and a refused request is told all of it. A kept stack keeps the claim until pipeline-release.",
+   "rule": "One commit at a time goes through a pipeline. Whoever uses it holds a claim taken in one step, judged and taken by one request at a time under a lock, so two requests in the same moment cannot both get it, also when both find it abandoned; the claim says who asked, for which commit, since when and at which step, and a refused request is told all of it. A kept stack keeps the claim until pipeline-release.",
    "rationale": "Several operators and their agents ask for the same pipeline; without a visible, atomic claim two runs start on one stack or nobody knows who to wait for.",
    "mechanism": "test + code",
    "enforcedBy": [
