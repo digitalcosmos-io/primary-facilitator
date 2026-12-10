@@ -338,7 +338,7 @@
    "@id": "primary-facilitator:ClientLimitFallsBackLocally",
    "@type": "okf:Invariant",
    "label": "A client over its limit is answered not usable",
-   "rule": "With client.<name>.max_runs or client_max_runs set, a run asked for by a client that already has that many runs on the cluster is answered exit 94 with the reason, never queued and never an error: the project's helper then runs the stage on the operator machine.",
+   "rule": "With client.<name>.max_runs or client_max_runs set, a run asked for by a client that already has that many runs on the cluster is answered exit 94 with the reason, never queued and never an error: the project's helper then runs the stage on the operator machine. A run is one job or the shards of one; a stack the client keeps is not a run; client-list counts the same way.",
    "rationale": "One operator machine must not take the whole lab from the others, and a limit must not break a project's verification.",
    "mechanism": "test + code",
    "enforcedBy": [

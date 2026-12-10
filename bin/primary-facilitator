@@ -1498,13 +1498,19 @@ def client_runs(client):
     kubeconfig = os.path.join(STATE, "kubeconfig")
     if not os.path.isfile(kubeconfig):
         return None
+    # A run is one job or the shards of one (their group): counting jobs made one run cut into four
+    # count as up to four. A stack the client keeps is not a run. The same count as client-list.
     try:
         done = subprocess.run(["kubectl", "--kubeconfig", kubeconfig, "--request-timeout=5s", "get", "jobs", "-A", "-l",
-                               f"primary-facilitator/client={client}", "-o", "jsonpath={range .items[?(@.status.active)]}x{end}"],
+                               f"primary-facilitator/client={client},primary-facilitator/part=run", "-o",
+                               "jsonpath={range .items[?(@.status.active)]}{.metadata.labels.primary-facilitator/group}{\"|\"}{.metadata.name}{\"\\n\"}{end}"],
                               capture_output=True, text=True)
     except OSError:
         return None
-    return len(done.stdout.strip()) if done.returncode == 0 else None
+    if done.returncode != 0:
+        return None
+    runs = {group or name for group, _, name in (line.partition("|") for line in done.stdout.splitlines()) if name}
+    return len(runs)
 
 
 def cmd_serve(argv):
