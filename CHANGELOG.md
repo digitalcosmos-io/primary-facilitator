@@ -7,6 +7,17 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **The primary can take test jobs, after the test nodes: `primary_schedulable = 1`.** The
+  setting existed but only dropped the taint from the configuration: jobs were still held to
+  `role=test`, sizes were chosen from the test nodes alone, and k3s kept the taint the node was
+  made with. Now a job may run on the test nodes or the primary, preferring the test nodes; the
+  primary's room counts for sizes; `make cluster-init` keeps a reserve for the cluster there
+  (`primary_reserve_cpus = 2`, `primary_reserve_memory = 4Gi`), maps the registry name as on a
+  node, and puts the taint on or takes it off the live node. Pipelines stay on their nodes. A
+  stage that starts containers stays off the primary unless `primary_privileged_jobs = 1`: its
+  daemon is privileged, and the primary holds every credential. A primary still tainted is not
+  counted as ready or as capacity. *Consuming projects: nothing to change. Operators: applying
+  it restarts k3s on the primary.*
 - **The record of a run keeps what its whole pod reserved, Docker daemon included.** The daemon
   of a stage that starts containers is a sidecar, which the cluster lists among the init
   containers; the record read the containers alone, so such a run showed the runner's share

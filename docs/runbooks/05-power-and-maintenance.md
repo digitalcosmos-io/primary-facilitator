@@ -50,7 +50,7 @@ out of scheduling, recorded but not joined, in the cluster but not recorded.
 ## Change a cluster setting
 
 1. Edit `config/local/cluster.conf`.
-2. For a setting of the primary: `make cluster-init` **(sudo)**. For a node's reserve:
+2. For a setting of the primary (letting it take test jobs among them: runbook 2): `make cluster-init` **(sudo)**. For a node's reserve:
    `make cluster-join NODE=<name>`.
 3. Both restart k3s where they run, at the version the cluster already has. **The restart is
    what applies the setting** (written; the one time it was needed it was done by hand with

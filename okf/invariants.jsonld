@@ -364,7 +364,7 @@
    "@id": "primary-facilitator:ClientCodeOnPrimaryNeedsOperatorWord",
    "@type": "okf:Invariant",
    "label": "A client's commit runs nothing on the primary itself without the operator's word",
-   "rule": "What a client sends runs in jobs on the nodes and in image builds, never as a command on the primary. The one exception is a pipeline run's pipeline_build, which the manifest of the commit names and which runs on the primary outside any container: for a commit sent by a client it is refused (not usable) unless client_pipeline_build = 1 in the primary's cluster.conf. A client also cannot keep a stack, sees only its project's pipelines and stops only what it asked for.",
+   "rule": "What a client sends runs in jobs on the nodes and in image builds, never as a command on the primary. The one exception is a pipeline run's pipeline_build, which the manifest of the commit names and which runs on the primary outside any container: for a commit sent by a client it is refused (not usable) unless client_pipeline_build = 1 in the primary's cluster.conf. A client also cannot keep a stack, sees only its project's pipelines and stops only what it asked for. With primary_schedulable = 1 its jobs may run on the primary, in containers, after the test nodes; one with a privileged Docker daemon only with primary_privileged_jobs = 1.",
    "rationale": "The client's key is restricted so that an operator machine can use the lab without a shell on the machine that owns it; a command taken from the client's commit and run there would be that shell.",
    "mechanism": "test + code",
    "enforcedBy": [
@@ -482,6 +482,21 @@
     "primary-facilitator:CliPf"
    ],
    "source": "consumer/README.md"
+  },
+  {
+   "@id": "primary-facilitator:PrimaryTakesTestsAfterTheLab",
+   "@type": "okf:Invariant",
+   "label": "The primary takes test jobs only when told, after the test nodes, and never a privileged one by default",
+   "rule": "By default the primary carries the CriticalAddonsOnly taint and no test job runs there. With primary_schedulable = 1, make cluster-init keeps primary_reserve_cpus and primary_reserve_memory as system-reserved, maps the registry name, and takes the taint off the live node; a job outside a pipeline may then run on a test node or the primary, preferring test nodes, and the primary's room counts for its size. A job with a privileged Docker daemon (inner_docker) stays on the test nodes unless primary_privileged_jobs = 1. A primary that still carries the taint is counted neither as ready nor as capacity.",
+   "rationale": "The primary is often the largest and least loaded machine, but it holds the control plane, the registry and every credential: it takes work only when the lab is full, keeps a share for itself, and does not run code that can take over the machine unless the operator says so.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:TestTestRun",
+    "primary-facilitator:TestNodeEnrolment",
+    "primary-facilitator:ScriptTest",
+    "primary-facilitator:ScriptCluster"
+   ],
+   "source": "docs/runbooks/02-machines.md"
   }
  ]
 }

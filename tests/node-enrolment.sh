@@ -60,6 +60,21 @@ expect 0 'system-reserved=cpu=500m,memory=1Gi' 'cluster-join DRY_RUN carries the
   make -s cluster-join DRY_RUN=1 NODE=lab-host-b
 expect 0 'registry.primary-facilitator.internal' 'cluster-join DRY_RUN maps the registry name to the primary' \
   make -s cluster-join DRY_RUN=1 NODE=lab-host-b PRIMARY_ADDR=192.0.2.1
+# The primary closed to test jobs, by default; taking them, it keeps a reserve, maps the registry
+# name as a node does, and has the taint it was made with taken off.
+expect 0 'node-taint: \["CriticalAddonsOnly=true:NoExecute"\]' 'cluster-init DRY_RUN closes the primary to test jobs by default' \
+  make -s cluster-init DRY_RUN=1 PRIMARY_ADDR=192.0.2.1
+grep -q 'taint node <primary> --overwrite CriticalAddonsOnly=true:NoExecute' "$OUT" && ! grep -q 'system-reserved' "$OUT" && ! grep -q 'registries.yaml' "$OUT" ||
+  fail "a primary closed to test jobs is not tainted again, or is given a reserve or a registry mapping"
+ok 'and puts the taint back on a primary that had it taken off'
+expect 0 'system-reserved=cpu=2,memory=4Gi' 'cluster-init DRY_RUN with primary_schedulable = 1 keeps a reserve for the cluster' \
+  make -s cluster-init DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 PRIMARY_SCHEDULABLE=1
+! grep -q 'node-taint' "$OUT" && grep -q 'CriticalAddonsOnly=true:NoExecute-' "$OUT" && grep -q 'registries.yaml' "$OUT" && grep -q 'http://192.0.2.1:5000' "$OUT" ||
+  fail "a primary taking tests keeps its taint, or has no registry mapping"
+ok 'takes the taint off the existing node and maps the registry name on the primary'
+expect fail 'primary_reserve_memory must look like 4Gi' 'a reserve that is not a size is refused' \
+  make -s cluster-init DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 PRIMARY_SCHEDULABLE=1 PRIMARY_RESERVE_MEMORY=lots
+expect fail 'primary_schedulable must be 0 or 1' 'primary_schedulable takes 0 or 1' make -s cluster-init DRY_RUN=1 PRIMARY_ADDR=192.0.2.1 PRIMARY_SCHEDULABLE=yes
 expect 0 'kubectl drain lab-host-b' 'cluster-upgrade DRY_RUN drains each node before upgrading it' \
   make -s cluster-upgrade DRY_RUN=1 K3S_VERSION=v1.33.2+k3s1
 mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state" && echo v1.33.1+k3s1 >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/k3s-version"

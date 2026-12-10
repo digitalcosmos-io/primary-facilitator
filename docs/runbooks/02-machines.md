@@ -76,6 +76,29 @@ removes it.
 swapping, and the numbers undersell it: stop what runs there and measure again. The results are
 used by `make pipeline-plan` (runbook 7).
 
+## Let the primary take test jobs — written, the manifest checked against the cluster
+
+The primary takes none by default. It is often the largest machine, and it can take jobs after
+the test nodes: a job goes to a test node while one has room, and to the primary when they are
+full. In `config/local/cluster.conf`:
+
+| Setting | Default | What |
+|---|---|---|
+| `primary_schedulable` | `0` | `1`: test jobs may run on the primary, after the test nodes. Pipelines stay on their nodes |
+| `primary_reserve_cpus`, `primary_reserve_memory` | `2`, `4Gi` | What no job is offered there: the control plane, the registry, the followers of runs, and you |
+| `primary_privileged_jobs` | `0` | `1`: a stage that starts containers may run there too. Its privileged Docker daemon can take over the machine, its credentials and every secret: only for clients you would give a login on the primary (`SECURITY.md`) |
+
+Then `make cluster-init` **(sudo)**. It **restarts k3s on the primary**: the cluster's API is gone
+for under a minute, jobs on the test nodes run on, and whatever follows them reconnects. It
+writes the reserve and the registry mapping (a job there pulls its image by the registry's name
+as on a node), and takes the taint the primary was made with off the node, since k3s keeps a
+node's first taints whatever its configuration says later. Back to `0` and `make cluster-init`
+puts it on again, and a test job still on the primary is evicted.
+
+Check: `make cluster-usage` gives the primary's row a `RESERVED` column; `primary-facilitator
+capacity` lists it. With the setting at `1` but `make cluster-init` not run again, the primary
+still carries the taint and is counted nowhere.
+
 ## Change what a machine keeps back — written
 
 ```sh

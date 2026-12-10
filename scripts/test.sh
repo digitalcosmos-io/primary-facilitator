@@ -58,6 +58,8 @@ pick_size() {
       fi ;;
     *) die "size_policy must be speed or throughput, not '$policy'" ;;
   esac
+  # The primary's room counts only for a job that may run there.
+  primary_takes "$1" || PRIMARY_FACILITATOR_TEST_NODES_ONLY=1
   nodes=$(nodes_for_run)
   while read -r label cpus mem; do
     [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && chosen="$label $cpus $mem" || true
@@ -92,19 +94,31 @@ prefers_affinity() {
   done | awk '$2 > 0 { name[++c] = $1; score[c] = $2; if ($2 > max) max = $2 }
     END {
       if (!max) exit
-      print "      affinity:\n        nodeAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:"
       for (i = 1; i <= c; i++) { w = int(score[i] * 100 / max); if (w < 1) w = 1
         printf "            - {weight: %d, preference: {matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [\"%s\"]}]}}\n", w, name[i] }
     }'
 }
 
-# affinity STAGE — the job's affinity: the nodes the stage prefers, and for the shards of one run
-# (GROUP set), a preference for a node no other shard of the run is on, so they spread out.
+# affinity STAGE — the job's affinity: the nodes the stage prefers; for the shards of one run
+# (GROUP set), a preference for a node no other shard of the run is on, so they spread out; and,
+# when the primary takes tests (PRIMARY_TAKES_TESTS=1), the test nodes or the primary, the test
+# nodes first: the primary takes a job when the lab is full rather than as a matter of course,
+# even when it is the fastest machine (100 for a test node against at most 100 for speed).
 affinity() {
-  local nodes
+  local nodes required=''
   nodes=$(prefers_affinity "$1")
+  if [ "${PRIMARY_TAKES_TESTS:-0}" = 1 ]; then
+    required=$(printf '          requiredDuringSchedulingIgnoredDuringExecution:\n            nodeSelectorTerms: [{matchExpressions: [{key: %s/role, operator: In, values: [test, primary]}]}]' "$LABEL")
+    nodes=$(printf '            - {weight: 100, preference: {matchExpressions: [{key: %s/role, operator: In, values: [test]}]}}%s' "$LABEL" "${nodes:+
+$nodes}")
+  fi
   [ -n "$nodes" ] || [ -n "${GROUP:-}" ] || return 0
-  if [ -n "$nodes" ]; then printf '%s\n' "$nodes"; else printf '      affinity:\n'; fi
+  printf '      affinity:\n'
+  if [ -n "$nodes" ]; then
+    printf '        nodeAffinity:\n'
+    [ -z "$required" ] || printf '%s\n' "$required"
+    printf '          preferredDuringSchedulingIgnoredDuringExecution:\n%s\n' "$nodes"
+  fi
   [ -z "${GROUP:-}" ] || printf '        podAntiAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:\n            - weight: 100\n              podAffinityTerm: {topologyKey: kubernetes.io/hostname, labelSelector: {matchLabels: {%s/group: "%s"}}}\n' "$LABEL" "$GROUP"
 }
 
@@ -138,6 +152,9 @@ manifest() {
   done
   case $(pget "stage.$stage.prefers") in '' | cpu | disk) ;; *) die "stage.$stage.prefers must be cpu or disk, not '$(pget "stage.$stage.prefers")'" ;; esac
   node_label=$(pget "stage.$stage.node_label")
+  # Whether the primary may take this job too (primary_takes).
+  PRIMARY_TAKES_TESTS=0
+  ! primary_takes "$stage" || PRIMARY_TAKES_TESTS=1
   # A stage may have its own time limit; without one, the project's.
   timeout=$(pget "stage.$stage.timeout_minutes")
   [ -n "$timeout" ] || timeout=$(pget timeout_minutes)
@@ -180,7 +197,9 @@ $(if [ "${ON_PRIMARY:-0}" = 1 ]; then
   # keeps test pods away with a taint; this one job is allowed past it.
   printf '      nodeSelector:\n        %s/role: primary\n      tolerations:\n        - {key: CriticalAddonsOnly, operator: Exists}\n' "$LABEL"
 else
-  printf '      nodeSelector:\n        %s/role: test\n' "$LABEL"
+  # The test nodes; with the primary taking tests, the role is left to the affinity below.
+  if [ "$PRIMARY_TAKES_TESTS" != 1 ]; then printf '      nodeSelector:\n        %s/role: test\n' "$LABEL"
+  elif [ -n "$node_label" ]; then printf '      nodeSelector:\n'; fi
   # A test job of a pipeline run stays on the nodes of its pipeline (the mark pipeline-apply
   # put on them) and is let past the taint that closes them to everything else during the run.
   if [ -n "${PRIMARY_FACILITATOR_PIPELINE:-}" ]; then

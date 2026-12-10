@@ -44,13 +44,18 @@ refuse_foreign_k3s() { # NODE
 }
 
 cmd_cluster_init() {
-  local primary first cluster_cidr service_cidr schedulable min_free
+  local primary first cluster_cidr service_cidr schedulable min_free reserve_cpus reserve_mem node
   min_free=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi)
   [[ $min_free =~ ^[0-9]+(Mi|Gi)$ ]] || die "primary_min_free_disk must look like 5Gi: $min_free"
+  reserve_cpus=$(setting PRIMARY_RESERVE_CPUS primary_reserve_cpus 2)
+  reserve_mem=$(setting PRIMARY_RESERVE_MEMORY primary_reserve_memory 4Gi)
+  [[ $reserve_cpus =~ ^[0-9]+(\.[0-9]+)?$|^[0-9]+m$ ]] || die "primary_reserve_cpus must look like 2, 1.5 or 500m: $reserve_cpus"
+  [[ $reserve_mem =~ ^[0-9]+(Mi|Gi)$ ]] || die "primary_reserve_memory must look like 4Gi: $reserve_mem"
   primary=$(setting PRIMARY_ADDR primary_addr "")
   cluster_cidr=$(setting CLUSTER_CIDR cluster_cidr "")
   service_cidr=$(setting SERVICE_CIDR service_cidr "")
   schedulable=$(setting PRIMARY_SCHEDULABLE primary_schedulable 0)
+  case $schedulable in 0 | 1) ;; *) die "primary_schedulable must be 0 or 1: $schedulable" ;; esac
   [ "$(uname -s)" = Linux ] || die "the k3s server runs on Linux; this machine is $(uname -s)"
   if [ -z "$primary" ] && [ -f "$CONF" ]; then
     first=$(awk '$1 == "node" { print $3; exit }' "$CONF")
@@ -84,15 +89,30 @@ cmd_cluster_init() {
     say "kubelet-arg:"
     say "  - \"eviction-hard=nodefs.available<$min_free,imagefs.available<$min_free,nodefs.inodesFree<5%,memory.available<100Mi\""
     say "  - \"eviction-minimum-reclaim=nodefs.available=1Gi,imagefs.available=1Gi\""
+    # Taking tests, the primary keeps a share for the cluster itself (its control plane, the
+    # registry, the followers of runs) that no job is offered: the node's allocatable is what is
+    # left, for the scheduler and for the sizes a run is given alike.
+    [ "$schedulable" != 1 ] || say "  - \"system-reserved=cpu=$reserve_cpus,memory=$reserve_mem\""
     [ -z "$cluster_cidr" ] || say "cluster-cidr: $cluster_cidr"
     [ -z "$service_cidr" ] || say "service-cidr: $service_cidr"
   } | put @local "$K3S_CONFIG" 0644
+  # Taking tests, the primary pulls a job's image by the cluster registry's name, as a node does:
+  # the same mapping, read by k3s at the restart below. One this tool did not write is left alone.
+  if [ "$schedulable" = 1 ]; then
+    if ! dry && [ -e "$K3S_REGISTRIES" ] && ! grep -qs "$MARKER" "$K3S_REGISTRIES"; then
+      warn "$K3S_REGISTRIES exists and was not written by this tool; not touching it: a job on the primary may not find its image"
+    else
+      registries_yaml "$primary" | put @local "$K3S_REGISTRIES" 0644
+    fi
+  fi
   on @local "sudo -n env $env sh $INSTALLER server"
   # On a machine that already runs this version the installer changes nothing and so does not
   # restart the service: a new setting in the configuration file would never take effect.
   if [ "$was_installed" = 1 ]; then on @local "sudo -n systemctl restart k3s"; fi
   if dry; then
     plan @local "wait for the node to be Ready; copy /etc/rancher/k3s/k3s.yaml to $KUBECONFIG_FILE with the server set to https://$primary:6443"
+    if [ "$schedulable" = 1 ]; then plan @local "kubectl taint node <primary> CriticalAddonsOnly=true:NoExecute- (test jobs may run here, after the test nodes; $reserve_cpus CPU and $reserve_mem kept for the cluster)"
+    else plan @local "kubectl taint node <primary> --overwrite CriticalAddonsOnly=true:NoExecute (no test job runs here)"; fi
     return
   fi
   local i=0
@@ -102,6 +122,17 @@ cmd_cluster_init() {
     sleep 5
   done
   (umask 077 && sudo -n cat /etc/rancher/k3s/k3s.yaml | sed "s#https://127.0.0.1:6443#https://$primary:6443#" >"$KUBECONFIG_FILE")
+  # k3s puts a node's taints on it when it first registers, and leaves them after: a primary
+  # that already exists keeps the one it was made with. Set it to what the setting says now.
+  node=$(kc get nodes -l "$LABEL/role=primary" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+  if [ -n "$node" ]; then
+    if [ "$schedulable" = 1 ]; then
+      kc taint node "$node" CriticalAddonsOnly=true:NoExecute- >/dev/null 2>&1 || true
+      say "the primary $node takes test jobs, after the test nodes; $reserve_cpus CPU and $reserve_mem are kept for the cluster"
+    else
+      kc taint node "$node" --overwrite CriticalAddonsOnly=true:NoExecute >/dev/null
+    fi
+  fi
   say "$primary" >"$STATE/primary"
   k3s --version | awk 'NR==1 {print $3}' >"$STATE/k3s-version"
   say "k3s server $(cat "$STATE/k3s-version") is up on $primary; kubeconfig: $KUBECONFIG_FILE"
@@ -317,7 +348,10 @@ cmd_cluster_usage() {
       got=$(node_ssh "$name" "$probe" </dev/null 2>/dev/null) || got=''
       printf '%s %s %s\n' "$name" "$(printf '%s\n' "$cap" | awk -v n="$name" '$1 == n { print $2, $3, $4, $5; f = 1 } END { if (!f) print "- - - -" }')" "${got:-down}"
     done < <(nodes_selected)
-    [ -n "$NODE" ] || printf '(this-machine) - - - - %s\n' "$(sh -c "$probe" 2>/dev/null || echo down)"
+    # The primary: what jobs reserved there when it takes tests, else nothing to reserve.
+    [ -n "$NODE" ] || printf '(this-machine) %s %s\n' \
+      "$(printf '%s\n' "$cap" | awk -v n="$(kc get nodes -l "$LABEL/role=primary" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null)" '$1 == n { print $2, $3, $4, $5; f = 1 } END { if (!f) print "- - - -" }')" \
+      "$(sh -c "$probe" 2>/dev/null || echo down)"
   } | awk '
     BEGIN { printf "%-15s %5s %9s %6s %5s  %9s %11s %5s %7s %5s %6s  %s\n", "NODE", "CPUS", "RESERVED", "LOAD", "BUSY", "RESERVED", "MEMORY", "USED", "SWAP", "HOT", "FAN", "NOTE" }
     $6 == "down" { printf "%-15s %s\n", $1, "not answering over SSH"; next }

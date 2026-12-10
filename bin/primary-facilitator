@@ -355,7 +355,8 @@ def unreachable_reason(lost):
 
 
 def cluster():
-    """State of the cluster as a consumer needs it: ready when at least one test node is Ready."""
+    """State of the cluster as a consumer needs it: ready when at least one node that takes test jobs
+    is Ready: a test node, or the primary when primary_schedulable = 1."""
     fake = os.environ.get("PRIMARY_FACILITATOR_NODES_FILE")
     if fake:  # a test stands in for the cluster with a file of node capacities
         count = sum(1 for line in open(fake) if line.strip())
@@ -363,12 +364,17 @@ def cluster():
     kubeconfig = os.path.join(STATE, "kubeconfig")
     if not os.path.isfile(kubeconfig):
         return {"state": "absent", "nodes": 0, "nodes_ready": 0}
+    roles = "primary-facilitator/role in (test,primary)" if (os.environ.get("PRIMARY_SCHEDULABLE") or read_conf(
+        os.path.join(LOCAL, "cluster.conf")).get("primary_schedulable")) == "1" else "primary-facilitator/role=test"
     done = subprocess.run(["kubectl", "--kubeconfig", kubeconfig, "--request-timeout=5s", "get", "nodes", "-l",
-                           "primary-facilitator/role=test", "-o", "json"], capture_output=True, text=True)
+                           roles, "-o", "json"], capture_output=True, text=True)
     if done.returncode != 0:
         return {"state": "unreachable", "nodes": 0, "nodes_ready": 0, "address_lost": address_lost()}
     items = json.loads(done.stdout).get("items", [])
+    # A primary still closed to test jobs (the setting changed, make cluster-init not run again)
+    # takes none, whatever its label.
     ready = [n for n in items if not n["spec"].get("unschedulable")
+             and not any(t.get("key") == "CriticalAddonsOnly" for t in n["spec"].get("taints") or [])
              and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"]["conditions"])]
     return {"state": "ready" if ready else "no-nodes", "nodes": len(items), "nodes_ready": len(ready)}
 
