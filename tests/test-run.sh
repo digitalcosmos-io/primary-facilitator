@@ -262,6 +262,31 @@ sed -i.bak 's/^jobs = .*/jobs = unit-gone-1/' "$G/$SHA"
 : >"$CALLS"
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'a run that is no longer going is not joined' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit DRY_RUN=1
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/going" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CALLS"
+
+# The primary keeps every run it submits: a detached follower of its own records the verdict and
+# the logs, so a client whose connection drops does not take them with it. setsid is a script
+# here that writes down what it was asked to start, and starts nothing.
+expect 0 'keep unit-.* on the primary' 'DRY_RUN names the follower the primary keeps for the run' make -s test-run DRY_RUN=1 STAGE=unit
+env PRIMARY_FACILITATOR_PIPELINE=pipeline-1 make -s test-run DRY_RUN=1 STAGE=unit >"$OUT" 2>&1 || fail "a pipeline's run could not be planned: $(tail -n 3 "$OUT")"
+! grep -q 'on the primary: a follower' "$OUT" || fail "a pipeline's run was given a second keeper"
+ok "a pipeline's runs are not kept twice: the pipeline run is already the primary's"
+KEPT=$PRIMARY_FACILITATOR_LOCAL_DIR/setsid-calls
+printf '#!/bin/sh\necho "PROJECT=$PROJECT RUN=$RUN PROFILE=$PRIMARY_FACILITATOR_PROFILE CWD=$(pwd) $*" >>"%s"\n' "$KEPT" >"$FAKE/setsid"
+chmod +x "$FAKE/setsid"
+# The cluster takes the job it is given: it reads the manifest whole, as kubectl apply does.
+printf '#!/bin/sh\ncase "$*" in *apply*) cat >/dev/null ;; esac\nexec "%s" "$@"\n' "$FAKE/kubectl-follow" >"$FAKE/kubectl"
+expect 0 'submitted: stage unit' 'a run submitted and left is submitted' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit WAIT=0
+grep -q '^PROJECT=example-project RUN=unit-[0-9a-f-]* .*scripts/test.sh wait$' "$KEPT" || fail "the primary did not start a follower of its own for the run: $(cat "$KEPT" 2>/dev/null)"
+[ "$(wc -l <"$KEPT")" = 1 ] || fail "one run, $(wc -l <"$KEPT") followers"
+ok 'the primary starts one detached follower of its own for each run it submits'
+# It reads a copy of the profile kept beside it, from the repository's root: a client's request is
+# served from a profile and a tree that are gone when it ends.
+KEPT_RUN=$(sed -n 's/.* RUN=\([^ ]*\) .*/\1/p' "$KEPT")
+grep -q " PROFILE=$PRIMARY_FACILITATOR_LOCAL_DIR/state/keepers/example-project/$KEPT_RUN.conf CWD=$PWD " "$KEPT" || fail "the follower reads a profile or a directory that may be gone: $(cat "$KEPT")"
+cmp -s "$PRIMARY_FACILITATOR_LOCAL_DIR/state/keepers/example-project/$KEPT_RUN.conf" "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf" || fail "the follower's profile is not the run's"
+ok "the follower keeps its own copy of the run's profile and starts from the repository's root"
+rm -f "$KEPT" "$FAKE/setsid"
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/going" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/keepers"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" "$FAKE"
 
 # A stack kept for a client: planned as a job of its own, below every test run, never a run.

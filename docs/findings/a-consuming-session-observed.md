@@ -40,7 +40,11 @@ deciding anything.
   thing a session reads when it opens the log of a red run, and it is not why the run is red.
 - **The session's command was stopped while its run was on the cluster, and the run went on.**
   As designed. What the operator then had was a run nobody was following: `status` showed it
-  `running`, and nothing said which session, if any, would read its verdict.
+  `running`, and nothing said which session, if any, would read its verdict. Met again later
+  from a client whose machine went to sleep: the run passed with nobody to record it, its
+  verdict was missing and the logs of three of its four shards were on the cluster only. Built
+  since: the primary follows every run it submits with a detached follower of its own
+  (runbook 4).
 - **The same stage of the same commit ran twice within six minutes.** The session's command was
   stopped, its run went on and passed (593 s); the session, resumed, ran its verify again and a
   second run of the same stage and commit started, for another ten minutes of a node, while a
