@@ -55,7 +55,7 @@ Read `README.md` first, then `docs/integration.md` (what this package is to a pr
 | `control/` | placeholder for an optional supervisor |
 | `docs/roadmap.md` | the short version of the plan |
 | `runners/k8s/` | cluster manifests: `base/` (namespace, priority classes), `registry/` |
-| `docs/findings/` → `first-test-jobs.md`, `stack-sizing.md` | what real runs showed; read before changing how jobs are built or sized |
+| `docs/findings/` → `first-test-jobs.md`, `stack-sizing.md`, `inner-docker-limits.md` | what real runs showed; read before changing how jobs are built or sized |
 | `runners/image/` | the test-job image: `Dockerfile` and `run-stage.sh`, the one thing a job runs |
 | `runners/docker/` | Docker runner (planned) |
 | `terraform/pipeline/` | the only Terraform here: the standing part of a pipeline (namespace, quota, division, node marks); see `docs/findings/pipelines-across-nodes.md` |

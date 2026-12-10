@@ -114,6 +114,20 @@ ok "the job's own Docker daemon may pull from the cluster registry"
 ! grep -q -- '--registry-mirror' "$OUT" || fail "a job was pointed at an image cache nobody asked for"
 grep -qF -- '--mtu=$mtu --default-network-opt=bridge=com.docker.network.driver.mtu=$mtu' "$OUT" && grep -qF 'mtu=$(cat /sys/class/net/eth0/mtu' "$OUT" || fail "the job's Docker daemon does not take the pod's packet size"
 ok "the job's Docker daemon and every network it makes use the pod's packet size"
+# The stage's containers are kept under the pod: the daemon moves itself into a child of its own
+# cgroup and makes the sibling "stage" the parent of every container. The command is one shell
+# line inside a YAML string in double quotes, so it may hold no double quote and must parse.
+cmd=$(sed -n 's/^.*command: \["sh", "-c", "\(.*\)"\]$/\1/p' "$OUT" | grep 'exec dockerd' | head -n 1)
+[ -n "$cmd" ] || fail "no command for the job's Docker daemon"
+case $cmd in *'"'*) fail "the daemon's command holds a double quote and breaks its YAML string" ;; esac
+# Kubernetes reads $$ in a command as an escaped $: the shell would never see its own pid.
+case $cmd in *'$$'*) fail "the daemon's command holds \$\$, which Kubernetes turns into \$" ;; esac
+sh -n <<<"$cmd" || fail "the daemon's command is not valid shell"
+for want in 'exec dockerd $parent ' 'parent=--cgroup-parent=$own/stage' 'echo 0 >/sys/fs/cgroup$own/daemon/cgroup.procs' \
+  '/sys/fs/cgroup$own/cgroup.subtree_control' 'echo 0 >/sys/fs/cgroup$own/memory.oom.group' 'echo -500 >/proc/self/oom_score_adj'; do
+  case $cmd in *"$want"*) ;; *) fail "the job's Docker daemon does not keep the stage's containers under its pod (no: $want)" ;; esac
+done
+ok "the job's Docker daemon keeps the stage's containers under its pod, and its command parses"
 ok 'without image_cache_port a job is given no cache'
 expect 0 ' --registry-mirror=http://192.0.2.1:5001 --insecure-registry=192.0.2.1:5001' 'with image_cache_port the job asks the cache for public images first' \
   make -s test-run DRY_RUN=1 STAGE=integration IMAGE_CACHE_PORT=5001

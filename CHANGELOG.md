@@ -7,6 +7,14 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A stage's own containers are held to its job's limits.** With `inner_docker = 1` the
+  containers a stage started ran outside its pod's cgroup, so a node reserved below its size
+  could run far above it, unseen by Kubernetes. The job's Docker daemon now starts them under the
+  pod, and one container over the memory share is killed alone, not the whole stack
+  (`docs/findings/inner-docker-limits.md`). *Consuming projects: a stack whose containers took
+  more memory than `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB` is now killed for memory; make their
+  limits add up to the share, or give the stage a larger size.*
+
 - **`make cluster-upgrade`** moves k3s to a newer version (`K3S_VERSION=`, else `k3s_version`,
   else the channel's current one): the server on the primary first, then each test node drained,
   upgraded and checked Ready before the next. Refuses a downgrade, a skipped minor version, and

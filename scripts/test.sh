@@ -9,6 +9,25 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]}")/lib/project.sh"
 
 DIND_IMAGE=${PRIMARY_FACILITATOR_DIND_IMAGE:-docker:27-dind}
+# The start of the job's Docker daemon that keeps the stage's containers under its pod. The daemon
+# is privileged, and a privileged container on k3s shares the node's cgroup namespace: dockerd
+# then made /docker at the root of the node's tree, and every container a stage started ran
+# outside the pod's memory limit and CPU share (met: a node reserved to 7 of 8 CPUs at 117% busy,
+# a stage's containers using 8504 CPU-seconds against its pod's 51). The image's own dind script
+# is not used: in the node's namespace it would move the node's processes. Instead the shell
+# moves itself (and so dockerd) into a child of its own cgroup, opens the controllers below it,
+# and gives dockerd the sibling "stage" as the parent of every container. Where that cannot be
+# done (cgroup v1) the daemon starts as before and says so. Single quotes only: it is put inside
+# a YAML string in double quotes. No $$ either: Kubernetes reads $$ in a command as an escaped $
+# (met: the shell wrote "$" and stayed where it was), so the move writes 0, the writer itself.
+# Kubernetes also marks the container's cgroup to be killed whole when it runs out of memory; with
+# the stage's containers inside, one container over the share took dockerd and every other with
+# it, and the stage read "Cannot connect to the Docker daemon". The mark is taken off: the kernel
+# then kills the largest process alone. Kubernetes gives the container's processes a high
+# oom_score_adj (468 seen), which would make dockerd that process: the shell lowers its own to
+# Docker's usual -500 before it becomes dockerd, and a container of the stage is chosen first.
+# shellcheck disable=SC2016  # expanded by the job's shell, not here
+DOCKER_NEST='own=$(sed -n s/^0:://p /proc/self/cgroup); own=${own%/}; parent=; if [ -f /sys/fs/cgroup/cgroup.controllers ] && mkdir -p /sys/fs/cgroup$own/daemon && echo 0 >/sys/fs/cgroup$own/daemon/cgroup.procs; then echo 0 >/sys/fs/cgroup$own/memory.oom.group 2>/dev/null || true; echo -500 >/proc/self/oom_score_adj 2>/dev/null || true; for k in cpuset cpu io memory pids; do echo +$k >/sys/fs/cgroup$own/cgroup.subtree_control 2>/dev/null || true; done; parent=--cgroup-parent=$own/stage; echo primary-facilitator: the stage containers are kept under $own/stage; else echo primary-facilitator: the stage containers could not be kept under this pod and run outside its limits >&2; fi;'
 # Where a stage's caches are kept on each node (stage.<name>.cache): the facilitator's own directory.
 NODE_CACHE_DIR=/var/lib/primary-facilitator/cache
 RUN=${RUN:-}
@@ -128,7 +147,8 @@ manifest() {
   # Only the files meant for this stage are named, and only they are mounted (secret_file.<id>.stages).
   for sid in $(stage_secret_ids "$stage"); do secret_files="$secret_files$sid=$(pget "secret_file.$sid.target") "; done
   # With a private Docker daemon the containers the stage starts run inside the daemon's
-  # container, so it gets most of the size; the runner keeps a fifth.
+  # container (DOCKER_NEST; docs/findings/inner-docker-limits.md), so it gets most of the size;
+  # the runner keeps a fifth.
   # The runner still has to hold the clone and the stage's own command: at least 512Mi of the
   # size, or half of a size too small for that.
   if [ "$inner" = 1 ]; then
@@ -194,7 +214,9 @@ $(if [ "$inner" = 1 ]; then cat <<DIND
           # downloads stall where a path drops what does not fit (met: package downloads from a code
           # host timing out in a build on one node, never on another). Every network of this daemon,
           # the default one and those a compose file makes, uses the pod's own size.
-          command: ["sh", "-c", "mtu=\$(cat /sys/class/net/eth0/mtu 2>/dev/null || echo 1450); exec dockerd --host=unix:///primary-facilitator/docker/docker.sock --group=10001 --mtu=\$mtu --default-network-opt=bridge=com.docker.network.driver.mtu=\$mtu$([ -z "$registry" ] || printf ' --insecure-registry=%s' "$registry")$([ -z "$cache" ] || printf ' --registry-mirror=http://%s --insecure-registry=%s' "$cache" "$cache")"]
+          # The stage's containers are kept inside this container's cgroup, so the pod's limits hold
+          # for them (DOCKER_NEST, above).
+          command: ["sh", "-c", "$DOCKER_NEST mtu=\$(cat /sys/class/net/eth0/mtu 2>/dev/null || echo 1450); exec dockerd \$parent --host=unix:///primary-facilitator/docker/docker.sock --group=10001 --mtu=\$mtu --default-network-opt=bridge=com.docker.network.driver.mtu=\$mtu$([ -z "$registry" ] || printf ' --insecure-registry=%s' "$registry")$([ -z "$cache" ] || printf ' --registry-mirror=http://%s --insecure-registry=%s' "$cache" "$cache")"]
           securityContext: {privileged: true}
           resources:
             requests: {cpu: ${dc}m, memory: ${dm}Mi}

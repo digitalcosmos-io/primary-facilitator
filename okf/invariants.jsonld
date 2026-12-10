@@ -148,6 +148,18 @@
    "source": "docs/findings/stack-sizing.md"
   },
   {
+   "@id": "primary-facilitator:StageContainersUnderThePod",
+   "@type": "okf:Invariant",
+   "label": "A stage's own containers are held to its pod's limits",
+   "rule": "The job's Docker daemon moves itself into a child of its own cgroup and starts every container of the stage under the sibling stage, so the sidecar's memory limit and CPU request cover the stack. The container's group OOM kill is turned off and dockerd's oom_score_adj lowered, so a container over the limit is killed alone. The daemon's command holds no double quote and no $$.",
+   "rationale": "A privileged sidecar shares the node's cgroup namespace on k3s: dockerd put the stage's containers at the node's root, outside every limit, and nodes reserved below their size ran overloaded. One container over the limit then killed the whole stack until the group kill was turned off.",
+   "mechanism": "test",
+   "enforcedBy": [
+    "primary-facilitator:TestTestRun"
+   ],
+   "source": "docs/findings/inner-docker-limits.md"
+  },
+  {
    "@id": "primary-facilitator:StageContainerCanSignal",
    "@type": "okf:Invariant",
    "label": "A stage can signal its own children",
