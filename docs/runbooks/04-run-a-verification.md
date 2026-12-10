@@ -62,6 +62,15 @@ that run to its verdict; `--json` carries its id. `--fresh` starts another besid
 that was cut off can therefore simply be repeated. If the joined run is killed for memory, the
 request that started it submits it again at the next size up and the joined request follows that.
 
+**The primary keeps every run it submits.** Beside the command that asked for it, the primary
+starts a follower of its own, detached from any session (`[dry-run] … keep <run> on the
+primary`). When the run ends it saves the logs under `config/local/state/runs/<project>/` and,
+for a pass, keeps the verdict, even when the client that asked has gone: its connection
+dropped, the machine slept, the session was stopped. What it printed is in
+`config/local/state/keepers/<project>/<run>.log`, kept a week. What it does not do is submit a
+run killed for memory again at a larger size; only the command that asked does that. A pipeline's
+runs are left to the pipeline run, which is already the primary's.
+
 The first run after the profile or the runner changed rebuilds and pushes the image first; that
 takes a minute or two and is printed.
 

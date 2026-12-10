@@ -429,7 +429,7 @@ verdict_record() {
   f=$(verdict_file "$1" "$2")
   mkdir -p "$(dirname "$f")"
   printf 'run = %s\nkey = %s\nsize = %s\nended = %s\nfrom = %s\n' "$3" "$(verdict_key "$1")" "${4:--}" \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >"$f.new" && mv -f "$f.new" "$f"
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >"$f.new.$$" && mv -f "$f.new.$$" "$f"
 }
 
 # ---- one run per stage and commit while it is going --------------------------------------
@@ -471,6 +471,27 @@ result() {
   # A reused verdict asks nothing of the cluster, which may be off.
   [ "${9:-}" = reused ] || node=$(kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].spec.nodeName}' 2>/dev/null || true)
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" "$6" "$node" "$7" "$8" "${9:-}" >>"$PRIMARY_FACILITATOR_RESULT_FILE"
+}
+
+# keep_run RUN — the primary follows every run it submits, apart from whoever asked for it: a
+# detached `wait` that saves the logs and records the verdict when the run ends. The command that
+# submitted the run follows it too, but it lives in the caller's session: a client whose
+# connection dropped left a run that passed with nobody to record it, its verdict missing and its
+# logs going with the pods a day later (docs/findings/a-consuming-session-observed.md). Two
+# followers record a run once. A pipeline's runs are the pipeline run's own, already detached.
+keep_run() {
+  local dir=$STATE/keepers/$PROJECT
+  [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 0
+  if dry; then plan @local "keep $1 on the primary: a follower of its own records the verdict and the logs, whoever else follows"; return 0; fi
+  have setsid || { say "[$1] setsid is not installed (package util-linux): only this command follows the run, and its verdict is lost if it stops"; return 0; }
+  mkdir -p "$dir"
+  # What each follower printed, for a run whose verdict is in doubt, and the profile it read;
+  # kept a week.
+  find "$dir" \( -name '*.log' -o -name '*.conf' \) -mtime +7 -delete 2>/dev/null || true
+  # Its own copy of the profile, from the repository's root: a client's request is served from a
+  # profile and a tree that are removed when the request ends, long before the run does.
+  cp "$PROFILE" "$dir/$1.conf"
+  (cd "$ROOT" && PROJECT=$PROJECT PRIMARY_FACILITATOR_PROFILE=$dir/$1.conf RUN=$1 setsid "$ROOT/scripts/test.sh" wait </dev/null >"$dir/$1.log" 2>&1 &)
 }
 
 cmd_test_run() {
@@ -542,10 +563,11 @@ cmd_test_run() {
         if dry; then
           plan @local "kubectl apply   (wave $wave of $waves, run $id: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards") at size $label = $cpus CPU / $mem, priority ${PRIORITY:-new})"
           manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | sed 's/^/    | /'
+          [ "$SHARD" != "${shards:-1}" ] || keep_run "${GROUP:-$id}"
           continue
         fi
         manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
-        [ "$SHARD" != "${shards:-1}" ] || going_record "$stage" "$sha" "${GROUP:-$id}" "$label" "$cpus" "$mem" $jobs
+        [ "$SHARD" != "${shards:-1}" ] || { going_record "$stage" "$sha" "${GROUP:-$id}" "$label" "$cpus" "$mem" $jobs; keep_run "${GROUP:-$id}"; }
         say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards"), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
         if [ "${WAIT:-1}" != 1 ]; then [ -n "$GROUP" ] && [ "$SHARD" != "$shards" ] || result "${GROUP:-$id}" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
         submitted="$submitted$id $stage $label $cpus $mem $SHARD
@@ -593,6 +615,7 @@ cmd_test_run() {
           id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
           manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
           going_record "$stage" "$sha" "$id" "$label" "$cpus" "$mem" "$id"
+          keep_run "$id"
           say "[$id] submitted again at size $label ($cpus CPU / $mem)"
           rc=0
           follow "$id" || rc=$?

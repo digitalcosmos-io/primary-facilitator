@@ -7,6 +7,12 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **The primary keeps every run it submits.** A run asked for from a client was followed only
+  inside that client's SSH session: when the connection dropped, a run that passed left no
+  verdict, and its shards' logs went with the pods a day later. The primary now starts a
+  detached follower of its own for each run, which saves the logs and records the verdict
+  whatever happens to the caller. *Consuming projects: nothing to change; `setsid` (util-linux)
+  is needed on the primary, as it already was for pipelines.*
 - **Two requests taking over an abandoned pipeline at once no longer both take it.** Each found
   the claim abandoned, removed it and made its own, and one could remove the claim the other had
   just made: the loser ended with `mv: cannot stat …/info.new` instead of naming who holds the
@@ -19,7 +25,6 @@ First usable shape, exercised on one lab of a primary and four machines.
   (`docs/findings/inner-docker-limits.md`). *Consuming projects: a stack whose containers took
   more memory than `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB` is now killed for memory; make their
   limits add up to the share, or give the stage a larger size.*
-
 - **`make cluster-upgrade`** moves k3s to a newer version (`K3S_VERSION=`, else `k3s_version`,
   else the channel's current one): the server on the primary first, then each test node drained,
   upgraded and checked Ready before the next. Refuses a downgrade, a skipped minor version, and
