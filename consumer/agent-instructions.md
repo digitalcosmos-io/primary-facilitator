@@ -12,6 +12,9 @@ where the stage ran and why.
   so: that is correct, not a fault. Commit first if you want the cluster to do the work.
 - **`[primary-facilitator] … running locally (…)` is normal**, not a problem to fix: none is
   installed, its cluster is off, this project is not set up for it, or the tree is not committed.
+- **`[primary-facilitator] … not run — …` with exit 94 means the stage is kept off this
+  machine on purpose** (the project marked it to run on the cluster or not at all). Do not run
+  its local command by hand to get around it; say that the stage could not run and why.
 - **Exit codes 90 to 99 are never about the code.** Do not change code because of them. Under the
   default setting a cluster failure is followed by a local run by itself.
 - **If your command is cut off, the run continues on the cluster.** Its id is on the first

@@ -40,6 +40,12 @@
 #   stage.<name>.offload = never    always locally (a check shorter than sending it away)
 #   stage.<name>.offload = heavy    to the cluster from level heavy up
 #   stage.<name>.offload = always   to the cluster at every level but off
+#   stage.<name>.offload = only     the cluster or nothing, as level only is for every stage: no
+#                                   local run when the cluster cannot be used, and at level off
+#                                   not run at all (exit 94) unless --offload off is on the call.
+#                                   For a stage too heavy for the machine it would fall back on.
+#                                   A machine with no primary-facilitator command runs it locally,
+#                                   as every stage: the mark is for machines that have a cluster.
 #   (not set)                       to the cluster from level busy up
 #
 # "Loaded" is the one-minute load per core at or above offload_busy_load in that file, or
@@ -55,7 +61,8 @@
 #
 # EXIT CODE. The stage's own, wherever it ran. 90-99 are never a verdict on the code:
 #   90-93  the cluster failed (below level `only` the local command then runs instead)
-#   94     level `only` and no usable primary-facilitator, or uncommitted changes
+#   94     level `only`, or a stage marked only, and no usable primary-facilitator or uncommitted
+#          changes; or a stage marked only at level off
 #   95     this helper was called wrongly
 #
 # INTERRUPTED. If this helper is stopped (Ctrl-C, a time limit) the run CONTINUES on the cluster.
@@ -66,7 +73,7 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.3
+KIT_VERSION=0.2.4
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
@@ -149,14 +156,34 @@ level() {
   case $PRIORITY in '' | new | fix | land) ;; *) say "the priority must be new, fix or land, not '$PRIORITY'"; exit "$USAGE" ;; esac
 }
 
-# decide STAGE [CLASS] — sets WHERE (cluster | local) and WHY, from the level and what the stage
-# says; CLASS is the stage's mark when the manifest gives none.
+# decide STAGE [CLASS] — sets WHERE (cluster | local | nowhere), WHY, and STRICT (1: no local run
+# when the cluster cannot be used), from the level and what the stage says; CLASS is the stage's
+# mark when the manifest gives none.
 decide() {
   local stage=$1 class='' limit load
   [ -z "$stage" ] || class=$(manifest "stage.$stage.offload")
   class=${class:-${2:-}}
-  case $class in '' | never | heavy | always) ;; *) say "stage.$stage.offload must be never, heavy or always, not '$class'"; exit "$USAGE" ;; esac
+  case $class in '' | never | heavy | always | only) ;; *) say "stage.$stage.offload must be never, heavy, always or only, not '$class'"; exit "$USAGE" ;; esac
+  STRICT=0
+  [ "$LEVEL" != only ] || STRICT=1
   WHERE=local WHY="offload is $LEVEL: $FROM"
+  # The cluster or nothing: a fallback on this machine is what the stage is marked to avoid. Only
+  # a person asking on this call for a local run gets one. A machine without primary-facilitator
+  # has nowhere else to send it: the mark ships in the project to every contributor, and one
+  # without a cluster runs the stage as before.
+  if [ "$class" = only ]; then
+    if ! command -v primary-facilitator >/dev/null 2>&1; then
+      WHY="no primary-facilitator command on PATH; stage.$stage.offload = only holds only where there is a cluster to send it to"
+      return 0
+    fi
+    if [ "$LEVEL" = off ]; then
+      if [ "$FORCED" = 1 ]; then WHY="$FROM overrules stage.$stage.offload = only"
+      else WHERE=nowhere WHY="stage.$stage.offload = only and offload is off ($FROM); --offload off on the call runs it here anyway"; fi
+      return 0
+    fi
+    WHERE=cluster WHY="stage.$stage.offload = only" STRICT=1
+    return 0
+  fi
   [ "$LEVEL" = off ] && return 0
   if [ "$class" = never ]; then
     case $FORCED$LEVEL in 1all | 1only) WHERE=cluster WHY="$FROM overrules stage.$stage.offload = never" ;; *) WHY="stage.$stage.offload = never" ;; esac
@@ -195,15 +222,16 @@ cmd_status() {
   level
   # The same decision the verb makes: a pipeline is heavy unless the manifest marks it otherwise.
   if [ "${REST[0]:-}" = pipeline ]; then decide pipeline heavy; else decide "${REST[0]:-}"; fi
-  if [ "$WHERE" = local ]; then echo "local ($WHY)"
-  elif ! reason=$(unusable_reason); then echo "local ($reason)"
-  elif uncommitted; then echo "local (uncommitted changes: the cluster would test the last commit, not this tree)"
+  if [ "$WHERE" = nowhere ]; then echo "not run ($WHY)"
+  elif [ "$WHERE" = local ]; then echo "local ($WHY)"
+  elif ! reason=$(unusable_reason); then if [ "$STRICT" = 1 ]; then echo "not run ($reason; $WHY)"; else echo "local ($reason)"; fi
+  elif uncommitted; then if [ "$STRICT" = 1 ]; then echo "not run (uncommitted changes: the cluster would test the last commit, not this tree; $WHY)"; else echo "local (uncommitted changes: the cluster would test the last commit, not this tree)"; fi
   elif [ "$LEVEL" = all ] && [ "$FORCED" = 0 ] && [ "$FROM" = 'the default' ]; then echo "cluster"
   else echo "cluster ($WHY)"; fi
 }
 
 cmd_run() {
-  local stage reason rc=0 id='' strict=0 follower
+  local stage reason rc=0 id='' strict follower
   options "$@"
   set -- ${REST[@]+"${REST[@]}"}
   stage=${1:-}
@@ -214,11 +242,12 @@ cmd_run() {
   shift 2
   level
   decide "$stage"
+  if [ "$WHERE" = nowhere ]; then say "$stage: not run — $WHY"; exit "$NOT_USABLE"; fi
   if [ "$WHERE" = local ]; then
-    [ "$LEVEL" = off ] || say "$stage: running locally ($WHY)"
+    case $LEVEL:$WHY in off:*overrules*) say "$stage: running locally ($WHY)" ;; off:*) ;; *) say "$stage: running locally ($WHY)" ;; esac
     exec "$@"
   fi
-  [ "$LEVEL" != only ] || strict=1
+  strict=$STRICT
 
   reason=''
   if ! reason=$(unusable_reason); then :
@@ -261,7 +290,7 @@ cmd_run() {
 # pipeline: as run, but the commit goes through a pipeline (primary-facilitator pipeline request),
 # which waits its turn in the primary's queue and exits with the pipeline's verdict.
 cmd_pipeline() {
-  local reason rc=0 strict=0
+  local reason rc=0 strict
   options "$@"
   set -- ${REST[@]+"${REST[@]}"}
   if [ "${1:-}" != -- ] || [ $# -lt 2 ]; then
@@ -271,11 +300,12 @@ cmd_pipeline() {
   shift
   level
   decide pipeline heavy
+  if [ "$WHERE" = nowhere ]; then say "pipeline: not run — $WHY"; exit "$NOT_USABLE"; fi
   if [ "$WHERE" = local ]; then
-    [ "$LEVEL" = off ] || say "pipeline: running locally ($WHY)"
+    case $LEVEL:$WHY in off:*overrules*) say "pipeline: running locally ($WHY)" ;; off:*) ;; *) say "pipeline: running locally ($WHY)" ;; esac
     exec "$@"
   fi
-  [ "$LEVEL" != only ] || strict=1
+  strict=$STRICT
   reason=''
   if ! reason=$(unusable_reason); then :
   elif uncommitted; then reason="uncommitted changes: the cluster would test the last commit, not this tree"

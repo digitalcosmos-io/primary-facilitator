@@ -61,8 +61,15 @@ The level is the first of these that is set:
 `primary-facilitator policy` prints which of these holds here, and from where.
 
 A stage says in the manifest where it belongs: `stage.<name>.offload = never` (always local: a
-check shorter than sending it away), `heavy`, or `always` (the cluster at every level but
-`off`). "Loaded" is the one-minute load per core at or above `offload_busy_load` in the
+check shorter than sending it away), `heavy`, `always` (the cluster at every level but
+`off`), or `only`: the cluster or nothing, as level `only` is for every stage. A stage marked
+`only` is never run locally because the cluster cannot be used, failed, or the tree has
+uncommitted changes; it exits 94 instead. At level `off` it is not run at all, unless
+`--offload off` is given on the call: a person asking for a local run gets one, and is told.
+A machine with no `primary-facilitator` command runs it locally as before: the manifest ships
+to every contributor, and the mark only keeps the stage off machines that have a cluster to
+send it to. Mark a stage `only` when running it on the machine that asks would hurt that
+machine, such as a browser end-to-end suite on a small laptop. "Loaded" is the one-minute load per core at or above `offload_busy_load` in the
 manifest, or `PRIMARY_FACILITATOR_BUSY_LOAD` (default 0.7). `status <stage>` prints what would
 happen now and what decided it.
 

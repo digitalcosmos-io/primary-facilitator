@@ -8,7 +8,7 @@
 # The first argument is the stage name from .primary-facilitator/project.conf; the second is the
 # command that runs the same stage locally. How much goes to the cluster is a level: off,
 # landing, heavy, busy, all (the default) or only. Set it in the manifest (offload = …, and
-# stage.<name>.offload = never | heavy | always), for a session (PRIMARY_FACILITATOR_OFFLOAD=…)
+# stage.<name>.offload = never | heavy | always | only), for a session (PRIMARY_FACILITATOR_OFFLOAD=…)
 # or on one call, which overrules the rest:
 #
 #   make verify-unit PRIMARY_FACILITATOR_OFFLOAD=off

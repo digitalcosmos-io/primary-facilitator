@@ -7,6 +7,16 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A stage can be marked the cluster or nothing: `stage.<name>.offload = only`.** It goes to
+  the cluster at every level but `off` and is never run on the machine that asks: not when the
+  cluster cannot be used, not after the cluster fails, not with uncommitted changes (exit 94).
+  At level `off` it is not run, unless `--offload off` is on the call. A machine with no
+  primary-facilitator installed runs it locally as before, so the mark does not break a
+  contributor without a cluster. `status <stage>` prints
+  `not run (…)` for it. Asked for by a project, to keep its browser end-to-end suite off a small
+  operator machine when the cluster is off. *Consuming projects: refresh the kit
+  (`primary-facilitator project kit`, helper 0.2.4) to use the mark; an older helper refuses
+  it as an unknown word (exit 95). Add the new line of `agent-instructions.md`.*
 - **`make cluster-usage` says when a hot machine has no fan to read.** The FAN column read only
   the controller `node-fan` drives, so another machine's fan was `-` even when its sensor chip
   reports one, and a machine at 92 C with no fan reading looked no different from one whose fan
