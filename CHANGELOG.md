@@ -7,6 +7,15 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **The record of a run keeps what its whole pod reserved, Docker daemon included.** The daemon
+  of a stage that starts containers is a sidecar, which the cluster lists among the init
+  containers; the record read the containers alone, so such a run showed the runner's share
+  (met: 0.8 CPU and 2 GiB for a pod that reserved 4 CPU and 10 GiB). Sizes for such a stage are
+  now suggested from its runs measured with their containers, beside older records that are
+  left out and counted under `Read with care`; a stage is known to start containers from any of
+  its runs too, so one brought by a client's manifest is no longer read as its runner alone
+  (it was told "1024 MB would hold it" for a suite that peaks near 5 GB). *Consuming projects:
+  nothing to change.*
 - **A stage can be marked the cluster or nothing: `stage.<name>.offload = only`.** It goes to
   the cluster at every level but `off` and is never run on the machine that asks: not when the
   cluster cannot be used, not after the cluster fails, not with uncommitted changes (exit 94).

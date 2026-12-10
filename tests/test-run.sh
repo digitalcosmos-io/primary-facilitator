@@ -232,6 +232,15 @@ grep -q '^run = unit-wait-1$' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts/exa
 ok 'and its verdict is kept for the next request'
 # Its line in the record: the whole pod's reservation (runner and Docker daemon), marked as a
 # stage that starts containers; the summary then makes no size suggestion from the runner alone.
+# The daemon is a sidecar, which the cluster lists among the init containers, not the containers:
+# read from the containers alone the record kept the runner's share only (met: 0.8 CPU and 2 GiB
+# recorded for a pod that reserved 4 CPU and 10 GiB). The fake cannot run the template, so the
+# template is read here.
+grep -q '{{range .spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.cpu}}+{{end}}{{end}}{{range .spec.containers}}{{.resources.requests.cpu}}+{{end}}' scripts/test.sh &&
+  grep -q '{{range .spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.memory}}+{{end}}{{end}}{{range .spec.containers}}{{.resources.requests.memory}}+{{end}}' scripts/test.sh ||
+  fail "what a run reserved is not read from its sidecars as well as its containers"
+ok 'what a run reserved is read from its sidecars as well as its containers'
+
 grep -q "$(printf 'unit-wait-1\tunit\tsmall\tlab-host-a\t2000\t2048\t5\t60\tpassed')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the run's record does not carry what the whole pod reserved: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
 grep -q "$(printf '\t60\t1000\tprimary\tinner-measured$')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the containers' use was not added to the runner's: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
 ok 'a run records what its whole pod reserved, and what its containers used, added to the runner'"'"'s'
@@ -240,6 +249,17 @@ expect 0 'unit small on lab-host-a reserves 2048 MB and peaked at 1000 MB' 'the 
 # A run recorded without the containers' figures is still read as the runner alone.
 sed -i.bak 's/inner-measured$/inner/' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv"; rm -f "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv.bak"
 expect 0 'unit small on lab-host-a starts containers: USED_CPUS and PEAK_MB are its runner alone' 'an older record says so instead of suggesting a size' env PATH="$FAKE:$PATH" make -s project-benchmark
+# Beside a run measured with its containers, such a record is left out of what was used, and
+# the size is still judged from the measured one.
+R=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv
+tail -n 1 "$R" | sed 's/unit-wait-1/unit-wait-2/; s/\tinner$/\tinner-measured/' >>"$R"
+expect 0 'unit small on lab-host-a: USED_CPUS and PEAK_MB are from its 1 run(s) with the containers measured; 1 earlier run(s)' 'a stage with both kinds of record is judged from the measured runs' env PATH="$FAKE:$PATH" make -s project-benchmark
+grep -q 'unit small on lab-host-a reserves 2048 MB and peaked at 1000 MB' "$OUT" || fail "the measured run was not used for a size"
+ok 'and its size is suggested from them'
+# A stage the profile here does not know (a client's manifest brought it) is known by its runs:
+# a record of it without its containers is not read as the whole suite.
+sed -i.bak 's/\tunit\tsmall\t/\tapi\tsmall\t/; s/\tinner$/\t-/' "$R"; rm -f "$R.bak"
+expect 0 'api small on lab-host-a: USED_CPUS and PEAK_MB are from its 1 run(s) with the containers measured; 1 earlier run(s)' 'a stage known only from its runs is read as one that starts containers' env PATH="$FAKE:$PATH" make -s project-benchmark
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks"
 
 # One run per stage and commit while it is going: a second request follows it.

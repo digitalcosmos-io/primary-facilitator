@@ -119,12 +119,16 @@ benchmark_summary() {
   local runs=$STATE/benchmarks/$PROJECT/runs.tsv f st inner_stages=' '
   printf 'Measurements of project %s on this cluster. Written %s from %s\n' "$PROJECT" "$(date -u +%Y-%m-%dT%H:%MZ)" "$runs"
   printf 'One line per stage, size and node. USED_CPUS is CPU time over wall time: about 1 means the stage did one thing at a time.\n'
-  printf 'PEAK_MB is the most memory the stage held, without the containers of a stage that starts its own.\n\n'
+  printf 'PEAK_MB is the most memory the stage held, its own containers included where the run measured them.\n\n'
   if [ -s "$runs" ]; then
-    # Stages that start containers, by the profile: a run recorded before the record said so
-    # is then read the same way.
+    # Stages that start containers, by the profile or by any run of theirs the record marks so
+    # (a stage a client's manifest brings is not in the profile here): a run recorded before
+    # the record said so is then read the same way.
     for st in $(tail -n +2 "$runs" | cut -f3 | sort -u); do
       [ "$(pget "stage.$st.inner_docker" 2>/dev/null || true)" != 1 ] || inner_stages="$inner_stages$st "
+    done
+    for st in $(tail -n +2 "$runs" | awk -F'\t' '$14 ~ /^inner/ { print $3 }' | sort -u); do
+      case $inner_stages in *" $st "*) ;; *) inner_stages="$inner_stages$st " ;; esac
     done
     printf '%-18s %-8s %-12s %5s %6s %8s %8s %8s %9s %9s %9s %8s\n' STAGE SIZE NODE RUNS PASSED MEDIAN_S MIN_S MAX_S RESERVED USED_CPUS RESERV_MB PEAK_MB
     awk -F'\t' 'NR > 1 { print $3 "\t" $4 "\t" $5 "\t" $9 "\t" $0 }' "$runs" | sort -t "$(printf '\t')" -k1,1 -k2,2 -k3,3 -k4,4n | awk -F'\t' -v inner_stages="$inner_stages" '
@@ -133,29 +137,33 @@ benchmark_summary() {
         med = (n % 2) ? s[(n + 1) / 2] : int((s[n / 2] + s[n / 2 + 1]) / 2)
         printf "%-18s %-8s %-12s %5d %6d %8d %8d %8d %9.1f %9s %9d %8s\n", st, sz, nd, n, ok, med, s[1], s[n], rc / 1000, (cw ? sprintf("%.1f", cs / cw) : "-"), rm, (pk ? pk : "-")
         # A size that asks for far more than its runs used keeps other runs off the node.
-        # For a stage that starts containers the figures used are those of the runner alone:
-        # the suite runs in the daemon beside it, so they say nothing about its size.
-        if (inner) {
+        # For a stage that starts containers, a run recorded without the figures of its containers
+        # measured the runner alone: the suite ran in the daemon beside it. Such runs are left
+        # out of what was used; with none measured, nothing is suggested.
+        if (inner && !meas) {
           notes = notes sprintf("  %s %s on %s starts containers: USED_CPUS and PEAK_MB are its runner alone, not the suite; size it from the suite'"'"'s own figures\n", st, sz, nd)
-          n = ok = cs = cw = pk = oom = inner = 0
+          n = ok = cs = cw = pk = oom = inner = meas = 0
           return
         }
+        if (inner)
+          notes = notes sprintf("  %s %s on %s: USED_CPUS and PEAK_MB are from its %d run(s) with the containers measured; %d earlier run(s) measured the runner alone and are left out\n", st, sz, nd, meas, inner)
         if (pk && rm > 2 * pk && !oom) {
           want = int((pk * 1.5 + 255) / 256) * 256; if (want < 512) want = 512
           hints = hints sprintf("  %s %s on %s reserves %d MB and peaked at %d MB: %d MB would hold it\n", st, sz, nd, rm, pk, want)
         }
         if (cw && cs / cw < rc / 2000)
           hints = hints sprintf("  %s %s on %s reserves %.1f CPUs and used %.1f: its command does not use what the size gives it\n", st, sz, nd, rc / 1000, cs / cw)
-        n = ok = cs = cw = pk = oom = 0
+        n = ok = cs = cw = pk = oom = inner = meas = 0
       }
       { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
-        if ($18 == "inner" || ($18 != "inner-measured" && index(inner_stages, " " $1 " "))) inner = 1
         s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
         # No less memory is suggested for a size that has run out of it.
         if ($14 == "out-of-memory") oom = 1
+        if ($18 == "inner" || ($18 != "inner-measured" && index(inner_stages, " " $1 " "))) { inner++; next }
+        meas++
         if ($15 != "-" && $13 > 0) { cs += $15; cw += $13 }
         if ($16 != "-" && $16 + 0 > pk) pk = $16 + 0 }
-      END { flush(); if (notes) printf "\nRead with care:\n%s", notes; if (hints) printf "\nSizes worth a look (the manifest is the project'"'"'s to change; a stage that starts containers holds more than PEAK_MB shows):\n%s", hints }'
+      END { flush(); if (notes) printf "\nRead with care:\n%s", notes; if (hints) printf "\nSizes worth a look (the manifest is the project'"'"'s to change):\n%s", hints }'
     printf '\nLast runs:\n'
     { head -n 1 "$runs"; tail -n +2 "$runs" | tail -n 15; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
   else
