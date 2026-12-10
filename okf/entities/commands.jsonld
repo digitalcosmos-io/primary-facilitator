@@ -278,7 +278,7 @@
    "kind": "command",
    "group": "cluster",
    "status": "done",
-   "description": "Read-only: per machine, what jobs reserved next to real load, memory, swap, temperature and fan [NODE=…]",
+   "description": "Read-only: per machine, what jobs reserved next to real load, memory, swap, temperature and fan; notes swapping, overloaded, hot, no-fan-reading, busy-outside-the-cluster [NODE=…]",
    "path": "make/cluster.mk",
    "subsystem": "primary-facilitator:ClusterBootstrap",
    "source": "make/cluster.mk",

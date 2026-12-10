@@ -299,15 +299,18 @@ machines_report() {
 }
 
 # What one machine is doing right now, as one line: load, processors, memory used and total (MB),
-# swap used (MB), hottest sensor (C), first fan (rpm). Read-only; FAN_DIR is replaced before use.
-USAGE_PROBE='echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} /^SwapTotal:/{st=\$2} /^SwapFree:/{sf=\$2} END{printf \"%d %d %d\", (t-a)/1024, t/1024, (st-sf)/1024}" /proc/meminfo) $(cat /sys/class/hwmon/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}" | grep . || echo -) $(cat FAN_DIR/fan1_input 2>/dev/null || echo -) $(cut -d" " -f2 /proc/loadavg)"'
+# swap used (MB), hottest sensor (C), first fan (rpm). Read-only; FAN_DIR and HWMON_DIR are
+# replaced before use. The fan is the controller node-fan drives, else the first any sensor chip
+# reports: "-" then means no fan can be read on that machine at all.
+USAGE_PROBE='echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} /^SwapTotal:/{st=\$2} /^SwapFree:/{sf=\$2} END{printf \"%d %d %d\", (t-a)/1024, t/1024, (st-sf)/1024}" /proc/meminfo) $(cat HWMON_DIR/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}" | grep . || echo -) $(cat FAN_DIR/fan1_input 2>/dev/null || cat HWMON_DIR/hwmon*/fan*_input 2>/dev/null | head -n 1 | grep . || echo -) $(cut -d" " -f2 /proc/loadavg)"'
 
 # Reserved against really used, per machine: what jobs asked for next to what the machine is
 # doing. The reserved figures come from the cluster, the rest from each machine over SSH.
 cmd_cluster_usage() {
   if dry; then plan @local "read-only: per machine, CPU and memory reserved by jobs (from the cluster) and load, memory, swap, temperature and fan (over SSH)"; return; fi
-  local fan_dir=${PRIMARY_FACILITATOR_FAN_DIR:-/sys/devices/platform/applesmc.768} probe cap name _addr _rest got
+  local fan_dir=${PRIMARY_FACILITATOR_FAN_DIR:-/sys/devices/platform/applesmc.768} hwmon=${PRIMARY_FACILITATOR_HWMON_DIR:-/sys/class/hwmon} probe cap name _addr _rest got
   probe=${USAGE_PROBE//FAN_DIR/$fan_dir}
+  probe=${probe//HWMON_DIR/$hwmon}
   cap=$(node_capacity || true)
   {
     while read -r name _addr _rest; do
@@ -325,6 +328,9 @@ cmd_cluster_usage() {
       if ($10 > 1024) note = note " swapping"
       if ($6 > $7) note = note " overloaded"
       if ($11 != "-" && $11 >= 85) note = note " hot"
+      # Hot with no fan to read: nothing would show a fan that stopped (met: a node at 92 C whose
+      # board reports no fan at all). Look at the machine.
+      if ($11 != "-" && $11 >= 85 && $12 == "-") note = note " no-fan-reading"
       # Working with nothing reserved, and not just the fading load of a run that has ended:
       # then the one-minute load is well under the five-minute one.
       if ($2 != "-" && $4 == $2 && $6 > 1 && $6 >= 0.8 * $13) note = note " busy-outside-the-cluster"
@@ -332,6 +338,7 @@ cmd_cluster_usage() {
     }'
   say
   say "RESERVED: what running jobs asked for, of what the machine offers. LOAD, BUSY, MEMORY, SWAP: what the machine is really doing, whoever started it."
+  say "hot: a sensor at 85 C or more. no-fan-reading: hot, and no fan can be read on that machine, so a stopped fan would not show."
 }
 
 cmd_cluster_status() {

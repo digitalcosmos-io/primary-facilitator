@@ -25,5 +25,5 @@ cluster-status: ## Nodes, readiness, allocatable vs. requested CPU and memory, r
 cluster-upgrade: ## Upgrade k3s: this machine first, then each node drained, upgraded and checked before the next [K3S_VERSION=… FORCE=1 CONFIRM=yes]
 	@scripts/cluster.sh upgrade
 
-cluster-usage: ## Read-only: per machine, what jobs reserved next to real load, memory, swap, temperature and fan [NODE=…]
+cluster-usage: ## Read-only: per machine, what jobs reserved next to real load, memory, swap, temperature and fan; notes swapping, overloaded, hot, no-fan-reading, busy-outside-the-cluster [NODE=…]
 	@scripts/cluster.sh usage
