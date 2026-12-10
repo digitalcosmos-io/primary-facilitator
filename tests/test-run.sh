@@ -160,10 +160,39 @@ grep -q 'preferredDuringScheduling' "$OUT" && ! grep -q 'requiredDuringSchedulin
 ok 'it is a preference in proportion to the measurement, never a demand'
 sed -i.bak 's/^stage.lint.prefers = cpu/stage.lint.prefers = disk/' "$P"
 expect 0 'weight: 100, preference: .*"lab-host-b"' 'a stage that prefers disk leans to the fastest synchronous writes' make -s test-run DRY_RUN=1 STAGE=lint
+# The primary taking tests (primary_schedulable = 1): a job may run on it, after the test nodes,
+# beside what the stage prefers, in one node affinity.
+expect 0 'nodeSelectorTerms: \[{matchExpressions: \[{key: primary-facilitator/role, operator: In, values: \[test, primary\]}\]}\]' \
+  'with primary_schedulable = 1 a job may run on the test nodes or the primary' env PRIMARY_SCHEDULABLE=1 make -s test-run DRY_RUN=1 STAGE=lint
+grep -q 'weight: 100, preference: {matchExpressions: \[{key: primary-facilitator/role, operator: In, values: \[test\]}\]}' "$OUT" ||
+  fail "the test nodes are not preferred to the primary"
+grep -q 'weight: 100, preference: .*"lab-host-b"' "$OUT" || fail "what the stage prefers was lost beside it"
+[ "$(grep -c 'nodeAffinity:' "$OUT")" = 1 ] && ! grep -q 'role: test' "$OUT" || fail "the job is not given one node affinity, or a node selector still holds it to the test nodes"
+ok 'the test nodes first, the primary when they are full, and the stage'"'"'s own preference kept'
+expect 0 'primary-facilitator/role: test' 'without it a job stays on the test nodes' make -s test-run DRY_RUN=1 STAGE=lint
+! grep -q 'requiredDuringScheduling' "$OUT" || fail "a job on the test nodes alone was given the primary's demand"
+ok 'and is given nothing about the primary'
 sed -i.bak 's/^stage.lint.prefers = disk/stage.lint.prefers = gpu/' "$P"
 expect fail 'prefers must be cpu or disk' 'an unknown preference is refused' make -s test-run DRY_RUN=1 STAGE=lint
 sed -i.bak '/^stage.lint.prefers/d' "$P"; rm -f "$P.bak"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
+expect 0 'nodeSelectorTerms:' 'a stage that prefers nothing still may run on the primary when it takes tests' env PRIMARY_SCHEDULABLE=1 make -s test-run DRY_RUN=1 STAGE=lint
+grep -q ' affinity:$' "$OUT" && grep -q 'preferredDuringScheduling' "$OUT" || fail "the affinity of a stage that prefers nothing is not complete"
+ok 'with the test nodes preferred'
+# A stage with a privileged Docker daemon could take over the machine it runs on: it stays off the
+# primary, which holds the cluster's credentials, unless the operator says otherwise.
+expect 0 'primary-facilitator/role: test' 'a stage that starts containers stays on the test nodes when the primary takes tests' env PRIMARY_SCHEDULABLE=1 make -s test-run DRY_RUN=1 STAGE=integration
+! grep -q 'values: \[test, primary\]' "$OUT" || fail "a privileged job was let onto the primary"
+ok 'it is never let onto the primary by primary_schedulable alone'
+expect 0 'values: \[test, primary\]' 'primary_privileged_jobs = 1 lets it onto the primary as well' env PRIMARY_SCHEDULABLE=1 PRIMARY_PRIVILEGED_JOBS=1 make -s test-run DRY_RUN=1 STAGE=integration
+takes() { (. scripts/lib/common.sh && . scripts/lib/project.sh && PROJECT=example-project && PROFILE=$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf && primary_takes "$1" && job_roles); }
+[ "$(PRIMARY_SCHEDULABLE=1 takes lint)" = 'primary-facilitator/role in (test,primary)' ] || fail "the room of the primary is not counted for a job that may run there"
+! PRIMARY_SCHEDULABLE=1 takes integration >/dev/null || fail "the room of the primary is counted for a privileged job"
+! PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_PIPELINE=p1 takes lint >/dev/null || fail "a pipeline's job may go to the primary"
+! takes lint >/dev/null || fail "the primary takes jobs without primary_schedulable"
+[ "$(. scripts/lib/common.sh && . scripts/lib/project.sh && PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_TEST_NODES_ONLY=1 job_roles)" = 'primary-facilitator/role=test' ] ||
+  fail "sizing a job that may not go to the primary still counts its room"
+ok "the primary's room is counted for the sizes of exactly the jobs that may run there"
 
 # The project's record of measurements, as text.
 # One verdict per stage and commit. No cluster is contacted: a stage that has passed for the

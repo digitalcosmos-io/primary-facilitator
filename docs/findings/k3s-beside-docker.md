@@ -17,7 +17,8 @@ user-defined networks. Sections under "Open" were not exercised.
 - **The reserve is honoured.** A machine with 2 CPUs and 7.3 GB, reserve 500m / 1Gi, offers
   1500m and about 6.1 GB; the others match the same arithmetic.
 - **The primary takes no test pods.** A pod selected by `primary-facilitator/role=test` only ever
-  landed on lab machines.
+  landed on lab machines. (Since 0.2.4 it may, after the test nodes, with `primary_schedulable =
+  1`; runbook 2.)
 - **Pod networking works across every pair of nodes**: one pod per lab machine, each fetched a
   page from every other pod by pod address, and resolved cluster DNS (which runs on the primary).
 - **Docker keeps working on a joined node**: a new container started and reached the internet

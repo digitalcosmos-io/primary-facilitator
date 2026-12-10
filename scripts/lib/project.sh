@@ -68,23 +68,49 @@ stage_sizes() {
   done | sort -n | cut -d' ' -f2-
 }
 
-# node_capacity — one line per test node: name allocatable_millicpu allocatable_Mi free_millicpu free_Mi
-# (free = allocatable minus what running pods have requested). PRIMARY_FACILITATOR_NODES_FILE replaces the
-# cluster with a file of such lines, for tests.
+# job_roles — the label selector of the nodes test jobs may run on: the test nodes, and the primary
+# as well when the operator lets it take tests (primary_schedulable = 1), unless the job at hand
+# may not go there (PRIMARY_FACILITATOR_TEST_NODES_ONLY=1, set by pick_size from primary_takes).
+job_roles() {
+  if [ "$(setting PRIMARY_SCHEDULABLE primary_schedulable 0)" = 1 ] && [ "${PRIMARY_FACILITATOR_TEST_NODES_ONLY:-0}" != 1 ]; then
+    printf '%s/role in (test,primary)' "$LABEL"
+  else printf '%s/role=test' "$LABEL"; fi
+}
+
+# primary_takes STAGE — whether a job of this stage may run on the primary: the operator lets the
+# primary take tests, the job is not a pipeline's (which stays on its pipeline's nodes), and it
+# has no privileged Docker daemon unless primary_privileged_jobs = 1. Such a daemon can take over
+# the machine it runs on, and the primary holds the cluster's credentials and every secret: code
+# from a client's commit would have it.
+primary_takes() {
+  [ "$(setting PRIMARY_SCHEDULABLE primary_schedulable 0)" = 1 ] || return 1
+  [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 1
+  [ "$(pget "stage.$1.inner_docker")" != 1 ] || [ "$(setting PRIMARY_PRIVILEGED_JOBS primary_privileged_jobs 0)" = 1 ]
+}
+
+# node_capacity — one line per node that takes test jobs: name allocatable_millicpu allocatable_Mi
+# free_millicpu free_Mi (free = allocatable minus what running pods have requested). The test nodes,
+# and the primary too when primary_schedulable = 1: its allocatable is then what is left after
+# the reserve kept for the cluster itself. PRIMARY_FACILITATOR_NODES_FILE replaces the cluster
+# with a file of such lines, for tests.
 node_capacity() {
   if [ -n "${PRIMARY_FACILITATOR_NODES_FILE:-}" ]; then cat "$PRIMARY_FACILITATOR_NODES_FILE"; return; fi
   [ -f "$KUBECONFIG_FILE" ] || return 0
-  kc describe nodes -l "$LABEL/role=test" 2>/dev/null | awk '
+  kc describe nodes -l "$(job_roles)" 2>/dev/null | awk '
     function mcpu(v) { return (v ~ /m$/) ? v + 0 : v * 1000 }
     function mi(v) { n = v + 0; if (v ~ /Ki$/) return n / 1024; if (v ~ /Gi$/) return n * 1024; if (v ~ /Mi$/) return n; return n / 1048576 }
-    /^Name:/ { name = $2 }
+    # A primary still closed to test jobs (CriticalAddonsOnly: the setting changed and make
+    # cluster-init was not run again) has nothing to offer them.
+    /^Name:/ { name = $2; closed = 0 }
+    /^Taints:/ { taints = 1 } /^[A-Z]/ && !/^Taints:/ { taints = 0 }
+    taints && /CriticalAddonsOnly/ { closed = 1 }
     /^Allocatable:/ { sec = "a"; next }
     /^Allocated resources:/ { sec = "r"; next }
     /^[A-Z]/ { sec = "" }
     sec == "a" && $1 == "cpu:" { ac = mcpu($2) }
     sec == "a" && $1 == "memory:" { am = mi($2) }
     sec == "r" && $1 == "cpu" { rc = mcpu($2) }
-    sec == "r" && $1 == "memory" { printf "%s %d %d %d %d\n", name, ac, am, ac - rc, am - mi($2) }'
+    sec == "r" && $1 == "memory" && !closed { printf "%s %d %d %d %d\n", name, ac, am, ac - rc, am - mi($2) }'
 }
 
 # nodes_for_run — node_capacity as a run sees it. A run of a pipeline (PRIMARY_FACILITATOR_PIPELINE)
