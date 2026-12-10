@@ -422,14 +422,37 @@ verdict_known() {
   [ -f "$STATE/runs/$PROJECT/$run.log" ] || [ -f "$STATE/runs/$PROJECT/$run-s1.log" ] || return 1
   printf '%s' "$run"
 }
+# verdict_not_reused STAGE SHA — why a pass kept for this stage and commit does not answer this
+# request, or nothing when there is none. Said before a run starts: the same stage of the same
+# commit passing again was seen in the record many times with nothing to say why (a new runner
+# image, a changed stage, --fresh, or a log no longer kept), and each cost a node for minutes.
+verdict_not_reused() {
+  local f run image now
+  f=$(verdict_file "$1" "$2")
+  [ -f "$f" ] || return 0
+  run=$(conf_get run "$f")
+  if [ -n "${PRIMARY_FACILITATOR_PIPELINE:-}" ]; then return 0
+  elif [ "${FRESH:-0}" = 1 ]; then printf 'a new run was asked for (FRESH=1, --fresh)'
+  elif [ "$(setting VERDICT_REUSE verdict_reuse passed)" = off ]; then printf 'verdict_reuse = off'
+  elif [ "$(conf_get key "$f")" != "$(verdict_key "$1")" ]; then
+    image=$(conf_get image "$f") now=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
+    if [ -n "$image" ] && [ "$image" != "$now" ]; then printf 'it was reached with runner image %s, and this run uses %s' "${image##*:}" "${now##*:}"
+    elif [ -n "$image" ]; then printf "the stage's command, shards or inner_docker changed in the profile since"
+    else printf "the runner image or the stage changed since (which, a verdict this old does not say)"; fi
+  elif [ -z "$run" ] || { [ ! -f "$STATE/runs/$PROJECT/$run.log" ] && [ ! -f "$STATE/runs/$PROJECT/$run-s1.log" ]; }; then
+    printf 'its log is no longer kept on the primary'
+  else return 0; fi
+  printf ' (run %s, %s)' "${run:--}" "$(conf_get ended "$f")"
+}
+
 # verdict_record STAGE SHA RUN SIZE — a run passed.
 verdict_record() {
   local f
   [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 0
   f=$(verdict_file "$1" "$2")
   mkdir -p "$(dirname "$f")"
-  printf 'run = %s\nkey = %s\nsize = %s\nended = %s\nfrom = %s\n' "$3" "$(verdict_key "$1")" "${4:--}" \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" >"$f.new.$$" && mv -f "$f.new.$$" "$f"
+  printf 'run = %s\nkey = %s\nsize = %s\nended = %s\nfrom = %s\nimage = %s\n' "$3" "$(verdict_key "$1")" "${4:--}" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(cat "$STATE/images/$PROJECT" 2>/dev/null || echo -)" >"$f.new.$$" && mv -f "$f.new.$$" "$f"
 }
 
 # ---- one run per stage and commit while it is going --------------------------------------
@@ -495,7 +518,7 @@ keep_run() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves failed=0 first_rc=0 submitted started larger shards base known sentinels group by f jobs
+  local ref dir sha stage label cpus mem id rc picked order wave waves why failed=0 first_rc=0 submitted started larger shards base known sentinels group by f jobs
   local -A passes=() passed_as=() passed_size=()
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
@@ -544,6 +567,8 @@ cmd_test_run() {
         done
         continue
       fi
+      why=$(verdict_not_reused "$stage" "$sha")
+      [ -z "$why" ] || say "stage $stage of $(printf '%s' "$sha" | cut -c1-12) passed before, and that verdict is not reused: $why"
       picked=$(pick_size "$stage") || exit 1
       read -r label cpus mem <<<"$picked"
       { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
