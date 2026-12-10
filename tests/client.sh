@@ -162,9 +162,13 @@ rm -f "$CO/.changed"
 # A limit on the runs one client may have at once. The cluster is replaced by a kubectl that
 # answers with as many active runs as the file says.
 mkdir -p "$T/fake-bin"
+# One line per active job, group|name, as the real query prints them: N runs of one job each, or
+# the lines of a file when the test writes them (a run cut into shards).
 cat >"$T/fake-bin/kubectl" <<F
 #!/bin/sh
-head -c "\$(cat "$T/active-runs")" /dev/zero | tr '\\0' x
+echo "\$*" >"$T/kubectl-args"
+if [ -f "$T/active-jobs" ]; then cat "$T/active-jobs"; exit 0; fi
+i=0; while [ "\$i" -lt "\$(cat "$T/active-runs")" ]; do i=\$((i + 1)); echo "|unit-\$i"; done
 F
 chmod +x "$T/fake-bin/kubectl"
 echo cluster >"$T/state/kubeconfig"
@@ -182,6 +186,16 @@ expect 0 '^usable$' 'a client at its limit can still ask what is there' limited 
 echo 1 >"$T/active-runs"
 expect 0 'kind: Job' 'below the limit the run is accepted' limited run unit --dry-run
 expect 0 'lab-client  *ssh-ed25519  *1  *2  ' 'client-list shows the runs now and the limit' env PATH="$T/fake-bin:$PATH" make -s client-list
+grep -q 'primary-facilitator/client=lab-client,primary-facilitator/part=run' "$T/kubectl-args" || fail "client-list counts what is not a run (a kept stack): $(cat "$T/kubectl-args")"
+ok 'client-list counts runs, not a stack the client keeps'
+# One run cut into four shards, three of them still going, beside one run of one job: two runs.
+printf 'unit-a-1|unit-a-1-s1\nunit-a-1|unit-a-1-s2\nunit-a-1|unit-a-1-s4\n|lint-b-2\n' >"$T/active-jobs"
+expect 0 'lab-client  *ssh-ed25519  *2  *2  ' 'client-list counts a run cut into shards once' env PATH="$T/fake-bin:$PATH" make -s client-list
+expect 94 'already has 2 run(s) on the cluster and its limit is 2' 'the limit counts a run cut into shards once' limited run unit --dry-run
+grep -q 'primary-facilitator/part=run' "$T/kubectl-args" || fail "the limit counts what is not a run (a kept stack)"
+printf 'unit-a-1|unit-a-1-s1\nunit-a-1|unit-a-1-s2\nunit-a-1|unit-a-1-s3\nunit-a-1|unit-a-1-s4\n' >"$T/active-jobs"
+expect 0 'kind: Job' 'one run of four shards is one run under a limit of two' limited run unit --dry-run
+rm -f "$T/active-jobs" "$T/kubectl-args"
 expect 0 'no limit on runs at once' 'MAX_RUNS=0 takes the limit away' make -s client-limit NAME=lab-client MAX_RUNS=0
 sed -i.bak 's/^client_max_runs = .*/client_max_runs = 1/' "$T/cluster.conf"
 expect 0 'kind: Job' "a client's own 0 wins over the default for all" limited run unit --dry-run

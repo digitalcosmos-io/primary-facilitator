@@ -53,6 +53,17 @@ cmd_client_add() {
   say "On that machine: make client-check"
 }
 
+# client_runs NAME — how many runs the client has working or waiting for a node. A run is one
+# job, or the shards of one (their group): counting jobs made one run cut into four count as up
+# to four against the client's limit. A stack the client keeps is not a run. Fails when the
+# cluster does not answer. The same count as client_runs in bin/primary-facilitator.
+client_runs() {
+  local active
+  active=$(kc --request-timeout=5s get jobs -A -l "$LABEL/client=$1,$LABEL/part=run" \
+    -o jsonpath='{range .items[?(@.status.active)]}{.metadata.labels.primary-facilitator/group}{"|"}{.metadata.name}{"\n"}{end}' 2>/dev/null) || return 1
+  printf '%s\n' "$active" | awk -F'|' 'NF == 2 { k = ($1 != "" ? $1 : $2); if (!(k in seen)) { seen[k] = 1; n++ } } END { print n + 0 }'
+}
+
 cmd_client_list() {
   if dry; then plan @local "read-only: the client lines of $AUTHORIZED"; return; fi
   printf '%-20s %-14s %-5s %-14s %s\n' CLIENT KEY RUNS LIMIT PROJECTS_SENT
@@ -62,7 +73,7 @@ cmd_client_list() {
     sent=$(for d in "$STATE"/sources/*/; do [ -d "$d.git" ] || continue; if git -C "$d" rev-parse -q --verify "refs/primary-facilitator/$name" >/dev/null 2>&1; then basename "$d"; fi; done | tr '\n' ' ')
     # Runs of this client that are working or waiting for a node; "-" when no cluster answers.
     runs=-
-    [ ! -f "$KUBECONFIG_FILE" ] || runs=$(kc --request-timeout=5s get jobs -A -l "$LABEL/client=$name" -o jsonpath='{range .items[?(@.status.active)]}x{end}' 2>/dev/null | wc -c || echo -)
+    [ ! -f "$KUBECONFIG_FILE" ] || runs=$(client_runs "$name") || runs=-
     printf '%-20s %-14s %-5s %-14s %s\n' "$name" "$kind" "$runs" "$(limit_of "$name")" "${sent:--}"
   done < <(awk -v m="$MARK:" '{ n = $NF } index(n, m) == 1 { for (i = 1; i <= NF; i++) if ($i ~ /^(ssh-|ecdsa-)/) k = $i; print k, substr(n, length(m) + 1) }' "$AUTHORIZED")
 }

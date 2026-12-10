@@ -88,7 +88,7 @@ cd ~/src/example-project && primary-facilitator discover
 | On the primary | |
 |---|---|
 | `make client-list` | the clients, the runs each has now, its limit, and the projects each has sent a commit of |
-| `make client-limit NAME=lab-client MAX_RUNS=2` | at most two runs of this client at once, working or waiting for a node; `0` is no limit |
+| `make client-limit NAME=lab-client MAX_RUNS=2` | at most two runs of this client at once, working or waiting for a node; `0` is no limit. A run cut into shards is one run, and a stack the client keeps is none |
 | `make client-remove NAME=lab-client` | take the access away; runs it started finish; the commits it sent are no longer kept (git drops them after its usual two weeks, so a run still waiting can fetch its commit) |
 | `make test-status` | column FROM says which client started a run |
 

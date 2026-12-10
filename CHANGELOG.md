@@ -7,6 +7,11 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A client's runs are counted as runs.** `make client-list` and a client's limit
+  (`client-limit`, `client_max_runs`) counted the client's active jobs: one run cut into four
+  shards was up to four runs, and a stack the client kept was one more for as long as it was
+  kept. A run is now one job or the shards of one, and a stack is not a run. *Consuming
+  projects: nothing to change; a client near its limit may now be let in where it was refused.*
 - **A run that does not reuse a pass says why.** The record showed the same stage of the same
   commit passing two and three times after verdict reuse existed, with nothing to tell a new
   runner image from `--fresh` or a lost log. A run started although a pass is kept now says so
