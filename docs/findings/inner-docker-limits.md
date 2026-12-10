@@ -83,8 +83,11 @@ counted one OOM kill, so the limit that acted was the pod's.
 
 ## Open
 
-- **Sizes chosen from what was measured.** `inner used:` is recorded per run; a stage's sizes are
-  still written by hand. Runs measured before this change may show more than the share.
+- **Sizes chosen from what was measured.** `inner used:` is recorded per run, and the summary of
+  `project-benchmark` suggests a size from the measured runs alone (0.2.4); a stage's sizes are
+  still written by hand. Runs measured before this change may show more than the share. Until
+  0.2.4 the record kept the runner's reservation alone, the daemon being a sidecar listed with
+  the init containers: 0.8 CPU and 2 GiB recorded for a pod that reserved 4 CPU and 10 GiB.
 - **The CPU of the stage's containers has no ceiling,** only a share, as for the runner: idle
   CPU on a node is still used.
 - **Other clusters.** On one whose privileged containers get a private cgroup namespace,

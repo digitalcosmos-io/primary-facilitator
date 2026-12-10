@@ -167,6 +167,15 @@ make project-benchmark           # on the primary, PROJECT=… when there are se
 | `runs.tsv` | one line per finished run, however many places followed it: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked |
 | `summary.txt` | per stage, size and node: runs, passed, median / fastest / slowest, reserved against used; under `Sizes worth a look`, a size that reserves over twice the memory its runs peaked at (never one that ran out of memory) or whose runs used under half its CPUs; the last fifteen runs; the machines as `make node-benchmark` measured them |
 
+For a stage that starts its own containers, `CPU and memory reserved` is the whole pod's: the
+runner and its Docker daemon. Runs recorded before 0.2.4 hold the runner's share alone (met:
+0.8 CPU and 2 GiB for a pod that reserved 4 CPU and 10 GiB); the `RESERVED` and `RESERV_MB`
+columns, taken from a group's last run, are right again after its next run. A run whose
+containers were not measured (marked `inner` in the last column, or, before that mark existed, any run
+of such a stage) is left out of `USED_CPUS` and `PEAK_MB` when its group has measured runs, and
+`Read with care` says how many; a stage is known to start containers from the profile here or
+from any of its runs, since a stage a client's manifest brings is not in the profile.
+
 A record from before a run was recorded once may hold a run twice, once per `wait` that followed
 it (seen with a run followed from the primary and from a client: counted as two runs, and
 `mv: cannot stat …summary.txt.new` at the end of one log). To drop the repeats, on the primary:

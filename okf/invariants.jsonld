@@ -394,7 +394,7 @@
    "@id": "primary-facilitator:RunsLeaveMeasurements",
    "@type": "okf:Invariant",
    "label": "Every finished run leaves its measurements in the project's record",
-   "rule": "A run that ends with a pod (passed, failed, out of memory, no verdict) appends one line to config/local/state/benchmarks/<project>/runs.tsv and the summary beside it is rewritten. The record is text, local to the primary, never in the tree, and is read through primary-facilitator benchmark; a failure to record never changes a run's verdict.",
+   "rule": "A run that ends with a pod (passed, failed, out of memory, no verdict) appends one line to config/local/state/benchmarks/<project>/runs.tsv, with what its whole pod reserved (containers and sidecars), and the summary beside it is rewritten; a size is suggested only from runs whose own containers were measured. The record is text, local to the primary, never in the tree, and is read through primary-facilitator benchmark; a failure to record never changes a run's verdict.",
    "rationale": "Sizes and the division of stages are decided by agents over many sessions; without a kept record each session measures again or guesses.",
    "mechanism": "test + code",
    "enforcedBy": [
