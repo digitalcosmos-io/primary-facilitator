@@ -232,6 +232,16 @@
    "source": "docs/findings/stack-sizing.md"
   },
   {
+   "@id": "primary-facilitator:FindingInnerDockerLimits",
+   "@type": "okf:Entity",
+   "label": "inner-docker-limits.md",
+   "kind": "document",
+   "path": "docs/findings/inner-docker-limits.md",
+   "description": "A stage's own containers ran outside its pod's limits on k3s; how the job's Docker daemon now keeps them under the pod, and what that changes for a project.",
+   "subsystem": "primary-facilitator:StageSizing",
+   "source": "docs/findings/inner-docker-limits.md"
+  },
+  {
    "@id": "primary-facilitator:FindingConsumerAdoption",
    "@type": "okf:Entity",
    "label": "consumer-adoption.md",
