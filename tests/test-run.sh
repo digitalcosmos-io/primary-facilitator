@@ -406,5 +406,11 @@ mkdir "$B/.recording"
 record "$facts" unit-yyy-8 2 || fail "a mark left by a killed follower stopped the next one"
 grep -q 'unit-yyy-8	.*	exit-2	' "$B/runs.tsv" && [ ! -e "$B/.recording" ] || fail "a mark left by a killed follower was not passed and removed"
 ok 'a mark left by a follower that was killed is passed and removed'
+# Two followers that end together: the lock must hold (a mkdir lock did not, under uutils).
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+  record "$facts" "unit-par-$i" 0 & record "$facts" "unit-par-$i" 0 & wait
+done
+[ "$(grep -c 'unit-par-' "$B/runs.tsv")" = 12 ] || fail "two followers ending at once recorded a run twice ($(grep -c 'unit-par-' "$B/runs.tsv") lines for 12 runs)"
+ok 'two followers ending at the same moment record the run once'
 rm -rf "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
 printf 'all %d checks passed\n' "$n"

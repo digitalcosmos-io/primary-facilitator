@@ -7,6 +7,13 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A run followed from two places is recorded once again.** Followers took turns by making a
+  directory, and the `mkdir` of uutils, the default on Ubuntu 26.04, told two at once that each
+  had made it (met: six runs in one project's record twice, at the same second; 47 of 100
+  concurrent attempts both succeeded, against none for the system call). They now take turns
+  with `flock`, which a killed follower lets go of by exiting; without `flock` the directory is
+  still used. *Consuming projects: nothing to change. Operators: rows already doubled stay
+  until removed by hand (see runbook 06).*
 - **The primary can take test jobs, after the test nodes: `primary_schedulable = 1`.** The
   setting existed but only dropped the taint from the configuration: jobs were still held to
   `role=test`, sizes were chosen from the test nodes alone, and k3s kept the taint the node was

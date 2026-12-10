@@ -114,6 +114,19 @@ stage A, "Expect some checks to fail".
 `make node-check NODE=<name>`. If it answers: on the machine, `sudo systemctl restart k3s-agent`
 and `sudo journalctl -u k3s-agent`. If it does not: runbook 2, "A machine is dead or unreachable".
 
+## A run is in the benchmark record twice
+
+Two followers of one run (a client waiting and the primary's own follower) each wrote its line:
+before the record took turns with `flock`, the `mkdir` of uutils (Ubuntu 26.04) let both in.
+New runs are written once. To drop the doubled lines already there, keeping the first of each:
+
+```
+f=config/local/state/benchmarks/<project>/runs.tsv
+cp "$f" "$f.bak" && awk -F'\t' 'NR == 1 || !seen[$2]++' "$f.bak" >"$f"
+```
+
+The summary is written again with the next run, or now with `make project-benchmark`.
+
 ## A command printed nothing useful
 
 Run it again with `DRY_RUN=1` to see what it would do, and `make help` for what exists.
