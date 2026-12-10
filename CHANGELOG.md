@@ -7,6 +7,11 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **Two requests taking over an abandoned pipeline at once no longer both take it.** Each found
+  the claim abandoned, removed it and made its own, and one could remove the claim the other had
+  just made: the loser ended with `mv: cannot stat …/info.new` instead of naming who holds the
+  pipeline (seen as a test that failed one run in two or three). Taking the claim is now one
+  request at a time on the primary (`flock`, util-linux). *Consuming projects: nothing to change.*
 - **A stage's own containers are held to its job's limits.** With `inner_docker = 1` the
   containers a stage started ran outside its pod's cgroup, so a node reserved below its size
   could run far above it, unseen by Kubernetes. The job's Docker daemon now starts them under the

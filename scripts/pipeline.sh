@@ -254,11 +254,16 @@ ago() {
   if [ "$s" -ge 3600 ]; then printf '%dh%02dm' $((s / 3600)) $((s % 3600 / 60)); elif [ "$s" -ge 60 ]; then printf '%dm%02ds' $((s / 60)) $((s % 60)); else printf '%ds' "$s"; fi
 }
 
-# claim_take SHA TAG RECORD — or die saying who holds the pipeline.
+# claim_take SHA TAG RECORD — or die saying who holds the pipeline. One request at a time judges
+# and takes the claim: two that both found it abandoned each removed it and made their own, and
+# one removed the claim the other had just made (met: the losing request ended with "mv: cannot
+# stat …/info.new" instead of naming who holds the pipeline). The lock is let go before the run
+# is started, so the run does not hold it; a request that dies lets it go by exiting.
 claim_take() {
   local dir
   dir=$(claim_dir)
   mkdir -p "$PIPELINES"
+  if have flock; then exec 8>"$PIPELINES/$NAME.claim-lock"; flock 8; fi
   case $(claim_state) in
     running) die "$NAME is taken: $(claim_who). One commit at a time: make pipeline-status, pipeline-cancel NAME=$NAME" ;;
     kept) die "$NAME holds a stack that was kept (KEEP=1): $(claim_who). Give it back first: make pipeline-release NAME=$NAME" ;;
@@ -269,6 +274,7 @@ claim_take() {
   mkdir "$dir" 2>/dev/null || die "$NAME was taken this moment by another request: make pipeline-status"
   printf 'commit = %s\ntag = %s\nclient = %s\nsince = %s\nstep = starting\nrecord = %s\npid =\n' \
     "$1" "$2" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date +%s)" "$3" >"$dir/info.new" && mv -f "$dir/info.new" "$dir/info"
+  exec 8>&-
 }
 
 # pipeline_nodes — the nodes of this pipeline's division.
@@ -847,7 +853,7 @@ cmd_pipeline_remove() {
     open_nodes
     tf destroy -input=false -auto-approve -state="$state" -var-file="$vars"
   fi
-  rm -rf "$PIPELINE_CONF" "$vars" "$state" "$state.backup" "${PIPELINES:?}/$NAME" "${PIPELINES:?}/$NAME.claim"
+  rm -rf "$PIPELINE_CONF" "$vars" "$state" "$state.backup" "${PIPELINES:?}/$NAME" "${PIPELINES:?}/$NAME.claim" "${PIPELINES:?}/$NAME.claim-lock"
   [ -n "$(PROJECT=$PROJECT project_pipelines)" ] || [ -z "$(waiting_requests "$PROJECT")" ] || warn "requests of $PROJECT still wait and no pipeline of it is left: make pipeline-status"
   say "removed $NAME"
 }
