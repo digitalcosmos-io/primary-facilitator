@@ -42,7 +42,10 @@ every shard run to its end, for every failure of the suite in one run.
 `[<run>] verdict reused: …`, exits 0 at once and takes no node; `--json` carries
 `"reused": true` and the earlier run's id, and `primary-facilitator logs <run>` is its log. It holds
 while the runner image and the stage are as they were and the log is kept, so a rebuilt image
-or an edited stage runs again by itself. A red stage always runs again. To insist:
+or an edited stage runs again by itself; the run then says so before it starts, `stage <stage>
+of <commit> passed before, and that verdict is not reused: …`, with the reason (the runner image
+it was reached with and this one's, a changed stage, `--fresh`, `verdict_reuse = off`, a log no
+longer kept). A red stage always runs again. To insist:
 
 ```sh
 primary-facilitator run <stage> --fresh            # a new run although one passed (FRESH=1 with make test-run)

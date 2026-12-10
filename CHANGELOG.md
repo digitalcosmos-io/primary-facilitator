@@ -7,6 +7,11 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A run that does not reuse a pass says why.** The record showed the same stage of the same
+  commit passing two and three times after verdict reuse existed, with nothing to tell a new
+  runner image from `--fresh` or a lost log. A run started although a pass is kept now says so
+  first, with the reason; a verdict keeps the runner image it was reached with. *Consuming
+  projects: nothing to change.*
 - **The primary keeps every run it submits.** A run asked for from a client was followed only
   inside that client's SSH session: when the connection dropped, a run that passed left no
   verdict, and its shards' logs went with the pods a day later. The primary now starts a

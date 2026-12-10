@@ -178,17 +178,32 @@ printf 'run = unit-abc1234-0a0b0c\nkey = %s\nsize = small\nended = 2026-01-01T10
 expect 0 'verdict reused: stage unit of .* passed on 2026-01-01T10:00:00Z (asked for by lab-client)' 'a stage that passed for the commit is answered from that run, and nothing is started' make -s test-run STAGE=unit
 expect 0 'nothing (wave 1 of 1): stage unit .* passed as run unit-abc1234-0a0b0c' 'test-run DRY_RUN says that it would start nothing' make -s test-run DRY_RUN=1 STAGE=unit
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'FRESH=1 asks for a new run' make -s test-run DRY_RUN=1 STAGE=unit FRESH=1
+grep -q 'passed before, and that verdict is not reused: a new run was asked for (FRESH=1, --fresh) (run unit-abc1234-0a0b0c, 2026-01-01T10:00:00Z)' "$OUT" || fail "a run started beside a pass does not say why"
+ok 'a run started beside a pass says why: --fresh'
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'verdict_reuse = off runs the stage again' make -s test-run DRY_RUN=1 STAGE=unit VERDICT_REUSE=off
+grep -q 'not reused: verdict_reuse = off' "$OUT" || fail "a run started because reuse is off does not say so"
+ok '... and verdict_reuse = off'
 expect fail 'verdict_reuse must be passed or off' 'an unknown verdict_reuse is refused' make -s test-run DRY_RUN=1 STAGE=unit VERDICT_REUSE=sometimes
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'the stages of a pipeline run are never answered from an earlier verdict' env PRIMARY_FACILITATOR_PIPELINE=pipeline-1 make -s test-run DRY_RUN=1 STAGE=unit
+! grep -q 'not reused' "$OUT" || fail "a pipeline's run, which never reuses, says why it did not"
+ok "a pipeline's run, which never reuses a verdict, does not say so every time"
 sed -i.bak 's/^key = .*/key = 1/' "$V/$SHA"
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'a verdict reached with another image or another stage does not answer' make -s test-run DRY_RUN=1 STAGE=unit
-mv "$V/$SHA.bak" "$V/$SHA"
+grep -q 'not reused: the runner image or the stage changed since (which, a verdict this old does not say)' "$OUT" || fail "a verdict from before the image was kept does not say what may have changed"
+printf 'image = primary-facilitator/example-project-runner:old999\n' >>"$V/$SHA"
+expect 0 'not reused: it was reached with runner image old999, and this run uses abc123' 'a verdict reached with another runner image names both' make -s test-run DRY_RUN=1 STAGE=unit
+sed -i.bak2 's/^image = .*/image = primary-facilitator\/example-project-runner:abc123/' "$V/$SHA"
+expect 0 "not reused: the stage's command, shards or inner_docker changed in the profile since" 'the same image and another key: the stage changed' make -s test-run DRY_RUN=1 STAGE=unit
+mv "$V/$SHA.bak" "$V/$SHA"; rm -f "$V/$SHA.bak2"
 rm "$R/unit-abc1234-0a0b0c.log"
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'nor one whose log is no longer kept' make -s test-run DRY_RUN=1 STAGE=unit
+grep -q 'not reused: its log is no longer kept on the primary' "$OUT" || fail "a verdict whose log is gone does not say so"
+ok '... and a verdict whose log is gone'
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'another commit'
 : >"$R/unit-abc1234-0a0b0c.log"
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'another commit is another question' make -s test-run DRY_RUN=1 STAGE=unit
+! grep -q 'not reused' "$OUT" || fail "a commit that never passed is said to have"
+ok 'a commit with no pass says nothing of one'
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts"
 
 # A run that was submitted and left is followed with test-wait: it must end with the run's own
