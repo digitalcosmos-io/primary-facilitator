@@ -88,6 +88,45 @@ primary_takes() {
   [ "$(pget "stage.$1.inner_docker")" != 1 ] || [ "$(setting PRIMARY_PRIVILEGED_JOBS primary_privileged_jobs 0)" = 1 ]
 }
 
+# primary_node — the name of the node that is this primary, when it takes test jobs; nothing
+# otherwise. PRIMARY_FACILITATOR_PRIMARY_NODE names it without a cluster, for tests.
+primary_node() {
+  [ "$(setting PRIMARY_SCHEDULABLE primary_schedulable 0)" = 1 ] || return 0
+  if [ -n "${PRIMARY_FACILITATOR_PRIMARY_NODE:-}" ]; then printf '%s\n' "$PRIMARY_FACILITATOR_PRIMARY_NODE"; return; fi
+  [ -f "$KUBECONFIG_FILE" ] || return 0
+  kc get nodes -l "$LABEL/role=primary" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true
+}
+
+# primary_among NODES — primary_node, when it is one of NODES (lines of node_capacity); nothing
+# when it is not: a primary still closed to test jobs is listed nowhere and takes nothing.
+primary_among() {
+  local p
+  p=$(primary_node)
+  [ -z "$p" ] || printf '%s\n' "$1" | awk -v p="$p" '$1 == p { print p; exit }'
+}
+
+# stage_nodes STAGE NODES PRIMARY — NODES (lines of node_capacity) as a run of the stage sees
+# them: without the node PRIMARY when the stage may not run there (primary_takes).
+stage_nodes() {
+  if [ -z "$3" ] || primary_takes "$1"; then printf '%s\n' "$2"; else printf '%s\n' "$2" | awk -v p="$3" '$1 != p'; fi
+}
+
+# stage_never_on STAGE NODES PRIMARY — one line per node of NODES that no run of the stage can
+# ever go to, and why: "<node> primary" (the primary is closed to this stage) or "<node> size"
+# (the stage's smallest size is more than the node offers when nothing runs on it). Capacity
+# that stands idle while runs of the stage wait is one of these.
+stage_never_on() {
+  local sizes closed=$3 label cpus mem
+  ! primary_takes "$1" || closed=''
+  # "millicpu:Mi" per size, on one line: not every awk takes a newline in a -v value.
+  sizes=$(stage_sizes "$1" | while read -r label cpus mem; do printf '%s:%s ' "$(to_millicpu "$cpus")" "$(to_mi "$mem")"; done)
+  printf '%s\n' "$2" | awk -v closed="$closed" -v sizes="$sizes" '
+    BEGIN { n = split(sizes, s, " ") }
+    NF == 0 { next }
+    $1 == closed { print $1, "primary"; next }
+    { ok = 0; for (i = 1; i <= n; i++) { split(s[i], f, ":"); if ($2 >= f[1] + 0 && $3 >= f[2] + 0) ok = 1 } if (!ok) print $1, "size" }'
+}
+
 # node_capacity — one line per node that takes test jobs: name allocatable_millicpu allocatable_Mi
 # free_millicpu free_Mi (free = allocatable minus what running pods have requested). The test nodes,
 # and the primary too when primary_schedulable = 1: its allocatable is then what is left after

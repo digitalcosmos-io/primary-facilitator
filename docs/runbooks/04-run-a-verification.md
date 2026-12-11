@@ -12,6 +12,13 @@ primary-facilitator capacity     # free per machine; per stage: the size it woul
 
 "would queue" means nothing is free for that stage: starting more runs of it gains nothing.
 
+`<stage> never runs on <node>: …` names capacity that stage leaves idle whatever is free. When
+its smallest size is more than the node offers, runs of it wait while that node has nothing to
+do: give the stage a size that fits the node (`stage.<name>.size.<label>.*`, from what
+`primary-facilitator benchmark` shows its runs used), or cut it into `stage.<name>.shards`. When
+the node is the primary and the stage starts containers, it is the operator's setting
+(`primary_privileged_jobs`, runbook 2). `primary-facilitator project audit` warns of the first.
+
 ## Start a run
 
 ```sh
