@@ -7,6 +7,13 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A run is followed through a break in the cluster's answers.** A follower read any failed
+  question to the cluster as the pod gone (met: `make cluster-init` restarted k3s on the primary
+  for under a minute, and two runs that went on to pass were ended by their followers with
+  `pod gone`, exit 93, and never recorded). Now only the cluster's own "not found" ends a run as
+  gone; while it does not answer the run is waited for, up to half an hour, and a stage still
+  running when it answers again has its log followed on from where it stopped. *Consuming
+  projects: nothing to change. Operators: such a run can be taken up with `make test-wait`.*
 - **A run followed from two places is recorded once again.** Followers took turns by making a
   directory, and the `mkdir` of uutils, the default on Ubuntu 26.04, told two at once that each
   had made it (met: six runs in one project's record twice, at the same second; 47 of 100

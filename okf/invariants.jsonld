@@ -163,7 +163,7 @@
    "@id": "primary-facilitator:PrimaryKeepsEveryRun",
    "@type": "okf:Invariant",
    "label": "The primary follows every run it submits, whoever asked for it",
-   "rule": "Each run submitted outside a pipeline gets a follower started by the primary with setsid, detached from the caller's session: it saves the run's logs and records a pass as the verdict of that stage and commit. Two followers record a run once: they take turns with flock, never with mkdir, which uutils (Ubuntu 26.04) does not make atomic. A pipeline's runs are left to the pipeline run.",
+   "rule": "Each run submitted outside a pipeline gets a follower started by the primary with setsid, detached from the caller's session: it saves the run's logs and records a pass as the verdict of that stage and commit. Two followers record a run once: they take turns with flock, never with mkdir, which uutils (Ubuntu 26.04) does not make atomic. A pipeline's runs are left to the pipeline run. A follower ends a run as gone only when the cluster answers that it is not found; while the cluster does not answer it waits, up to half an hour, and follows the log on.",
    "rationale": "A client's command follows its run inside the client's SSH session; when the connection dropped, a run that passed had nobody to record it, its verdict was missing and its shards' logs went with the pods a day later.",
    "mechanism": "test",
    "enforcedBy": [
