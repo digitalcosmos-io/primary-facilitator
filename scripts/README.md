@@ -14,6 +14,8 @@ pipeline.sh       pipeline-*: divide a stack among nodes, apply, render; one com
                   a run of the primary; the claim on a pipeline; the queue of a project (request);
                   status, wait, logs, cancel, release
 pipeline-plan.py  the division dialog behind pipeline-plan
+queue.py          the queue in plain words: each waiting run's place, what it waits behind, where and
+                  when it is expected, the nodes it can never go to (queue, test-queue, a follower)
 client.sh         client-*: operator machines that use the cluster through the primary: add, limit,
                   list, remove (on the primary); init, check, leave (on the operator machine)
 session.sh        session-*: agent sessions in tmux that outlive a terminal

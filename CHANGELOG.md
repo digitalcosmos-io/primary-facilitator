@@ -8,7 +8,7 @@ project written against the old one would break; it is stated with each version.
 First usable shape, exercised on one lab of a primary and four machines.
 
 - **A client's questions about runs are answered wherever its checkout has moved to.** `status`,
-  `logs`, `wait`, `cancel` and `benchmark` carry no commit to the primary, and the primary
+  `queue`, `logs`, `wait`, `cancel` and `benchmark` carry no commit to the primary, and the primary
   refused them unless it held the commit the client's checkout was at: after every new commit or
   pull, until the next `run` or `discover` (met: a run submitted from a client, its checkout
   pulled a moment later, and `cancel`, `wait` and `status` each answered `commit … has not
@@ -19,6 +19,37 @@ First usable shape, exercised on one lab of a primary and four machines.
   traceback when no client ever sent it. *Consuming projects: nothing to change; the fix is on
   the primary, so it holds once the primary has it, whatever the client has.*
 
+- **Mirrored images are put back after the cluster is formed again.** `cluster-destroy` removes
+  the registry's data with k3s, and its DRY_RUN did not say so; a cluster formed again started
+  with an empty registry, and a stage whose bases had been mirrored built them again in every
+  run (met: 155 to 5654 seconds a run, for days). `image-mirror` now writes down what it mirrored
+  (`config/local/state/mirrors/<project>`, kept by `primary-backup`), `make image-mirror AGAIN=1`
+  puts every one back from this machine's copies and names any no longer there, and
+  `cluster-destroy` says what it removes and what to run after. *Operator: after a re-form or
+  a move of the primary, `make image-mirror AGAIN=1 PROJECT=…`.*
+- **The queue in plain words, and what each run used.** A run that waited said only the
+  scheduler's `0/3 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match Pod's node
+  affinity/selector, 2 Insufficient memory` (met: a run waited 87 minutes with no word of what
+  for). `primary-facilitator queue` (capability `queue`; read only, served to clients) and `make
+  test-queue` now say, for each run that waits, its place, the nodes it can never go to and why,
+  what it waits behind and about how long, and the node and time it is expected at, from the
+  usual time of each stage's recorded runs; a follower says the same on an `in the queue:`
+  line. `status` gives a run that ended what it used beside what it reserved, and `status
+  --json` the figures as `used`. The runner now also measures the time the stage's containers
+  and itself were held back by CPU limits (`throttled_seconds`, from the job's Docker daemon),
+  kept in the record's new last column `throttled_s`; a record from before gains the column.
+  *Operator: `make image-build image-push PROJECT=…` takes the new runner into use (verdicts of
+  the old runner are then not reused). Consuming projects: nothing to change; a project that
+  sizes its stages may read `used` instead of asking for the figures.*
+- **A run the cluster no longer has is answered, never "no run here".** `wait` on a run whose
+  job was gone (removed a day after it ended, or cancelled while it waited) said `no run <id>
+  here` and failed, which a client read as a red check on a change that was fine (met: two runs
+  cancelled while they waited, before a cancel was marked). It now answers from what the primary
+  kept: the cancel mark (130), the run's record (its own code), the last line of its kept log;
+  with none of these, 93, no verdict, with the reason. The container report of a red stage also
+  says that `exit=137` without `oom_killed` is most often the stage's own teardown, not the
+  cause (met: Postgres containers taken for the cause when the stage had given up on them).
+  *Consuming projects: nothing to change.*
 - **A cancelled run is cancelled, not failed.** `cancel` deleted the job and left nothing behind,
   so whoever followed the run saw what the deletion did to it: a runner killed at the end of its
   grace period (exit 137), or a job gone (exit 93), and the record counted the killed one among

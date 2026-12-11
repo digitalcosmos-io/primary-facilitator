@@ -211,7 +211,9 @@ was recorded have no usage. The files are plain text and yours: delete `runs.tsv
 ## Find a run again
 
 ```sh
-primary-facilitator status            # runs of this project: stage, size, state, machine, seconds
+primary-facilitator status            # runs of this project: stage, size, state, machine, seconds; for one that
+                                      # ended, what it used (CPU seconds, memory peak, time held back by CPU limits)
+primary-facilitator queue             # each run that waits: its place, what it waits behind, where and when
 primary-facilitator logs <run id>     # the full log: from the pod, or the copy kept on the primary once it is gone
 primary-facilitator wait <run id>     # follow a detached or interrupted run to its verdict; exits with its code
 primary-facilitator cancel <run id>    # whoever follows the run then reports it CANCELLED, exit 130
@@ -219,3 +221,6 @@ make test-queue      # across projects: free capacity, running / pending, why a 
 ```
 
 Logs are kept under `config/local/state/runs/<project>/`. Pods are removed a day after a run.
+`wait` on a run the cluster no longer has answers from what the primary kept: the cancel mark
+(130), the run's record (its own code: `ended at …, passed`), the last line of its kept log; with
+none of these, 93 and `the primary kept no end of it`, which is no verdict on the code.

@@ -457,7 +457,7 @@ cmd_cluster_destroy() {
     done 3<<<"$sel"
   fi
   if dry; then
-    plan @local "sudo /usr/local/bin/k3s-uninstall.sh   (only if this tool installed it); rm $KUBECONFIG_FILE"
+    plan @local "sudo /usr/local/bin/k3s-uninstall.sh   (only if this tool installed it); sudo rm -rf $REGISTRY_DATA   (the registry's images: runner images are built again, mirrored ones put back with make image-mirror AGAIN=1); rm $KUBECONFIG_FILE"
     return
   fi
   if grep -qs "$MARKER" "$K3S_CONFIG"; then
@@ -469,6 +469,10 @@ cmd_cluster_destroy() {
   fi
   rm -f "$KUBECONFIG_FILE" "$STATE/primary" "$STATE/k3s-version"
   say "cluster removed; nodes stay enrolled (make node-forget NODE=… removes access)"
+  # The registry went with it: say what to put back once a cluster is formed again.
+  if ls "$STATE"/mirrors/* >/dev/null 2>&1; then
+    say "the registry's images went with it; after cluster-init and cluster-registry, for each project: make image-build image-push PROJECT=…, and make image-mirror AGAIN=1 PROJECT=… for $(cd "$STATE/mirrors" && ls | tr '\n' ' ')"
+  fi
 }
 
 # ---------------------------------------------------------------- upgrade

@@ -43,7 +43,7 @@ changed, submits the job and streams the log and the exit code back. On the clie
 project's helper and `make` targets are unchanged: the same command, the same exit codes.
 
 The commit is pushed with `discover`, `capacity`, `run`, `stack` and `pipeline request`. A
-question about runs (`status`, `logs`, `wait`, `cancel`, `benchmark`, `pipeline status`) sends
+question about runs (`status`, `queue`, `logs`, `wait`, `cancel`, `benchmark`, `pipeline status`) sends
 none: the primary answers it with the project as the commit this client last sent describes it,
 so a run can be followed or stopped after the checkout has moved to another commit.
 
@@ -185,7 +185,7 @@ old cluster; images are rebuilt from the profiles.
 | 3 | new primary | clone this repository, copy the archive over by your own means (it holds keys) |
 | 4 | new primary | `make primary-restore FROM=<archive>` — configuration, fleet key, profiles, secrets, pipelines; not the old cluster's credentials |
 | 5 | new primary | `make primary-init`, `make primary-check`, `make node-check` |
-| 6 | new primary | `make cluster-init`, `make cluster-join`, `make cluster-registry`, `make primary-install-cli` |
+| 6 | new primary | `make cluster-init`, `make cluster-join`, `make cluster-registry`, `make primary-install-cli`; per project `make image-build image-push PROJECT=…` and, for its images mirrored before, `make image-mirror AGAIN=1 PROJECT=…` (the images must be on this machine: build or copy them over first) |
 | 7 | new primary | `make client-add …` for each operator machine; `make pipeline-apply NAME=…` for each pipeline |
 | 8 | the old primary, now an operator machine | `make primary-uninstall-cli`, then `make client-init PRIMARY=<user>@<new primary>` |
 | 9 | optional: the old primary also lends capacity | on the new primary: `make node-add`, `make node-enroll`, `make cluster-join NODE=<it>`; when it leaves the desk: `make node-poweroff NODE=<it>` or simply unplug it, and `make node-resume NODE=<it>` when it is back |
@@ -204,6 +204,6 @@ SAME_MACHINE=1`.
 | `client … already has N run(s) on the cluster and its limit is N` | the client's limit | wait for a run to end, or on the primary `make client-limit NAME=… MAX_RUNS=…`; the helper has already run the stage locally |
 | `this project's pipeline_build would run on the primary itself, and the operator has not allowed that` | a pipeline request from a client for a project that builds images | on the primary, if you trust that machine with a shell there: `client_pipeline_build = 1` in `config/local/cluster.conf` |
 | `commit … was asked for by …; only that machine, or the operator on the primary, can stop it` | `pipeline cancel` from another client | ask them, or `make pipeline-cancel NAME=…` on the primary |
-| `commit … has not reached the primary` | `status`, `logs`, `wait`, `cancel` or `benchmark` before any `discover` or `run` of this project from this client; or `pipeline wait` / `pipeline cancel` for a commit never requested. (After a first `discover` or `run` these questions are answered wherever the checkout has moved to; a primary older than this fix refused them after every new commit or pull, and took `--ref <the commit that was sent>`.) | run `primary-facilitator discover` in the project once |
+| `commit … has not reached the primary` | `status`, `queue`, `logs`, `wait`, `cancel` or `benchmark` before any `discover` or `run` of this project from this client; or `pipeline wait` / `pipeline cancel` for a commit never requested. (After a first `discover` or `run` these questions are answered wherever the checkout has moved to; a primary older than this fix refused them after every new commit or pull, and took `--ref <the commit that was sent>`.) | run `primary-facilitator discover` in the project once |
 | A script that runs the command in the background stops silently when a key is pressed, or the next command of a script gets no input | a copy of the command older than this fix let its connection to the primary read the terminal | update the installation on the client (`git pull` in its clone); the command now gives that connection no input. In your own scripts, start background parts with `</dev/null` |
 | The first run from a client takes long | the whole history of the project is pushed once | later pushes send only new commits |

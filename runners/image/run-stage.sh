@@ -165,6 +165,22 @@ if [ -n "${DOCKER_HOST:-}" ]; then
     done
   ) &
   USAGE_PID=$!
+  # How long the stage's containers were held back by their CPU limits (throttled), from the
+  # daemon's own figures, which `docker stats` does not print: every 15 s, each container's
+  # running total; at the end, the last total of each one, summed. One line per sample:
+  # container, nanoseconds. A stage that sized its containers too small shows it here.
+  THROTTLE=$(mktemp)
+  (
+    while :; do
+      for c in $(docker ps -q --no-trunc 2>/dev/null); do
+        t=$(curl -s -m 5 --unix-socket "${DOCKER_HOST#unix://}" "http://docker/containers/$c/stats?stream=false&one-shot=true" 2>/dev/null \
+          | grep -o '"throttled_time":[0-9]*' | cut -d: -f2 | sort -n | tail -n 1)
+        [ -z "$t" ] || printf '%s %s\n' "$c" "$t" >>"$THROTTLE"
+      done
+      sleep 15
+    done
+  ) &
+  THROTTLE_PID=$!
 fi
 
 unset GIT_ASKPASS
@@ -174,13 +190,17 @@ rc=0
 bash -c "$PRIMARY_FACILITATOR_COMMAND" || rc=$?
 log "stage ${PRIMARY_FACILITATOR_STAGE:-?} finished with exit code $rc"
 if [ -n "${EVENTS_PID:-}" ]; then
-  kill "$EVENTS_PID" "${USAGE_PID:-}" 2>/dev/null || true
+  kill "$EVENTS_PID" "${USAGE_PID:-}" "${THROTTLE_PID:-}" 2>/dev/null || true
   # Run its course on a red stage, or whenever the kernel killed one for memory: which of the
   # stage's containers ended, how, and the last lines of each one that ended badly.
   if [ "$rc" != 0 ] || grep -q '^oom ' "$EVENTS" 2>/dev/null; then
     bad=$(awk '$1 == "oom" || ($1 == "die" && $3 != "exit=0" && $3 != "exit=") {print $2}' "$EVENTS" 2>/dev/null | sort -u)
     if [ -n "$bad" ]; then
-      log "containers of this stage that ended badly (oom = killed for memory; exit=137 also is, or a kill):"
+      # exit=137 without oom_killed is a kill, and most often the stage's own: its teardown
+      # (docker compose down) after it gave up on a container that hung. The cause is then in the
+      # stage's own lines above, not here (met: Postgres containers listed as 137, taken for the
+      # cause, when the stage had waited 600 s for them to finish syncing to a busy disk).
+      log "containers of this stage that ended badly (oom = killed for memory; exit=137 with oom_killed=false = killed, most often by the stage's own teardown after it gave up: its reason is in the stage's lines above):"
       grep -E '^(oom|die|kill) ' "$EVENTS" | grep -v ' exit=0$' | sort | uniq -c | sed 's/^/[run-stage]   /'
       for name in $bad; do
         if docker inspect "$name" >/dev/null 2>&1; then
@@ -198,13 +218,15 @@ fi
 # The containers' use, integrated over the samples: CPU seconds are percent over the time each
 # sample stood for; the memory peak is the largest sum seen at one moment.
 if [ -s "${USAGE:-/nonexistent}" ]; then
-  awk 'NR > 1 { c += prev * ($1 - pt) / 100 } { pt = $1; prev = $2; if ($3 > m) m = $3 }
-       END { if (NR) printf "[run-stage] inner used: cpu_seconds=%d memory_peak_mb=%d\n", c, m }' "$USAGE"
+  throttled=$(awk '{ if ($2 > t[$1]) t[$1] = $2 } END { for (c in t) s += t[c]; printf "%d", s / 1e9 }' "${THROTTLE:-/dev/null}" 2>/dev/null || echo 0)
+  awk -v th="${throttled:-0}" 'NR > 1 { c += prev * ($1 - pt) / 100 } { pt = $1; prev = $2; if ($3 > m) m = $3 }
+       END { if (NR) printf "[run-stage] inner used: cpu_seconds=%d memory_peak_mb=%d throttled_seconds=%d\n", c, m, th }' "$USAGE"
 fi
 # What the stage really used, read from this container's own accounting: the primary keeps it
 # next to what the job reserved. Containers a stage starts in its private Docker daemon are
 # accounted to that daemon, not here; the "inner used:" line above carries them.
 peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || true)
 cpu=$(sed -n 's/^usage_usec //p' /sys/fs/cgroup/cpu.stat 2>/dev/null || true)
-[ -z "$peak$cpu" ] || log "used: cpu_seconds=$((${cpu:-0} / 1000000)) memory_peak_mb=$((${peak:-0} / 1048576))"
+held=$(sed -n 's/^throttled_usec //p' /sys/fs/cgroup/cpu.stat 2>/dev/null || true)
+[ -z "$peak$cpu" ] || log "used: cpu_seconds=$((${cpu:-0} / 1000000)) memory_peak_mb=$((${peak:-0} / 1048576)) throttled_seconds=$((${held:-0} / 1000000))"
 exit "$rc"
