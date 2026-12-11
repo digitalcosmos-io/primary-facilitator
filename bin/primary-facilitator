@@ -99,6 +99,8 @@ ENDPOINT = os.environ.get("PRIMARY_FACILITATOR_ENDPOINT") or os.path.join(
 SOURCES = os.path.join(STATE, "sources")
 SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
 SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait", "pipeline", "benchmark", "stack")
+# The served commands that ask about runs, whatever commit the client's checkout is at.
+RUN_QUESTIONS = ("status", "logs", "cancel", "wait", "benchmark")
 # What a client may ask of its stack: prune is the primary's, connect carries one connection of stack open.
 SERVED_STACK_ACTIONS = ("up", "down", "status", "logs", "exec", "open", "connect")
 PIPELINE_ACTIONS = ("request", "status", "wait", "cancel")
@@ -1600,9 +1602,20 @@ def cmd_serve(argv):
         fail("a client may ask for: " + ", ".join(SERVED_COMMANDS) + " (through the primary-facilitator command on the client)")
     name, commit, command, flags = words[1], words[2], words[3], words[4:]
     repository = os.path.join(SOURCES, name)
-    if not git("cat-file", "-t", commit, cwd=repository) == "commit":
-        print(f"primary-facilitator: not usable: commit {commit[:12]} of {name} has not reached the primary; run discover or run first", file=sys.stderr)
-        return NOT_USABLE
+    known = os.path.isdir(repository)
+    if not (known and git("cat-file", "-t", commit, cwd=repository) == "commit"):
+        # A question about runs is not about the commit the client stands on, and the client sends
+        # no commit with it: once its checkout moved (a commit made, a pull) every such question
+        # was refused, the cancelling of its own run included (met: a run submitted, the checkout
+        # pulled, and cancel, wait and status answered "has not reached the primary"). It is
+        # answered with the project as the commit this client last sent describes it.
+        last = ""
+        if known and (command in RUN_QUESTIONS or (command == "pipeline" and flags[:1] == ["status"])):
+            last = git("rev-parse", "-q", "--verify", f"refs/primary-facilitator/{client}^{{commit}}", cwd=repository)
+        if not last:
+            print(f"primary-facilitator: not usable: commit {commit[:12]} of {name} has not reached the primary; run discover or run first", file=sys.stderr)
+            return NOT_USABLE
+        commit = last
     # Only the project's own description of itself is checked out, in a tree of its own, so two
     # clients never see each other's commit. The cluster fetches the commit from the repository.
     tree = tempfile.mkdtemp(prefix=f"{name}-", dir=SOURCES)

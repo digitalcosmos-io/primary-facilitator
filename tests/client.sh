@@ -261,7 +261,22 @@ expect 94 'auth: the primary answered and refused this client.s key; check the c
 fatal: Could not read from remote repository.
 Please make sure you have the correct access rights
 and the repository exists.'
-expect 94 'has not reached the primary' 'a commit the primary never received is not usable' serve "primary-facilitator example-project 0000000000000000000000000000000000000001 status"
+UNSENT=0000000000000000000000000000000000000001
+expect 94 'has not reached the primary' 'a commit the primary never received is not usable' serve "primary-facilitator example-project $UNSENT run unit"
+# A question about runs after the checkout moved on (a commit made, a pull): the client sends no
+# commit with it, and it is answered with the project as the commit it last sent describes it.
+expect any '^RUN  *STAGE ' 'status asked from a checkout that moved on is answered' serve "primary-facilitator example-project $UNSENT status"
+! grep -q 'has not reached the primary' "$OUT" || fail "status was refused for a commit the client did not send: $(cat "$OUT")"
+ok 'and is not refused for the commit the client stands on'
+for asked in 'cancel example-run' 'wait example-run' 'logs example-run' 'pipeline status'; do
+  serve "primary-facilitator example-project $UNSENT $asked" >"$OUT" 2>&1 || true
+  ! grep -q 'has not reached the primary' "$OUT" || fail "$asked was refused for a commit the client did not send"
+  ok "$asked is answered from a checkout that moved on"
+done
+expect 94 'has not reached the primary' 'a pipeline is still waited for by its commit' serve "primary-facilitator example-project $UNSENT pipeline wait"
+expect 94 'has not reached the primary' 'a client that sent nothing is not answered with the commit of another' \
+  env SSH_ORIGINAL_COMMAND="primary-facilitator example-project $UNSENT status" "$CLI" serve lab-other
+expect 94 'has not reached the primary' 'a project no client ever sent is not usable' serve "primary-facilitator example-other $UNSENT status"
 expect 0 'contract 1' 'serve answers the version check' serve 'primary-facilitator version'
 expect 0 'lab-client  *ssh-ed25519 .* example-project' 'client-list names the projects a client has sent' make -s client-list
 # A project the client never sent, last in the listing, must not end the list (it did, under pipefail).
