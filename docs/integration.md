@@ -92,10 +92,10 @@ field names and the exit codes are the contract and change only with its number.
 | `primary-facilitator discover` | Presence, contract, cluster state, capabilities, whether this project is ready; for the tree it runs in: the commit, whether anything is uncommitted, and where jobs fetch commits from | 0 usable · 94 not usable (the reason is in the answer) |
 | `primary-facilitator capacity` | Per node: allocatable and free. Per stage: sizes, which one a run would get now, how many runs can start now (`runs_now`), and the nodes no run of it can ever go to with the cause (`never_on`: `size`, its smallest size is more than the node offers; `primary`, the primary is closed to a stage that starts containers). For the primary itself: CPUs and memory free for local work, and its node name (`primary.node`) when it takes test jobs | 0 |
 | `primary-facilitator benchmark` | Text: per stage, size and node what this project's runs reserved against what they used (runs, median time, CPUs used, peak memory), the sizes that reserve over twice what their runs used, the last runs, the machines as measured. Kept on the primary and added to by every finished run. Capability `benchmark` | 0 |
-| `primary-facilitator run <stage> [--ref R] [--size S] [--priority P] [--detach] [--fresh]` | Submits one stage of one commit and follows it; `--detach` submits and returns the run id. A stage that already passed for this commit, with the same runner image and stage, is answered from that run and nothing is started (`"reused": true` in the answer); while a run of it is still going, the request follows that run; `--fresh` runs it again | the stage's own code |
+| `primary-facilitator run <stage> [--ref R] [--size S] [--priority P] [--detach] [--fresh]` | Submits one stage of one commit and follows it; `--detach` submits and returns the run id. A stage that already passed for this commit, with the same runner image and stage, is answered from that run and nothing is started (`"reused": true` in the answer); while a run of it is still going, the request follows that run; `--fresh` runs it again | the stage's own code · 130 cancelled |
 | `primary-facilitator run --changed` | Runs the stages the project's own `changed_stages` command names for this commit, side by side where they do not need each other; nothing named is "nothing to run" | the first failing stage's code · 0 |
 | `primary-facilitator run --stages A,B` | Runs just the named stages, in the order their needs allow; a stage they need that is not named is taken as passed. What a client sends after running `changed_stages` itself | the first failing stage's code · 0 |
-| `primary-facilitator wait <run>` | Follows a run submitted earlier to its end | the stage's own code |
+| `primary-facilitator wait <run>` | Follows a run submitted earlier to its end | the stage's own code · 130 cancelled |
 | `primary-facilitator status [--json]` · `logs <run>` · `cancel <run>` | Runs of this project; the full log of a run, also after it finished. With `--json` each run has `waiting` (`cpu`, `memory`, `cpu,memory`, `other`, or null when it is not pending) and `waiting_on`, the scheduler's own words, so a caller waits on a reason instead of guessing | 0 |
 | `primary-facilitator pipeline request [--ref R] [--detach] [--json]` | For a project whose test stack is divided among the nodes: this commit through whichever of the project's pipelines is free first. Waits its turn; joins a run or a request of the same commit. Capability `pipeline-request` | the stages' verdict · 96 the stack could not be prepared · 93 the run's time limit · 130 cancelled · 94 no pipeline for this project here |
 | `primary-facilitator pipeline status` · `wait [--ref R]` · `cancel [--ref R]`, each `[--json]` | Who holds the project's pipelines and what waits (`pipelines`, `waiting`); follow the run or request of a commit; stop it (a client only what it asked for). With `--json`, `request`, `wait` and `cancel` give one object: `verdict` (passed, failed, cancelled, submitted, not-usable, infrastructure) and `exit_code` | 0 · the run's code · 0 |
@@ -117,6 +117,10 @@ stage's own command should not use them.
 | 94 | No usable facilitator here (`discover`, and every command that needs one) |
 | 95 | The command was used wrongly |
 | 96 | The project could not be prepared on the cluster |
+
+130 is a run that `cancel` stopped, whoever asked: not a verdict either, and not a reason to run the
+stage again elsewhere. Its followers say who cancelled it, and the record keeps it apart from the
+stage's runs.
 
 Every other code, 1 to 89 included, is the stage's own: a gate that exits 2 for "could not
 run" or 3 for a refusal comes back as 2 or 3.

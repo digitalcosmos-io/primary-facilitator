@@ -306,13 +306,32 @@ pod_of() { kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o j
 # (or 93 when the run ended without one: evicted, deadline, deleted).
 ENDED=''
 FACTS=''
-# follow RUN — follow_run, then the run's line in the project's record of measurements.
+# follow RUN — follow_run, then the run's line in the project's record of measurements. A run
+# that `cancel` stopped ends as cancelled, 130, whatever the cluster made of it: deleted while it
+# ran, its runner was killed (exit 137) or its pod was gone (93), and the record and every
+# follower called a run stopped on purpose a failure (met: a client cancelled the three stages of
+# one commit, and gates was recorded as exit-137).
 follow() {
-  local rc=0
+  local rc=0 by
   FACTS=''
   follow_run "$1" || rc=$?
+  if [ "$rc" != 0 ] && by=$(cancelled_by "$1") && [ -n "$by" ]; then
+    say "[$1] cancelled by $by: not a verdict on the code"
+    ENDED=cancelled rc=130
+  fi
   record_run "$1" "$rc" || true
   return "$rc"
+}
+
+# cancelled_file RUN — the mark `cancel` leaves for a job before it deletes it: who asked, and when.
+cancelled_file() { printf '%s/cancelled/%s/%s' "$STATE" "$PROJECT" "$1"; }
+# cancelled_by RUN — "<who> at <when>" for a job that was cancelled, or nothing.
+cancelled_by() { awk 'NR == 1 { print $1 " at " $2; exit }' "$(cancelled_file "$1")" 2>/dev/null || true; }
+# ended_line RUN RC [AFTER] — the line that gives a followed run's verdict.
+ended_line() {
+  if [ "$2" = 0 ]; then say "[$1] PASSED${3:+ in $3}"
+  elif [ "$2" = 130 ] && [ "$ENDED" = cancelled ]; then say "[$1] CANCELLED${3:+ after $3}"
+  else say "[$1] FAILED with exit code $2${3:+ after $3}"; fi
 }
 
 # pod_state NAMESPACE POD — its phase; "gone" only when the cluster answers that there is no
@@ -725,10 +744,10 @@ cmd_test_run() {
       fi
       result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
       if [ "$rc" = 0 ]; then
-        say "[$id] PASSED in $(($(date +%s) - started))s"
+        ended_line "$id" 0 "$(($(date +%s) - started))s"
         passes[$stage]=$((${passes[$stage]:-0} + 1)) passed_as[$stage]=$id passed_size[$stage]=$label
       else
-        say "[$id] FAILED with exit code $rc after $(($(date +%s) - started))s (make test-logs RUN=$id)"
+        ended_line "$id" "$rc" "$(($(date +%s) - started))s (make test-logs RUN=$id)"
         failed=1
         [ "$first_rc" != 0 ] || first_rc=$rc
       fi
@@ -877,27 +896,39 @@ cmd_test_wait() {
       rc=0
       follow "$m" || rc=$?
       if [ "$rc" != 0 ] && by=$(stopped_by "$m" "$RUN") && [ -n "$by" ]; then say "[$m] stopped: shard $by of the run failed"; continue; fi
-      if [ "$rc" = 0 ]; then say "[$m] PASSED"; else say "[$m] FAILED with exit code $rc"; [ "$first_rc" != 0 ] || first_rc=$rc; fi
+      ended_line "$m" "$rc"
+      [ "$rc" = 0 ] || [ "$first_rc" != 0 ] || first_rc=$rc
     done
     [ -z "$sentinel" ] || { kill "$sentinel" 2>/dev/null || true; wait "$sentinel" 2>/dev/null || true; }
     if [ "$first_rc" = 0 ]; then
       say "[$RUN] PASSED, all $(printf '%s\n' "$all" | wc -l | tr -d ' ') shards"
       verdict_of_wait "$RUN" "${all%%[[:space:]]*}" || true
-    else say "[$RUN] FAILED with exit code $first_rc"; fi
+    else ENDED=$([ "$first_rc" = 130 ] && echo cancelled || true); ended_line "$RUN" "$first_rc"; fi
     exit "$first_rc"
   fi
   if [ -z "$(pod_of "$RUN")" ] && ! kc -n "primary-facilitator-$PROJECT" get job "$RUN" >/dev/null 2>&1; then
     die "no run $RUN here (see make test-status); a finished run is removed a day after it ends, its log stays: make test-logs RUN=$RUN"
   fi
   follow "$RUN" || rc=$?
-  if [ "$rc" = 0 ]; then say "[$RUN] PASSED"; verdict_of_wait "$RUN" "$RUN" || true; else say "[$RUN] FAILED with exit code $rc"; fi
+  ended_line "$RUN" "$rc"
+  [ "$rc" != 0 ] || verdict_of_wait "$RUN" "$RUN" || true
   exit "$rc"
 }
 
+# A cancelled run is marked first, each of its jobs, so that whoever follows it reports it as
+# cancelled and not as failed; the marks are kept a week.
 cmd_test_cancel() {
+  local jobs job dir
   need_run
-  if dry; then plan @local "kubectl delete job -n primary-facilitator-$PROJECT $RUN"; return; fi
-  if [ -n "$(members "$RUN")" ]; then kc -n "primary-facilitator-$PROJECT" delete job -l "$LABEL/group=$RUN" --wait=false; return; fi
+  if dry; then plan @local "mark $RUN cancelled under $STATE/cancelled/$PROJECT, then kubectl delete job -n primary-facilitator-$PROJECT $RUN"; return; fi
+  jobs=$(members "$RUN")
+  dir=$(dirname "$(cancelled_file x)")
+  mkdir -p "$dir"
+  find "$dir" -type f -mtime +7 -delete 2>/dev/null || true
+  for job in ${jobs:-$RUN}; do
+    printf '%s %s\n' "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$(cancelled_file "$job")"
+  done
+  if [ -n "$jobs" ]; then kc -n "primary-facilitator-$PROJECT" delete job -l "$LABEL/group=$RUN" --wait=false; return; fi
   kc -n "primary-facilitator-$PROJECT" delete job "$RUN" --wait=false
 }
 

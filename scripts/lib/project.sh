@@ -220,6 +220,8 @@ benchmark_summary() {
           hints = hints sprintf("  %s %s on %s reserves %.1f CPUs and used %.1f: its command does not use what the size gives it\n", st, sz, nd, rc / 1000, cs / cw)
         n = ok = cs = cw = pk = oom = inner = meas = 0
       }
+      # A run stopped on purpose says nothing about the stage: it is left out here, and listed below.
+      $14 == "cancelled" { next }
       { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
         s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
         # No less memory is suggested for a size that has run out of it.
@@ -274,7 +276,7 @@ record_run() {
     peak=$(( ${peak:-0} + $(printf '%s' "$iused" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p') ))
     inner='inner-measured'
   fi
-  case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
+  case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 130:cancelled) result=cancelled ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
   mkdir -p "$dir"
   # One at a time, so two followers cannot both find the run absent. flock, whose lock goes
   # with the process: one that is killed leaves nothing behind. A directory as the lock was not

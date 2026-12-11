@@ -89,7 +89,11 @@ The line before it says which:
 - `exceeded the stage's time limit` — `stage.<name>.timeout_minutes` for that stage, or
   `timeout_minutes` for the whole project, in the profile.
 - `the job's image cannot be pulled` — see "A run stays waiting".
-- `the run no longer exists` — it was cancelled, or its machine went away.
+- `the run no longer exists` — its machine went away, or it was deleted without `cancel`. A run
+  stopped with `cancel` ends as `cancelled by <client or primary> at <time>`, `CANCELLED`, exit
+  130, not 93; its mark is kept a week under `config/local/state/cancelled/<project>/`. A run
+  that ended `FAILED with exit code 137` with no such line was killed by something else: its
+  machine, or someone deleting its job by hand.
 - `the cluster did not answer for half an hour` — the primary's k3s was down that long. A
   shorter break (`make cluster-init` restarts it for under a minute) is waited through, and the
   run keeps its own verdict. Its job may still have finished: `make test-wait RUN=<id>` reads its
