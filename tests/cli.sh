@@ -164,4 +164,21 @@ print(json.dumps([cli.waiting(row("pending", "0/4 nodes are available: 1 Insuffi
 [ "$W" = '[["cpu,memory", "0/4 nodes are available: 1 Insufficient memory, 3 Insufficient cpu."], ["memory", "0/4 nodes are available: 1 Insufficient memory."], ["other", "0/4 nodes are available: 1 node(s) had untolerated taint"], [null, ""]]' ] ||
   fail "status --json: a pending run does not say what it waits on: $W"
 ok 'status --json names what a pending run waits on: cpu, memory, both, or other; nothing for a run that started'
+# Routes on the cluster's network are counted against the ready nodes other than the primary,
+# which has none to itself (met: with the primary taking jobs, discover said "lost its routes"
+# of a cluster that worked, and a project's stages ran locally).
+R=$(python3 -c '
+import importlib.machinery, importlib.util, sys, json, types
+loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+spec = importlib.util.spec_from_loader("cli", loader); cli = importlib.util.module_from_spec(spec); loader.exec_module(cli)
+node = lambda role, ready="True", taints=None: {"metadata": {"labels": {"primary-facilitator/role": role}},
+    "spec": {"taints": taints or []}, "status": {"conditions": [{"type": "Ready", "status": ready}]}}
+cli.os.environ.pop("PRIMARY_FACILITATOR_NODES_FILE", None)
+items = [node("primary"), node("test"), node("test")]
+closed = [node("primary", taints=[{"key": "CriticalAddonsOnly"}]), node("test"), node("test", ready="False")]
+two_routes = "10.42.1.0/24 via 10.42.1.0 dev flannel.1 onlink\n10.42.3.0/24 via 10.42.3.0 dev flannel.1 onlink\n"
+cli.subprocess = types.SimpleNamespace(run=lambda *a, **k: types.SimpleNamespace(returncode=0, stdout=two_routes))
+print(json.dumps([cli.ready_nodes(items), cli.ready_nodes(closed), cli.routes_lost(cli.ready_nodes(items)[1]), cli.routes_lost(3)]))' "$CLI")
+[ "$R" = '[[3, 2], [1, 1], false, true]' ] || fail "routes are not counted against the nodes other than the primary: $R"
+ok 'a primary that takes jobs is not counted among the nodes it needs a route to'
 printf 'all %d checks passed\n' "$n"

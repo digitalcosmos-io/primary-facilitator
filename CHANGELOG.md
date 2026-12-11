@@ -7,6 +7,12 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **`discover` no longer calls a working cluster unusable once the primary takes jobs.** It
+  counted the primary among the nodes this machine needs a route to on the cluster's network,
+  and the primary has none to itself (met: after `primary_schedulable = 1`, 3 nodes ready against
+  2 routes, "lost its routes" from `discover`, and a project's stages ran locally all night). The
+  primary is no longer counted; `make cluster-status` already left it out. *Consuming projects:
+  nothing to change.*
 - **A run is followed through a break in the cluster's answers.** A follower read any failed
   question to the cluster as the pod gone (met: `make cluster-init` restarted k3s on the primary
   for under a minute, and two runs that went on to pass were ended by their followers with

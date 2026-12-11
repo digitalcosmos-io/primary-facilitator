@@ -371,12 +371,21 @@ def cluster():
     if done.returncode != 0:
         return {"state": "unreachable", "nodes": 0, "nodes_ready": 0, "address_lost": address_lost()}
     items = json.loads(done.stdout).get("items", [])
-    # A primary still closed to test jobs (the setting changed, make cluster-init not run again)
-    # takes none, whatever its label.
+    ready, peers = ready_nodes(items)
+    return {"state": "ready" if ready else "no-nodes", "nodes": len(items), "nodes_ready": ready, "peers_ready": peers}
+
+
+def ready_nodes(items):
+    """(ready nodes that take test jobs, those of them other than the primary). A primary still
+    closed to test jobs (the setting changed, make cluster-init not run again) takes none, whatever
+    its label. The primary has no route on the cluster's network to itself: routes are counted
+    against the others (met: with the primary taking jobs, 3 nodes ready against 2 routes, and
+    discover said "lost its routes" of a cluster that worked)."""
     ready = [n for n in items if not n["spec"].get("unschedulable")
              and not any(t.get("key") == "CriticalAddonsOnly" for t in n["spec"].get("taints") or [])
              and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"]["conditions"])]
-    return {"state": "ready" if ready else "no-nodes", "nodes": len(items), "nodes_ready": len(ready)}
+    peers = [n for n in ready if (n["metadata"].get("labels") or {}).get("primary-facilitator/role") != "primary"]
+    return len(ready), len(peers)
 
 
 def discovery(project):
@@ -399,7 +408,7 @@ def discovery(project):
     answer["registry_up"] = registry_up
     if answer["cluster"]["state"] == "ready" and not registry_up:
         answer["reason"] = "the image registry on this machine is not answering (see make cluster-status)"
-    elif answer["cluster"]["state"] == "ready" and routes_lost(answer["cluster"]["nodes_ready"]):
+    elif answer["cluster"]["state"] == "ready" and routes_lost(answer["cluster"].get("peers_ready", answer["cluster"]["nodes_ready"])):
         answer["reason"] = ("this machine has lost its routes to the nodes on the cluster's own network "
                             "(restart k3s on the primary; see make cluster-status)")
     elif answer["cluster"]["state"] != "ready":
