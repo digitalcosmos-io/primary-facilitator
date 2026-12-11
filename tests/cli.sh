@@ -45,6 +45,36 @@ DIR=$PRIMARY_FACILITATOR_LOCAL_DIR/wt expect 0 'example-project' 'a worktree is 
 sed -i.bak 's/^enabled = 1/enabled = 0/' "$M"
 expect 94 'turns the facilitator off' 'enabled = 0 in the manifest opts the project out' in_project discover
 mv "$M.bak" "$M"
+# The routes of the cluster's own network: this machine, the primary, has one to every ready node
+# but itself. kubectl, ip and curl are replaced: two ready test nodes and the primary, which is
+# among the nodes asked for only when it takes test jobs, and as many routes as the file says.
+NET=$PRIMARY_FACILITATOR_LOCAL_DIR/fake-net; mkdir -p "$NET"
+cat >"$NET/kubectl" <<'F'
+#!/bin/sh
+node() { printf '{"metadata":{"name":"%s","labels":{"primary-facilitator/role":"%s"}},"spec":{},"status":{"conditions":[{"type":"Ready","status":"True"}]}}' "$1" "$2"; }
+printf '{"items":['; node lab-host-a test; printf ','; node lab-host-b test
+case "$*" in *'role in (test,primary)'*) printf ','; node lab-primary primary ;; esac
+printf ']}\n'
+F
+cat >"$NET/ip" <<F
+#!/bin/sh
+case "\$*" in
+  'route show dev flannel.1') i=0; while [ "\$i" -lt "\$(cat "$NET/routes")" ]; do i=\$((i + 1)); echo "10.42.\$i.0/24 via 10.42.\$i.0 onlink"; done ;;
+esac
+F
+printf '#!/bin/sh\nexit 0\n' >"$NET/curl"
+chmod +x "$NET/kubectl" "$NET/ip" "$NET/curl"
+touch "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"
+# on_primary SCHEDULABLE — discover as the primary of that cluster answers it.
+on_primary() { (unset PRIMARY_FACILITATOR_NODES_FILE; cd "$CO" && PATH="$NET:$PATH" PRIMARY_SCHEDULABLE=$1 "$CLI" discover); }
+echo 2 >"$NET/routes"
+expect 0 '^usable$' 'a primary with a route to each test node is usable' on_primary 0
+expect 0 '3 of 3 test nodes ready' 'a primary that takes test jobs is counted as ready' on_primary 1
+expect 0 '^usable$' 'and is not among the nodes it needs a route to' on_primary 1
+echo 1 >"$NET/routes"
+expect 94 'lost its routes' 'a primary with a route missing is not usable' on_primary 0
+expect 94 'lost its routes' 'also when it takes test jobs' on_primary 1
+rm "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"
 expect 0 '^1$' 'discover --field prints one value, with nothing to parse' in_project discover --field contract
 in_project discover --field contract,usable,project.name,project.commits_from >"$OUT"
 [ "$(tr '\n' ' ' <"$OUT")" = "1 true example-project pushed-ref " ] || fail "discover --field with several names: $(tr '\n' ' ' <"$OUT")"

@@ -7,6 +7,15 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A primary that takes test jobs is no longer told it has lost its routes.** With
+  `primary_schedulable = 1`, `discover` counted the primary among the ready nodes and then looked
+  for a route to each of them on the cluster's own network; the primary has none to itself, so
+  it answered `not usable: this machine has lost its routes…` to every question from the moment
+  the setting was applied, and restarting k3s could not change it (met: a primary and two test nodes
+  with the setting on answered `3 of 3 test nodes ready` and `not usable` to a client for hours).
+  The routes are now counted against the other ready nodes, as `make cluster-status` counts
+  them. *Consuming projects: nothing to change. Operators: update the primary's checkout;
+  nothing to restart.*
 - **A run is followed through a break in the cluster's answers.** A follower read any failed
   question to the cluster as the pod gone (met: `make cluster-init` restarted k3s on the primary
   for under a minute, and two runs that went on to pass were ended by their followers with

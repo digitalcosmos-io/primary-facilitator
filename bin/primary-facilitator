@@ -332,10 +332,11 @@ def address_lost():
     return addr if addr and have and not re.search(r"\s" + re.escape(addr) + "/", have) else None
 
 
-def routes_lost(nodes_ready):
-    """True when this machine has fewer routes on the cluster's own network than ready nodes: the
-    kernel drops them when the interface goes down, and jobs on the nodes then cannot reach the
-    name service or a project's source here."""
+def routes_lost(others_ready):
+    """True when this machine has fewer routes on the cluster's own network than there are other
+    ready nodes: the kernel drops them when the interface goes down, and jobs on the nodes then
+    cannot reach the name service or a project's source here. This machine has no such route to
+    itself, so the primary is never among the nodes counted, also when it takes test jobs."""
     if os.environ.get("PRIMARY_FACILITATOR_NODES_FILE"):
         return False
     try:
@@ -344,7 +345,7 @@ def routes_lost(nodes_ready):
         routes = subprocess.run(["ip", "route", "show", "dev", "flannel.1"], capture_output=True, text=True).stdout
     except OSError:
         return False
-    return len([line for line in routes.splitlines() if line.strip()]) < nodes_ready
+    return len([line for line in routes.splitlines() if line.strip()]) < others_ready
 
 
 def unreachable_reason(lost):
@@ -360,7 +361,7 @@ def cluster():
     fake = os.environ.get("PRIMARY_FACILITATOR_NODES_FILE")
     if fake:  # a test stands in for the cluster with a file of node capacities
         count = sum(1 for line in open(fake) if line.strip())
-        return {"state": "ready" if count else "no-nodes", "nodes": count, "nodes_ready": count}
+        return {"state": "ready" if count else "no-nodes", "nodes": count, "nodes_ready": count, "others_ready": count}
     kubeconfig = os.path.join(STATE, "kubeconfig")
     if not os.path.isfile(kubeconfig):
         return {"state": "absent", "nodes": 0, "nodes_ready": 0}
@@ -376,12 +377,16 @@ def cluster():
     ready = [n for n in items if not n["spec"].get("unschedulable")
              and not any(t.get("key") == "CriticalAddonsOnly" for t in n["spec"].get("taints") or [])
              and any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"]["conditions"])]
-    return {"state": "ready" if ready else "no-nodes", "nodes": len(items), "nodes_ready": len(ready)}
+    # The primary is this machine: the cluster's own network has a route to every node but it.
+    others = [n for n in ready if (n["metadata"].get("labels") or {}).get("primary-facilitator/role") != "primary"]
+    return {"state": "ready" if ready else "no-nodes", "nodes": len(items), "nodes_ready": len(ready),
+            "others_ready": len(others)}
 
 
 def discovery(project):
     answer = {"contract": CONTRACT, "version": version(), "cluster": cluster(), "capabilities": CAPABILITIES,
               "registry": "registry.primary-facilitator.internal", "project": None, "usable": False, "reason": ""}
+    others_ready = answer["cluster"].pop("others_ready", 0)  # for the routes below, not part of the answer
     if project.tree:
         missing = []
         if project.profile:
@@ -399,7 +404,7 @@ def discovery(project):
     answer["registry_up"] = registry_up
     if answer["cluster"]["state"] == "ready" and not registry_up:
         answer["reason"] = "the image registry on this machine is not answering (see make cluster-status)"
-    elif answer["cluster"]["state"] == "ready" and routes_lost(answer["cluster"]["nodes_ready"]):
+    elif answer["cluster"]["state"] == "ready" and routes_lost(others_ready):
         answer["reason"] = ("this machine has lost its routes to the nodes on the cluster's own network "
                             "(restart k3s on the primary; see make cluster-status)")
     elif answer["cluster"]["state"] != "ready":
