@@ -72,8 +72,8 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   --json` the figures as `used`. The runner now also measures the time the stage's containers
   and itself were held back by CPU limits (`throttled_seconds`, from the job's Docker daemon),
   kept in the record's new last column `throttled_s`; a record from before gains the column.
-  *Operator: `make image-build image-push PROJECT=…` takes the new runner into use (verdicts of
-  the old runner are then not reused). Consuming projects: nothing to change; a project that
+  *Operator: nothing to do; the next run builds the new runner image by itself, as it does
+  whenever the runner changes (verdicts of the old runner are then not reused). Consuming projects: nothing to change; a project that
   sizes its stages may read `used` instead of asking for the figures.*
 - **A run the cluster no longer has is answered, never "no run here".** `wait` on a run whose
   job was gone (removed a day after it ended, or cancelled while it waited) said `no run <id>
