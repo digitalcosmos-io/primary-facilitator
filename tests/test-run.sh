@@ -272,14 +272,14 @@ ok 'what a run reserved is read from its sidecars as well as its containers'
 
 grep -q "$(printf 'unit-wait-1\tunit\tsmall\tlab-host-a\t2000\t2048\t5\t60\tpassed')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the run's record does not carry what the whole pod reserved: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
 grep -q "$(printf '\t60\t1000\tprimary\tinner-measured\t7$')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the containers' use was not added to the runner's: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
-head -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" | grep -q "$(printf '\tcontainers\tthrottled_s$')" || fail "the record has no column for the time held back by CPU limits"
+grep -q "$(printf '\tcontainers\tthrottled_s$')" <<<"$(head -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")" || fail "the record has no column for the time held back by CPU limits"
 ok 'and the time its runner and its containers were held back by their CPU limits, added'
 # A record begun before that time was measured gains the column, and keeps its lines.
 RT=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv
 { printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\n'; tail -n +2 "$RT" | cut -f1-14; } >"$RT.old" && mv "$RT.old" "$RT"
 sed -i.bak 's/^\(.*\)\tunit-wait-1\t/\1\tunit-wait-0\t/' "$RT" && rm -f "$RT.bak"
 env PATH="$FAKE:$PATH" make -s test-wait RUN=unit-wait-1 >"$OUT" 2>&1 || fail "the second follow failed: $(tail -n 3 "$OUT")"
-head -n 1 "$RT" | grep -q 'throttled_s$' && grep -q "$(printf '\tunit-wait-0\t')" "$RT" && grep -q "$(printf 'inner-measured\t7$')" "$RT" || fail "an older record did not gain the column: $(cat "$RT")"
+grep -q 'throttled_s$' <<<"$(head -n 1 "$RT")" && grep -q "$(printf '\tunit-wait-0\t')" "$RT" && grep -q "$(printf 'inner-measured\t7$')" "$RT" || fail "an older record did not gain the column: $(cat "$RT")"
 ok 'an older record gains the column and keeps its lines'
 grep -v "$(printf '\tunit-wait-0\t')" "$RT" >"$RT.new" && mv "$RT.new" "$RT"
 ok 'a run records what its whole pod reserved, and what its containers used, added to the runner'"'"'s'

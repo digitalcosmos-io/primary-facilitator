@@ -299,7 +299,7 @@ record_run() {
   [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\tthrottled_s\n' >"$dir/runs.tsv"
   # A record begun before the throttled time was measured gains its column; its older lines
   # have none, which reads as not measured.
-  if ! head -n 1 "$dir/runs.tsv" | grep -q 'throttled_s'; then
+  if ! grep -q 'throttled_s' <<<"$(head -n 1 "$dir/runs.tsv")"; then
     awk 'NR == 1 { $0 = $0 "\tthrottled_s" } { print }' "$dir/runs.tsv" >"$dir/runs.tsv.$$" && mv -f "$dir/runs.tsv.$$" "$dir/runs.tsv"
   fi
   if ! cut -f2 "$dir/runs.tsv" | grep -qxF -- "$id"; then
