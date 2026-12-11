@@ -19,6 +19,10 @@ First usable shape, exercised on one lab of a primary and four machines.
   the primary as "for local work, not for runs" (asked from a client it also called the primary
   "this machine"). *Consuming projects: nothing to change; a node named there is used once the
   stage has a size that fits it, or is cut into shards.*
+- **`run --detach` from a client returns.** The shell that started the primary's own follower
+  of a run kept the command's output open until the run ended, so a client's connection stayed
+  open after "submitted" (met: a detached run from a client that never returned). The follower
+  and the shell that starts it now hold none of it. *Consuming projects: nothing to change.*
 - **The marks of runs that ended are removed.** A run's mark in `state/going/` (what lets a
   second request follow it) stayed after the run (met: 290 on an idle cluster). Each submission
   now removes the marks none of whose jobs is still going, with one question to the cluster and

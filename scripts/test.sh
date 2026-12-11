@@ -585,7 +585,11 @@ keep_run() {
   # Its own copy of the profile, from the repository's root: a client's request is served from a
   # profile and a tree that are removed when the request ends, long before the run does.
   cp "$PROFILE" "$dir/$1.conf"
-  (cd "$ROOT" && PROJECT=$PROJECT PRIMARY_FACILITATOR_PROFILE=$dir/$1.conf RUN=$1 setsid "$ROOT/scripts/test.sh" wait </dev/null >"$dir/$1.log" 2>&1 &)
+  # The whole group is redirected, not the follower alone: the shell that starts it would
+  # otherwise keep this command's output open for as long as the run lasts, and a client's
+  # connection ends only when that output closes (met: run --detach from a client printed
+  # "submitted" and never returned).
+  ({ cd "$ROOT" && PROJECT=$PROJECT PRIMARY_FACILITATOR_PROFILE=$dir/$1.conf RUN=$1 exec setsid "$ROOT/scripts/test.sh" wait; } </dev/null >"$dir/$1.log" 2>&1 &)
 }
 
 cmd_test_run() {
