@@ -12,9 +12,9 @@ State: **done** = run for real · **written** = code exists and is tested, not y
 |---|---|---|---|
 | 0 | Initialise the primary | `primary-*` | done (`primary-install` planned) |
 | 1 | Add and enrol machines | `node-*` | done |
-| 2 | Prepare machines | `node-*` | planned |
-| 3 | Form the cluster | `cluster-*` | done (`leave`, `destroy` written) |
-| 4 | Cluster services | `cluster-*` | done (`cluster-cache` planned) |
+| 2 | Prepare machines | `node-*` | partly done (measuring tools, start-up unit, survey, benchmark, fans; firewall and time sync planned) |
+| 3 | Form the cluster | `cluster-*` | done (`leave` proven; `destroy` written) |
+| 4 | Cluster services | `cluster-*` | done (per-node caches built as `stage.<name>.cache`, no make target) |
 | 5 | Register a project | `project-*` | done |
 | 6 | Runner image | `image-*` | done |
 | 7 | Tests as jobs | `test-*` | core done |
@@ -68,7 +68,7 @@ given host, `node-check` says so and the operator decides.
 Done when: a node that failed `node-check` passes after `node-prepare`, and `node-forget` on a
 prepared node leaves no file or firewall rule behind.
 
-## 3. Form the cluster — done; removal written, not yet run for real
+## 3. Form the cluster — done; taking a machine out proven, removing the cluster written
 
 `cluster-init`, `cluster-join`, `cluster-status`, `cluster-leave`, `cluster-destroy`.
 
@@ -81,16 +81,16 @@ Compose part of step 2 are still open. The order that was followed, on the prima
    interfaces, files under `/etc`, `/var/lib/rancher`).
 4. Write `docs/findings/k3s-beside-docker.md`; only then join the rest.
 
-## 4. Cluster services — done (cache planned)
+## 4. Cluster services — done
 
 What every project's jobs rely on. Manifests under `runners/k8s/`, all labelled
 `primary-facilitator/part=…`.
 
 | Command | Does |
 |---|---|
-| `cluster-services` | **Done.** Apply `runners/k8s/base/`: the facilitator's namespace and three priority classes (`primary-facilitator-land` > `primary-facilitator-fix` > `primary-facilitator-new`), so a merge-blocking run is scheduled before a speculative one. A higher class jumps the queue but never evicts a run already executing. |
+| `cluster-services` | **Done.** Apply `runners/k8s/base/`: the facilitator's namespace and four priority classes (`primary-facilitator-land` > `primary-facilitator-fix` > `primary-facilitator-new` > `primary-facilitator-stack`, the last for a stack kept to work against), so a merge-blocking run is scheduled before a speculative one. A higher class jumps the queue but never evicts a run already executing. |
 | `cluster-registry` | **Done.** Run an image registry on the primary (`runners/k8s/registry/`, data under `/var/lib/primary-facilitator`), and write each node's k3s registry mapping so the name `registry.primary-facilitator.internal` resolves to the primary. Restarts a node's agent only when its mapping changed. Images are pushed from the primary to `localhost:<port>/<name>:<tag>` and used by pods as `registry.primary-facilitator.internal/<name>:<tag>`. `cluster-join` writes the same mapping, so a node added later needs nothing extra. |
-| `cluster-cache` | Planned, optional: a per-node cache directory mounted into jobs for dependency downloads. A job must pass without it. |
+| `stage.<name>.cache` | **Done**, instead of a `cluster-cache` command: directories a stage names (package manager caches) are kept per node under `/var/lib/primary-facilitator/cache` and mounted into its jobs. A job must pass without them. |
 
 Decided here: a plain registry on the primary rather than k3s's embedded mirror — one well-known
 moving part, no extra port between nodes, and pushing to `localhost` needs no change to the
@@ -218,7 +218,7 @@ Added since the first runs, each from something that went wrong for real:
   admits only its own namespace. Both verified on the cluster.
 
 - **Other branches reach a job** (`fetch_refs`: each becomes `origin/<branch>`), and a job has a
-  neutral git identity. Tested in the image; not yet run on the cluster.
+  neutral git identity. Run for real on the primary (`--on-primary`); not yet on a test node.
 
 - **Stages that do not need each other run side by side**: `test-run` submits them as one wave
   and starts the next wave when all of it passed. Tested as a plan; not yet run on the cluster.
@@ -255,7 +255,8 @@ Added since the first runs, each from something that went wrong for real:
   `cluster-status` name the lost address instead of "the cluster does not answer". Met for real.
 
 Still to build: (a) `exclusive` stages; (b) retry of a run lost
-with its node, and at the next size after running out of memory; (c) storage limits on a job's inner Docker data.
+with its node; (c) storage limits on a job's inner Docker data; (d) a limit on disk-heavy runs
+per node, or a floor on a node's measured disk for them (`docs/findings/a-primary-disk-under-builds.md`).
 
 Done when: an agent session on the primary runs its full gate through `test-run`, the primary's
 load stays flat, and two runs execute at once on different nodes. The second half is met. Of
@@ -308,9 +309,8 @@ In use on a lab: a macOS and a Linux client (one of them a former node) verify a
 commits on the cluster through the primary, and `status`, `benchmark` and `client-list` name the
 machine each run came from. Open: the limit per
 client and moving the primary have not been used for real; the limit is checked when a run is
-asked for, so one request for several stages can pass it; a project run both from the primary's
-own checkout and by clients shares one source service, which then switches between the two
-repositories; `fetch_refs` of a project reaches only what the client sent.
+asked for, so one request for several stages can pass it; `fetch_refs` of a project reaches
+only what the client sent.
 
 ## 8. Supervisor
 
@@ -355,10 +355,10 @@ and none of them stops the supervisor: it re-reads capacity each round.
 
 | Case | Sequence | State |
 |---|---|---|
-| Add a machine later | `node-add` → `node-enroll NODE=…` → `node-prepare NODE=…` → `node-check NODE=…` → `cluster-join NODE=…`. Other nodes are not contacted. The new capacity is used from the next round. | written (`node-prepare` planned) |
+| Add a machine later | `node-add` → `node-enroll NODE=…` → `node-prepare NODE=…` → `node-check NODE=…` → `cluster-join NODE=…`. Other nodes are not contacted. The new capacity is used from the next round. | written (`node-prepare` installs the measuring tools; its firewall part is planned) |
 | Take a machine out for a while | `cluster-drain NODE=…`: no new test runs land there, running ones finish (or are moved after `TIMEOUT=`). `cluster-resume NODE=…` brings it back. k3s stays installed. | planned |
 | Switch the lab off, or restart it | `node-poweroff` / `node-reboot` (all cluster nodes, or `NODE=…`; the primary is never included). Both refuse while runs execute on a target and take the node out of scheduling first. A reboot waits for the machine to come back and resumes it; after a power-off, `node-resume` once the machines are on again. `node-wake` switches them on with wake-on-LAN, using the hardware address `node-check` recorded, and resumes them. | `node-poweroff` done; `node-wake`, `node-reboot` written, not yet run for real |
-| Remove a machine from the cluster | `cluster-leave NODE=…`: drain, delete it from the cluster, uninstall k3s there. The machine stays enrolled and can re-join. | written |
+| Remove a machine from the cluster | `cluster-leave NODE=…`: drain, delete it from the cluster, uninstall k3s there. The machine stays enrolled and can re-join. | done, for a running machine and one switched off (`FORCE=1`) |
 | Remove a machine entirely | `cluster-leave NODE=…` → `node-forget NODE=…`: also removes the fleet key, the sudo rule and whatever `node-prepare` changed. | written (undo of `node-prepare` planned) |
 | A machine died or is unreachable | `cluster-leave NODE=… FORCE=1`: delete it from the cluster without contacting it. When it comes back, `cluster-leave` once more cleans it, or `cluster-join` re-adds it. Re-queuing the runs that were on it is not built. | written, tested against a stopped host |
 | Replace a machine, same name | `cluster-leave FORCE=1` → `node-forget` → `node-add` with the new address → enrol → join. The old host key is dropped by `node-forget`, so the new one is not mistaken for it. | planned |
@@ -395,13 +395,13 @@ project still works without. **The facilitator provides resources; the project o
 | # | Stage | Delivers | State |
 |---|---|---|---|
 | I1 | Package and entry point | `bin/primary-facilitator` runnable from any directory; `VERSION`; `make primary-install-cli` links it onto `PATH` and writes the well-known endpoint file; `primary-facilitator version`, `primary-facilitator doctor` | done |
-| I2 | Machine-readable interface (contract 1) | `--json` for `discover`, `capacity`, `run`, `status`; the exit codes; the JSON shapes written down and held by a test; contract number in every answer | done for `discover`, `capacity` and `run` from a real project's directory (`run` gives one final object, not yet an event stream) |
-| I3 | The manifest moves into the project | `.primary-facilitator/project.conf` in the project, found from the current directory (worktrees included); local overlay for secrets, quota and decisions; `primary-facilitator project init` writes the template there; before every run the image is checked, and the namespace and source service are re-applied when the profile or the image changed | written, tested against a throwaway project; the preparation step is done for real. No real project carries a manifest yet: the one used so far is found through its local profile |
+| I2 | Machine-readable interface (contract 1) | `--json` for `discover`, `capacity`, `run`, `status`; the exit codes; the JSON shapes written down and held by a test; contract number in every answer | done for `discover`, `capacity`, `run`, `status`, `queue`, `pipeline` and `project audit` from a real project's directory and from clients (`run` gives one final object, not yet an event stream) |
+| I3 | The manifest moves into the project | `.primary-facilitator/project.conf` in the project, found from the current directory (worktrees included); local overlay for secrets, quota and decisions; `primary-facilitator project init` writes the template there; before every run the image is checked, and the namespace and source service are re-applied when the profile or the image changed | done: a real project carries its manifest, and a client sends it with each commit (a client's run needs it in the commit); the local overlay keeps what is the operator's |
 | I4 | Resource overview for workflows | `primary-facilitator capacity`: nodes, per-stage sizes and fit, runs that fit now, the primary's own free CPU and memory, one line of advice a workflow can act on | written, tested (`runs_now` per stage) |
 | I5 | Consumer kit | `consumer/`: a discover-or-fall-back shell helper, a make fragment for the executor switch, a health-check row, an agent instruction file, a graph-node snippet — each copyable on its own and tested against a throwaway project. `primary-facilitator project kit` puts it into a project or updates a copy; `project audit` names what still keeps a project's work off the cluster | done: copied and kept current in a real project |
-| I6 | First consumer | In a real project, through that project's own change process: the manifest, the presence row, the executor switch on its verify entry point, size awareness, capacity-aware fan-out. Measured before and after | in use: the manifest, the presence row and the executor switch on the project's verify entry points; measured (`findings/consumer-adoption.md`, `findings/a-consuming-session-observed.md`). Not yet: stages for the suites that start containers, size awareness in them, capacity-aware fan-out |
-| I7 | Autonomy and safety | Several clients at once (`docs/filling-the-cluster.md`: one verdict per stage and commit and `size_policy` built, the rest of its steps not); fair shares between projects; retry of a run lost with its node; cleanup; `discover` answers "not usable" when nodes are off, and optionally wakes them; nothing a consumer can ask for touches another project | planned |
-| I8 | Release | Versioning and a changelog, compatibility rule for the contract number, install and uninstall, the repository made public | planned |
+| I6 | First consumer | In a real project, through that project's own change process: the manifest, the presence row, the executor switch on its verify entry point, size awareness, capacity-aware fan-out. Measured before and after | in use: the manifest, the presence row and the executor switch on the project's verify entry points, and stages for its suites that start containers (with their own Docker daemon), one of them cut into shards; measured (`findings/consumer-adoption.md`, `findings/a-consuming-session-observed.md`). Not yet: sizes taken from measured use (`status --json` gives `used` for that), capacity-aware fan-out, a pipeline of its own stack |
+| I7 | Autonomy and safety | Several clients at once (`docs/filling-the-cluster.md`: one verdict per stage and commit and `size_policy` built, the rest of its steps not); fair shares between projects; retry of a run lost with its node; cleanup; `discover` answers "not usable" when nodes are off (done), and optionally wakes them; nothing a consumer can ask for touches another project | partly: one verdict per stage and commit, `size_policy`, "not usable" with nodes off, and the queue in plain words (`queue`) are built |
+| I8 | Release | Versioning and a changelog, compatibility rule for the contract number, install and uninstall, the repository made public | partly: `VERSION`, moving with the kit's version, a changelog, `primary-install-cli` and `primary-uninstall-cli`; not public |
 
 Order and what each needs:
 

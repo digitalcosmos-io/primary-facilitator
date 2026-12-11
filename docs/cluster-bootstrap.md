@@ -7,8 +7,8 @@ primary facilitator, with `make` (`make/node.mk`, `make/cluster.mk`, `scripts/no
 run end to end against disposable SSH hosts (`make dev-test`: wrong password, repeat runs,
 removal). The
 `cluster-init`, `cluster-join` and `cluster-status` formed a real five-machine cluster
-(`docs/findings/k3s-beside-docker.md`). `cluster-leave` and `cluster-destroy` have only been
-exercised with `DRY_RUN=1`.
+(`docs/findings/k3s-beside-docker.md`). `cluster-leave` has since taken a running machine
+and a switched-off one out for real; `cluster-destroy` has only been exercised with `DRY_RUN=1`.
 Why a cluster at all: `docs/findings/pipeline-runner-models.md`.
 
 ## Shape
@@ -27,7 +27,7 @@ primary facilitator (the operator's machine)          lab machine (× N)
 - The primary **executes the work**; lab machines **verify it**. Tests leave the primary's
   processors; the scheduler packs as many test jobs onto the lab as requests allow.
 - **Backend** is the word for what runs the jobs: `docker` (today, per machine), `k3s` (this
-  plan), `k8s` (an existing cluster, later). Commands take `BACKEND=`, default `k3s`.
+  plan), `k8s` (an existing cluster, later). Only `k3s` is built; a `BACKEND=` switch is planned.
 
 ## Operator input
 
@@ -80,7 +80,7 @@ one machine instead of all.
 | `make node-reserve NODE=…` | Record what a machine keeps back from test jobs; `cluster-join` applies it. |
 | `make primary-backup TO=…` | One private archive of `config/local/`. |
 | `make cluster-leave NODE=…` | Drain, delete the node, run k3s's own agent uninstaller there. |
-| `make cluster-destroy` | `cluster-leave` for all, then uninstall the server. Asks to confirm. |
+| `make cluster-destroy` | `cluster-leave` for all, then uninstall the server and delete the registry's data (`/var/lib/primary-facilitator`: runner and mirrored images). Asks to confirm. |
 | `make node-poweroff` | Power off every cluster node, never the primary. Refuses while test runs execute there (`FORCE=1` overrides), asks to confirm, takes each node out of scheduling first. |
 | `make node-reboot` | Reboot every cluster node, never the primary; waits until each has really restarted and is Ready, then puts it back into scheduling. |
 | `make node-wake` | Switch cluster nodes on with wake-on-LAN (the hardware address is recorded by `node-check`), wait for them and put them back into scheduling. |
@@ -164,7 +164,8 @@ the cluster; it stays reachable over SSH as today.
 | `cluster-init`, `cluster-join`, `cluster-services`, `cluster-registry`, `cluster-status` | run for real on a primary and four machines |
 | A repeated `cluster-init` / `cluster-join` restarting k3s | written after the fact; the restart was done by hand the one time it was needed |
 | `node-poweroff` | run for real: the four machines were shut down and left out of scheduling |
-| `cluster-leave` (also with `FORCE=1`), `cluster-destroy`, `node-reboot`, `node-resume`, `node-wake` | written; exercised with `DRY_RUN=1` and against disposable hosts only |
+| `cluster-leave` (also with `FORCE=1`) | run for real, a running machine and a switched-off one |
+| `cluster-destroy`, `node-reboot`, `node-resume`, `node-wake` | written; exercised with `DRY_RUN=1` and against disposable hosts only |
 
 What real runs showed: `docs/findings/k3s-beside-docker.md`. The procedures, step by step:
 `docs/runbooks/`.
@@ -178,6 +179,6 @@ What real runs showed: `docs/findings/k3s-beside-docker.md`. The procedures, ste
    Alternative: a lab machine is the server and the primary only holds the kubeconfig.
 3. **Test pods on the primary**: never by default (`PRIMARY_SCHEDULABLE=1` allows them). k3s
    applies a node's labels and taints only when it first registers, so changing this on an
-   existing cluster also needs the taint removed with `kubectl`; the command does not do that yet.
+   existing cluster needs the taint changed: `make cluster-init` does that (runbook 2).
 4. **Default reserve** for hosts that also run unrelated services: 1 CPU / 2Gi is a guess.
 5. **A password on the registry**, or binding it to the primary only.

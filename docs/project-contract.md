@@ -90,17 +90,24 @@ project must keep working, unchanged, where no facilitator is installed.
 - Declare resource needs of a full verification run.
 - Tolerate a fresh clone: no dependence on sibling directories outside the checkout.
 
-## Environment the facilitator provides to a session
+## Environment the facilitator provides to a job
+
+What a stage's command finds in its job. (A session the facilitator starts, `make session-*`, is
+given none of these; `PRIMARY_FACILITATOR_LANE` and `_ROLES`, for sessions of the supervisor, are
+planned.)
 
 | Variable | Meaning |
 |---|---|
 | `PRIMARY_FACILITATOR_NODE` | name of the node in the inventory |
-| `PRIMARY_FACILITATOR_RUNNER_ID` | stable unique session / runner name |
+| `PRIMARY_FACILITATOR_RUNNER_ID` | the run's id (a shard's: `<id>-s<n>`) |
 | `PRIMARY_FACILITATOR_PROJECT` | profile name |
-| `PRIMARY_FACILITATOR_LANE` | the lane assigned to this session, if any |
-| `PRIMARY_FACILITATOR_ROLES` | serial roles this session holds, if any |
-| `PRIMARY_FACILITATOR_SIZE` | the size label chosen for this run or session (`small`, `large`, … as the profile names them) |
-| `PRIMARY_FACILITATOR_CPUS` | CPUs this run or session may plan for (whole number, rounded down) |
+| `PRIMARY_FACILITATOR_STAGE`, `PRIMARY_FACILITATOR_REF` | the stage, and the commit under test (40 hex) |
+| `PRIMARY_FACILITATOR_REPOSITORY`, `PRIMARY_FACILITATOR_FETCH_DEPTH`, `PRIMARY_FACILITATOR_FETCH_REFS` | where the runner fetched the commit from and how (the stage finds it checked out; read, not needed) |
+| `PRIMARY_FACILITATOR_COMMAND` | the stage's command, as the manifest gives it |
+| `PRIMARY_FACILITATOR_SECRET_FILES` | the secret files placed in the checkout for this stage (`secret_file.*` of the local overlay), as `<id>=<path>` |
+| `DOCKER_HOST` | in a job of a stage with `inner_docker = 1`: the socket of its own Docker daemon |
+| `PRIMARY_FACILITATOR_SIZE` | the size label chosen for this run (`small`, `large`, … as the profile names them) |
+| `PRIMARY_FACILITATOR_CPUS` | CPUs this run may plan for (whole number, rounded down) |
 | `PRIMARY_FACILITATOR_MEMORY_MB` | memory it may plan for |
 | `PRIMARY_FACILITATOR_DOCKER_CPUS`, `PRIMARY_FACILITATOR_DOCKER_MEMORY_MB` | in a job of a stage with `inner_docker = 1`: the share of the size its own Docker daemon has, which is what the containers the stage starts may use between them. The CPUs may carry a decimal (`3.2`) |
 | (a path named in `stage.<name>.cache`) | in a job: a directory kept on the node between runs of that stage, per project and stage; empty on a node the stage has not run on |
@@ -113,8 +120,8 @@ What else a job's environment holds, and does not:
 
 - **Git identity**: `primary-facilitator job <job@primary-facilitator.invalid>`, in the user's git
   configuration of the job, so that a stage which commits (a merge, a fixture) can. It is not
-  exported as `GIT_AUTHOR_*` or `GIT_COMMITTER_*`: a repository's own configuration, or
-  `git -c user.email=…`, wins over it. A profile that needs another identity sets those
+  exported as `GIT_AUTHOR_*` or `GIT_COMMITTER_*` (unless the job has no writable home for that
+  configuration): a repository's own configuration, or `git -c user.email=…`, wins over it. A profile that needs another identity sets those
   variables itself. There is no code-host sign-in in a job unless the project provides a token.
 - **Locale**: none is set (`LANG` and `LC_*` are unset, so tools behave as in `C`). The image
   has `C`, `C.utf8` and `POSIX`. A stage that sorts or compares text and needs another locale

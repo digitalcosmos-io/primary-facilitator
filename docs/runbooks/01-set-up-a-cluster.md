@@ -27,7 +27,7 @@ Background: `../cluster-bootstrap.md`. Read `../../SECURITY.md` first.
 | 9 | `make cluster-join` | Every remaining machine `joined and Ready` |
 | 10 | `make cluster-registry` | `registry ready`, and per machine `registry mapping written` |
 | 11 | `make cluster-status` | All nodes `Ready`, last line `registry: up on port …` |
-| 12 | `make primary-install-cli` | `installed …/pf`; then `primary-facilitator version` works from any directory |
+| 12 | `make primary-install-cli` | `installed <bin>/primary-facilitator (alias: pf) -> …`; then `primary-facilitator version` works from any directory |
 
 `SUDO_RULE=1` in step 4 gives the enrolment user **full passwordless sudo** on the machine. It
 is what lets step 7 install k3s unattended. Without it, step 5 says the machine cannot join.

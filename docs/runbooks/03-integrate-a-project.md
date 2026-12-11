@@ -155,9 +155,26 @@ Targets that only start a development stack, or that are not verification, are n
 stay local. A target E1 lists that must stay local (it needs this machine's hardware, a display,
 a signed-in tool): leave it, and say why in a comment next to it.
 
+## Stage F — keep the integration current
+
+Once a project runs on the cluster, the facilitator keeps changing and the project's own copy of
+the kit and its sizes do not follow by themselves. Every check below only reads, so an agent
+limited to reading may run it.
+
+| # | Do | Check |
+|---|---|---|
+| F1 | `primary-facilitator discover`: a `kit:` line says the project's copy of the helper is behind the kit this installation ships (`kit` in `--json`; the helper's `status` says it too from kit 0.2.5). Then `primary-facilitator project kit` (`--dry-run` first), the copied suite, and the changelog's *Consuming projects* notes and the kit README's **Kit versions** for what changed | `discover --field kit.current` prints `true` |
+| F2 | Size stages from what they used: `primary-facilitator status --json` gives each finished run's `used` (CPU seconds, memory peak, `throttled_seconds`), `primary-facilitator benchmark` the same per stage, size and node. Change `stage.<name>.size.*` in the manifest, as a change of the project | reserved close to used; `throttled_seconds` near 0 (above it, the stage's containers have too few CPUs for what they do) |
+| F3 | When runs wait: `primary-facilitator queue` says each one's place, what it waits behind and for about how long, and the nodes it can never go to with why. A node no size fits (`too small`) stands idle while they wait: a smaller size, or `stage.<name>.shards` with `on_shard_failure = stop`, puts it to use | fewer runs wait; `queue` names no `too small` node for the stage |
+| F4 | Images a stage builds in every run (bases, tools): the operator puts them in the cluster registry once (`make image-mirror IMAGE=… AS=<name:tag> PROJECT=…`), and the stage pulls `$PRIMARY_FACILITATOR_REGISTRY/primary-facilitator/<project>/<name:tag>` before building. They are written down, and `make image-mirror AGAIN=1` puts them back after the cluster is formed again | the job's log shows the pull, not a build |
+| F5 | A stage too heavy for the machine that asks: `stage.<name>.offload = only` (kit 0.2.4 and later), the cluster or nothing; a person can still ask `--offload off` on one call | `primary-facilitator.sh status <stage>` says `not run (…)` with the cluster down |
+| F6 | Databases a stage starts in its job keep nothing past the run: turn their syncing off (Postgres: `fsync=off`, and `--no-sync` for initdb). A job's disk is shared with every other run on the node, and a database waiting on it can hang a run for minutes (`docs/findings/a-primary-disk-under-builds.md`) | the stack's bring-up time in the job's log stays the same on every node |
+
 ## What is still missing on the facilitator's side
 
 - Stage sizes are not set from what runs used: `primary-facilitator benchmark` names a size that
-  reserves far more than its runs used, and the manifest stays the project's to change.
+  reserves far more than its runs used, `status --json` gives each finished run's `used`
+  (CPU seconds, memory peak, time held back by CPU limits), and the manifest stays the project's
+  to change.
 - A stack the cluster keeps running for a client's own work: built for sessions on the primary
-  (`primary-facilitator stack`, runbook 4); not yet from a client machine.
+  (`primary-facilitator stack`, runbook 4); from a client machine written, not yet run on a lab.

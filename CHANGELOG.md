@@ -21,6 +21,20 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   traceback when no client ever sent it. *Consuming projects: nothing to change; the fix is on
   the primary, so it holds once the primary has it, whatever the client has.*
 
+- **The documentation is brought to the state of the code**, after an audit of every runbook,
+  design document, template and the kit's README against it. Among what was wrong: features
+  described as not built that are (stacks from a client written, `cluster-leave` proven, a
+  manifest in a real project, per-node caches, the stack priority class, `pipeline-plan
+  ACCEPT=1`), settings described that nothing reads (`exclusive`, `BACKEND=`, `stack_max`,
+  `stack.keep`, `PRIMARY_FACILITATOR_LANE`/`_ROLES`), exit codes (capacity's 94/95/96, doctor's
+  94, audit's 1 for `MISS` only, 130 in runbook 4), the job environment (now complete in
+  `docs/project-contract.md`), and `run_ttl_hours`, missing from the cluster template. Runbook 3
+  gains stage F, keeping an integration current; a finding records how image builds starved the
+  primary's disk (`docs/findings/a-primary-disk-under-builds.md`). The audit also found four
+  faults, fixed: `wait` on a gone run recorded out of memory answered 137 instead of 93; on a
+  gone run cut into shards it always answered 93; a record begun before the `containers` column
+  kept a header one name short; the messages listing what a client may ask named fewer verbs
+  than the primary serves.
 - **A project is told when its copy of the kit is behind (kit 0.2.5).** A copy of the kit is
   the project's own; only `project audit` compared it with the installation's, and a project's
   agents may be denied that verb (met: a project a release behind, with nothing to tell it).

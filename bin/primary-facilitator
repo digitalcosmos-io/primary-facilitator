@@ -35,7 +35,7 @@ scripts under scripts/, which this command calls.
                                               this machine's own level for this project (off, landing, heavy,
                                               busy, all, only), without an environment variable; default: the
                                               manifest decides again
-  primary-facilitator stack up [--ref R] | status | logs [SERVICE] | exec SERVICE -- CMD … | open | down
+  primary-facilitator stack up [--ref R] | status | logs [SERVICE] | exec SERVICE -- CMD … | open | down | prune
                                               this project's stack kept on the cluster for this machine:
                                               its stack.command in a job of its own, ports on localhost with
                                               open; below every test run; removed when unused for its

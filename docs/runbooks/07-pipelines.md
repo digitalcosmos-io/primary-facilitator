@@ -59,7 +59,8 @@ stage.integration.shards = 4
 
 - `pipeline_build` runs on the primary in a clean checkout of the commit. It must build and push
   `$PRIMARY_FACILITATOR_IMAGE_REPOSITORY/<key>:$PRIMARY_FACILITATOR_IMAGE_TAG` for each
-  `pipeline_image.<key>`. Leave it out when the stack uses only public images.
+  `pipeline_image.<key>` (`PRIMARY_FACILITATOR_COMMIT` and `PRIMARY_FACILITATOR_PROJECT` are set
+  too). Leave it out when the stack uses only public images.
 - `pipeline_stages` are ordinary stages. Inside a job the stack is reached as
   `<service>.$PRIMARY_FACILITATOR_PIPELINE_NAMESPACE`; a stage with shards reads
   `PRIMARY_FACILITATOR_SHARD` and `PRIMARY_FACILITATOR_SHARDS` to take its part.
@@ -67,7 +68,7 @@ stage.integration.shards = 4
 | # | Run | You should see |
 |---|---|---|
 | 1 | `make pipeline-run NAME=pipeline-1 DRY_RUN=1` | The plan: build, apply, wait, each test job with its shard, removal |
-| 2 | `make pipeline-run NAME=pipeline-1` | `pipeline-1 taken for commit …`, `building the images`, `<service> ready on <node>` per service, `the stack is up`, each job's log, `removing the stack`, then `passed`, `failed`, `not-prepared`, `timed-out` or `cancelled` with the exit code |
+| 2 | `make pipeline-run NAME=pipeline-1` | `pipeline-1 taken for commit …`, `building the images`, `<service> ready on <node>` per service, `the stack is up`, each job's log, `removing the stack`, then `passed`, `failed`, `not-prepared`, `no-verdict` (93), `timed-out` or `cancelled` with the exit code |
 
 `REF=<commit>` tests another commit than the checkout's `HEAD`. The exit code is the stages'
 verdict; **96** means the stack could not be built, applied or made ready, which is not a test

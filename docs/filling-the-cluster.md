@@ -75,8 +75,8 @@ In this order; each is useful without the next.
 3. **A policy for sizes, set by the operator — built.** `size_policy` in the cluster's configuration:
    `speed` (the default: the largest size that fits) or `throughput` (the smallest size while another
    run of any project is waiting, the largest when none is). `--size` on a call still overrules.
-4. **Capacity for a size that is not a stage yet.** `capacity --cpus N --memory M [--count K]`:
-   how many would fit now, and on which nodes. It answers "does this suite fit one node, or is
+4. **Capacity for a size that is not a stage yet.** `capacity --cpus N --memory M` (built;
+   `--count K` is not): how many would fit now and ever, and on which nodes (`asked` in `--json`). It answers "does this suite fit one node, or is
    it a pipeline" before anything is declared.
 5. **Everything on the one command — built for the level.** `primary-facilitator policy` prints
    which offload level holds for a project on this machine and where it comes from, each
@@ -85,9 +85,9 @@ In this order; each is useful without the next.
    variable and the manifest. **Not built:** the size policy, a client's limit and the
    project's priority default in the same answer; `policy set` for the cluster's own settings;
    `run --shards N` for one call.
-6. **A division without the dialog.** `pipeline plan --accept` takes the proposal as it stands,
-   and `pipeline plan --from-benchmark` sizes services from what was measured. The dialog stays
-   for an operator who wants to move things.
+6. **A division without the dialog.** `make pipeline-plan ACCEPT=1` takes the proposal as it
+   stands (built); sizing services from what was measured (`--from-benchmark`) is not built. The
+   dialog stays for an operator who wants to move things.
 7. **A node shared when its pipeline is idle.** Stages may use the nodes of a pipeline that no
    run holds, and are not started there while one does. This is the open question at the end of
    `findings/pipelines-across-nodes.md`; without it, making the pipeline costs the stages their

@@ -110,8 +110,11 @@ secrets. Losing it means enrolling every machine again. It is never committed.
 make primary-backup TO=/path/outside/this/repository   # one private archive, mode 600
 ```
 
-The archive is as sensitive as what it holds. To restore on this machine:
-`tar -xzf <archive> -C config`.
+The archive is as sensitive as what it holds; it leaves out the run logs and the installer
+cache. To restore on this machine: `make primary-restore FROM=<archive> SAME_MACHINE=1` (the
+cluster is kept); on a new primary, runbook 8, "Move the primary". The registry's images are
+not in it: after a re-form, `make image-mirror AGAIN=1 PROJECT=…` puts the mirrored ones back
+from this machine's copies.
 
 ## Verify this repository after changing it
 

@@ -95,5 +95,5 @@ expect 0 'mirrored lab-base:1' 'AGAIN=1 puts every image written down back' env 
 grep -q 'push -q localhost:.*/primary-facilitator/example-project/db:2' "$DC" && grep -q 'push -q localhost:.*/primary-facilitator/example-project/base:1' "$DC" || fail "AGAIN=1 did not push both: $(cat "$DC")"
 printf 'gone:3 lab-gone:3\n' >>"$M"
 expect fail 'not on this machine any more: lab-gone:3' 'AGAIN=1 names an image no longer on this machine, and fails' env PATH="$FB:$PATH" make -s image-mirror AGAIN=1
-expect 0 'sudo rm -rf /var/lib/primary-facilitator' 'cluster-destroy with DRY_RUN says it removes the registry and how to put its images back' make -s cluster-destroy DRY_RUN=1 YES=1
+expect 0 'sudo rm -rf /var/lib/primary-facilitator' 'cluster-destroy with DRY_RUN says it removes the registry and how to put its images back' make -s cluster-destroy DRY_RUN=1
 grep -q 'image-mirror AGAIN=1' "$OUT" || fail "cluster-destroy did not say how to put the mirrored images back"

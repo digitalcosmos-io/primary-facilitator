@@ -34,6 +34,7 @@
 #                                      `never` included when LEVEL is all or only
 #   PRIMARY_FACILITATOR_OFFLOAD=LEVEL  for a session
 #   PRIMARY_FACILITATOR_MODE           the earlier switch: local = off, auto = all, cluster = only
+#   this machine's own level           `primary-facilitator policy set offload LEVEL`
 #   offload = LEVEL                    in the project's .primary-facilitator/project.conf
 #
 # A stage says in the same file where it belongs:
