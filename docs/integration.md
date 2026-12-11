@@ -57,17 +57,23 @@ facilitator here?" in one cheap step, from any worktree, with no configuration.
    ```json
    {
      "contract": 1,
-     "version": "0.1.0",
+     "version": "0.2.5",
      "cluster": {"state": "ready", "nodes": 4, "nodes_ready": 4},
      "capabilities": ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request", "benchmark", "queue"],
      "registry": "registry.primary-facilitator.internal",
      "registry_up": true,
      "project": {"name": "example-project", "known": true, "source": "manifest",
-                 "enabled": true, "ready": true, "missing": []},
+                 "enabled": true, "ready": true, "missing": [],
+                 "commit": "<sha>", "dirty": false, "commits_from": "primary"},
+     "kit": {"shipped": "0.2.5", "project": "0.2.4", "path": "tools/primary-facilitator.sh", "current": false},
      "usable": true,
      "reason": ""
    }
    ```
+
+   `kit` compares the project's committed copy of the helper with the kit this installation
+   ships; `current` is false when they differ, and the text answer then says so in one line.
+   A copy is the project's own: nothing updates it but `primary-facilitator project kit`.
 
 3. **The project is found from where the command runs**: the git top level of the current
    directory (for a worktree, the repository it belongs to), then the manifest in it. No

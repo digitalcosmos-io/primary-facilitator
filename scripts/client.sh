@@ -48,7 +48,8 @@ cmd_client_add() {
   ! grep -qF "$blob" "$AUTHORIZED" || die "this key is already allowed on this machine (as a client or as a login key); a client needs a key of its own"
   printf '%s\n' "$line" >>"$AUTHORIZED"
   [ -z "${MAX_RUNS:-}" ] || set_limit
-  say "client $NAME may now use this primary's cluster: discover, capacity, run, status, logs, wait, cancel"
+  # The verbs a client may ask for: bin/primary-facilitator, SERVED_COMMANDS (tests/client.sh holds them equal).
+  say "client $NAME may now use this primary's cluster: discover, capacity, run, status, queue, logs, cancel, wait, pipeline, benchmark, stack"
   say "runs at once: $(limit_of "$NAME" | sed 's/^-$/no limit (make client-limit NAME='"$NAME"' MAX_RUNS=<n>)/')"
   say "On that machine: make client-check"
 }

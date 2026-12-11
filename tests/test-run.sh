@@ -281,6 +281,12 @@ sed -i.bak 's/^\(.*\)\tunit-wait-1\t/\1\tunit-wait-0\t/' "$RT" && rm -f "$RT.bak
 env PATH="$FAKE:$PATH" make -s test-wait RUN=unit-wait-1 >"$OUT" 2>&1 || fail "the second follow failed: $(tail -n 3 "$OUT")"
 grep -q 'throttled_s$' <<<"$(head -n 1 "$RT")" && grep -q "$(printf '\tunit-wait-0\t')" "$RT" && grep -q "$(printf 'inner-measured\t7$')" "$RT" || fail "an older record did not gain the column: $(cat "$RT")"
 ok 'an older record gains the column and keeps its lines'
+# A record begun before the containers column had a header of 13 names over lines of 14: it is
+# given today's header whole.
+{ printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tthrottled_s\n'; tail -n +2 "$RT"; } >"$RT.old" && mv "$RT.old" "$RT"
+env PATH="$FAKE:$PATH" make -s test-wait RUN=unit-wait-1 >"$OUT" 2>&1 || fail "the third follow failed: $(tail -n 3 "$OUT")"
+[ "$(head -n 1 "$RT")" = "$(printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\tthrottled_s')" ] || fail "a misnamed header was not put right: $(head -n 1 "$RT")"
+ok 'a header that names the columns wrongly is put right'
 grep -v "$(printf '\tunit-wait-0\t')" "$RT" >"$RT.new" && mv "$RT.new" "$RT"
 ok 'a run records what its whole pod reserved, and what its containers used, added to the runner'"'"'s'
 expect 0 'unit small on lab-host-a reserves 2048 MB and peaked at 1000 MB' 'the summary then suggests a size from the whole pod' env PATH="$FAKE:$PATH" make -s project-benchmark
@@ -439,6 +445,16 @@ expect 2 '\[unit-gone-3\] FAILED with exit code 2' 'a run removed after it faile
 printf '[run-stage] stage unit finished with exit code 3\n[run-stage] used: cpu_seconds=1 memory_peak_mb=2\n' >"$GONE/runs/example-project/unit-gone-4.log"
 expect 3 'ended with exit code 3, as its kept log says' 'a run with only its log kept is answered from the log' env PATH="$FAKE:$PATH" RUN=unit-gone-4 scripts/test.sh wait
 expect 93 'no cancel mark, no record, no log): not a verdict' 'a run of which nothing is kept is no verdict, 93, never a failure' env PATH="$FAKE:$PATH" RUN=unit-gone-5 scripts/test.sh wait
+printf '2026-01-01T13:00:00Z\tunit-gone-6\tunit\tsmall\tlab-host-a\t1000\t1024\t0\t60\tout-of-memory\t5\t50\tlab-client\t-\t-\n' >>"$GONE/benchmarks/example-project/runs.tsv"
+expect 93 'out-of-memory, as the primary recorded it' 'a run removed after it ran out of memory is no verdict, 93, as its follower ended it' env PATH="$FAKE:$PATH" RUN=unit-gone-6 scripts/test.sh wait
+# A run cut into shards is asked for by its group id; what was kept is kept per shard.
+for i in 1 2; do printf '2026-01-01T14:00:00Z\tunit-gone-7-s%s\tunit\tsmall\tlab-host-a\t1000\t1024\t0\t60\tpassed\t5\t50\tlab-client\t-\t-\n' "$i"; done >>"$GONE/benchmarks/example-project/runs.tsv"
+expect 0 '\[unit-gone-7\] PASSED, all 2 shards' 'a gone run cut into shards passes when every shard was recorded passed' env PATH="$FAKE:$PATH" RUN=unit-gone-7 scripts/test.sh wait
+printf '2026-01-01T15:00:00Z\tunit-gone-8-s1\tunit\tsmall\tlab-host-a\t1000\t1024\t0\t60\tpassed\t5\t50\tlab-client\t-\t-\n2026-01-01T15:00:00Z\tunit-gone-8-s10\tunit\tsmall\tlab-host-a\t1000\t1024\t0\t60\texit-2\t5\t50\tlab-client\t-\t-\n' >>"$GONE/benchmarks/example-project/runs.tsv"
+echo 'lab-client 2026-01-01T15:00:00Z' >"$GONE/cancelled/example-project/unit-gone-8-s2"
+expect 2 '\[unit-gone-8\] FAILED with exit code 2' 'a red shard is the verdict of a gone run, before a cancelled one' env PATH="$FAKE:$PATH" RUN=unit-gone-8 scripts/test.sh wait
+grep -q '\[unit-gone-8-s2\] cancelled by lab-client' "$OUT" && grep -q '\[unit-gone-8-s10\] ended at' "$OUT" || fail "each shard's end was not said: $(cat "$OUT")"
+ok 'and each shard says how it ended'
 rm -rf "$GONE/cancelled" "$GONE/benchmarks" "$GONE/runs/example-project/unit-gone-4.log"
 
 # The queue in plain words (scripts/queue.py): each run that waits, its place, the nodes it can

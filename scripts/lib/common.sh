@@ -132,7 +132,7 @@ kc() {
     # An operator machine holds no cluster credentials: work for the cluster goes to the primary.
     local served_by
     served_by=$(client_of)
-    [ -z "$served_by" ] || die "this machine is a client of the primary at $served_by and holds no cluster of its own: run this command on the primary; from a project here use primary-facilitator discover | capacity | run | status | logs | wait | cancel | pipeline, which are passed to it"
+    [ -z "$served_by" ] || die "this machine is a client of the primary at $served_by and holds no cluster of its own: run this command on the primary; from a project here use primary-facilitator discover | capacity | run | status | queue | logs | cancel | wait | pipeline | benchmark | stack, which are passed to it"
     die "no kubeconfig at $KUBECONFIG_FILE; run make cluster-init"
   fi
   if command -v kubectl >/dev/null; then kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"
