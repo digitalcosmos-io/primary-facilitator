@@ -305,6 +305,13 @@ ok 'and its size is suggested from them'
 # a record of it without its containers is not read as the whole suite.
 sed -i.bak 's/\tunit\tsmall\t/\tapi\tsmall\t/; s/\tinner$/\t-/' "$R"; rm -f "$R.bak"
 expect 0 'api small on lab-host-a: USED_CPUS and PEAK_MB are from its 1 run(s) with the containers measured; 1 earlier run(s)' 'a stage known only from its runs is read as one that starts containers' env PATH="$FAKE:$PATH" make -s project-benchmark
+# The last runs narrowed to one stage or node: how a client finds the id of an older run.
+expect 0 'Last runs of stage api on node lab-host-a:' 'benchmark narrows its last runs to a stage and a node' env PATH="$FAKE:$PATH" make -s project-benchmark STAGE=api NODE=lab-host-a LAST=1
+{ grep -q 'unit-wait-2' "$OUT" && ! grep -q 'unit-wait-1' "$OUT"; } || fail "LAST=1 did not keep only the last run: $(sed -n '/^Last runs/,/^$/p' "$OUT")"
+ok 'and to the last N of them'
+expect 0 'Last runs on node lab-host-b:' 'a node with no runs lists none' env PATH="$FAKE:$PATH" make -s project-benchmark NODE=lab-host-b
+! grep -q 'unit-wait-' "$OUT" || fail "runs on another node were listed"
+ok 'and lists no run of another node'
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks"
 
 # One run per stage and commit while it is going: a second request follows it.
@@ -393,6 +400,7 @@ case "\$*" in
     n=\$(cat "$CNT" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n >"$CNT"
     [ \$n = 1 ] && { echo job.batch/unit-cancel-2; exit 0; }
     echo 'Error from server (NotFound): jobs.batch "unit-cancel-2" not found' >&2; exit 1 ;;
+  *"get job unit-cancel-2 -o go-template"*) echo 'unit|small|1+|1Gi+|2026-12-11T20:00:00Z'; exit 0 ;;
   *"get job unit-cancel-2"*) exit 0 ;;
   *"get pods"*unit-cancel-2*) exit 0 ;;
   *delete*) echo 'job.batch "unit-cancel" deleted'; exit 0 ;;
@@ -417,6 +425,11 @@ ok "but not among the stage's runs"
 env PATH="$FAKE:$PATH" make -s test-cancel RUN=unit-cancel-2 >"$OUT" 2>&1 || fail "the second run could not be cancelled: $(tail -n 3 "$OUT")"
 rm -f "$CNT"
 expect 130 '\[unit-cancel-2\] cancelled by primary at 20' 'a run cancelled while it waited ends as cancelled, 130' env PATH="$FAKE:$PATH" RUN=unit-cancel-2 scripts/test.sh wait
+# Its pod was gone before the follower could read it: the record takes what cancel read of the job.
+grep -q '^facts -|unit|small|1+|1Gi+|2026-12-11T20:00:00Z|20' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled/example-project/unit-cancel-2" || fail "cancel did not keep what the record needs of the run: $(cat "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled/example-project/unit-cancel-2")"
+ok 'cancel keeps what the record needs of the run, read before it deletes it'
+grep -q "$(printf 'unit-cancel-2\tunit\tsmall\t-\t.*\tcancelled\t')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "a cancelled run whose pod was gone is not recorded: $(cat "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
+ok 'and a run cancelled before its pod could be read is still recorded as cancelled'
 expect 0 'mark unit-cancel-3 cancelled under' 'DRY_RUN says what cancel marks and deletes' make -s test-cancel RUN=unit-cancel-3 DRY_RUN=1
 [ ! -e "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled/example-project/unit-cancel-3" ] || fail "DRY_RUN left a mark"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CNT" "$CALLS"

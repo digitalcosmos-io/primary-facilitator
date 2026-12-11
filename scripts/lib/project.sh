@@ -231,8 +231,8 @@ benchmark_summary() {
         if ($15 != "-" && $13 > 0) { cs += $15; cw += $13 }
         if ($16 != "-" && $16 + 0 > pk) pk = $16 + 0 }
       END { flush(); if (notes) printf "\nRead with care:\n%s", notes; if (hints) printf "\nSizes worth a look (the manifest is the project'"'"'s to change):\n%s", hints }'
-    printf '\nLast runs:\n'
-    { head -n 1 "$runs"; tail -n +2 "$runs" | tail -n 15; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
+    printf '\nLast runs%s:\n' "${BENCHMARK_STAGE:+ of stage $BENCHMARK_STAGE}${BENCHMARK_NODE:+ on node $BENCHMARK_NODE}"
+    { head -n 1 "$runs"; tail -n +2 "$runs" | awk -F'\t' -v s="${BENCHMARK_STAGE:-}" -v n="${BENCHMARK_NODE:-}" '(s == "" || $3 == s) && (n == "" || $5 == n)' | tail -n "${BENCHMARK_LAST:-15}"; } | awk -F'\t' '{ printf "%-21s %-30s %-14s %-7s %-10s %6s %7s %-14s %8s %8s  %s\n", $1, $2, $3, $4, $5, $8, $9, $10, $11, $12, $13 }'
   else
     printf 'No run of this project has been recorded yet.\n'
   fi
@@ -253,6 +253,10 @@ benchmark_summary() {
 # it, from the primary and from clients at once: the first to get here records it, once.
 record_run() {
   local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used iused cs peak secs queued result tries=0 part held='' header total_cpu=0 total_mem=0 parts=0 inner
+  # A cancelled run whose pod was gone before its follower could read it: what cancel read of it.
+  if [ -z "${FACTS:-}" ] && [ "$rc:${ENDED:-}" = 130:cancelled ]; then
+    FACTS=$(sed -n 's/^facts //p' "$STATE/cancelled/$PROJECT/$id" 2>/dev/null | head -n 1)
+  fi
   [ -n "${FACTS:-}" ] || return 0
   IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
   [ -n "$started" ] && [ -n "$finished" ] || return 0

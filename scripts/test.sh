@@ -1013,8 +1013,22 @@ gone_run() {
 
 # A cancelled run is marked first, each of its jobs, so that whoever follows it reports it as
 # cancelled and not as failed; the marks are kept a week.
+# cancel_facts JOB NOW — one "facts …" line in the form of FACTS, from the job and its pod: the end
+# is the cancel; a run that never started ran no seconds.
+cancel_facts() {
+  local ns=primary-facilitator-$PROJECT facts pod node='' started=''
+  facts=$(kc -n "$ns" get job "$1" -o go-template='{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{range .spec.template.spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.cpu}}+{{end}}{{end}}{{range .spec.template.spec.containers}}{{.resources.requests.cpu}}+{{end}}|{{range .spec.template.spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.memory}}+{{end}}{{end}}{{range .spec.template.spec.containers}}{{.resources.requests.memory}}+{{end}}|{{.metadata.creationTimestamp}}' 2>/dev/null) || return 0
+  [ -n "${facts%%|*}" ] || return 0
+  pod=$(pod_of "$1")
+  if [ -n "$pod" ]; then
+    node=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.spec.nodeName}' 2>/dev/null || true)
+    started=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.running.startedAt}' 2>/dev/null || true)
+  fi
+  printf 'facts %s|%s|%s|%s\n' "${node:--}" "$facts" "${started:-$2}" "$2"
+}
+
 cmd_test_cancel() {
-  local jobs job dir
+  local jobs job dir now
   need_run
   if dry; then plan @local "mark $RUN cancelled under $STATE/cancelled/$PROJECT, then kubectl delete job -n primary-facilitator-$PROJECT $RUN"; return; fi
   jobs=$(members "$RUN")
@@ -1022,7 +1036,12 @@ cmd_test_cancel() {
   mkdir -p "$dir"
   find "$dir" -type f -mtime +7 -delete 2>/dev/null || true
   for job in ${jobs:-$RUN}; do
-    printf '%s %s\n' "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >"$(cancelled_file "$job")"
+    now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    printf '%s %s\n' "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$now" >"$(cancelled_file "$job")"
+    # What the record needs of the run, read while it still exists: its follower reads it from the
+    # pod once the run has ended, and a cancelled pod is often gone by then, so the run was never
+    # recorded and `status` never listed it (met: a client's run cancelled after a minute).
+    cancel_facts "$job" "$now" >>"$(cancelled_file "$job")"
   done
   if [ -n "$jobs" ]; then kc -n "primary-facilitator-$PROJECT" delete job -l "$LABEL/group=$RUN" --wait=false; return; fi
   kc -n "primary-facilitator-$PROJECT" delete job "$RUN" --wait=false

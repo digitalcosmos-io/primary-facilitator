@@ -7,9 +7,11 @@ scripts under scripts/, which this command calls.
   primary-facilitator version                 this installation and its contract number
   primary-facilitator discover                is a usable facilitator here, for this project
   primary-facilitator capacity                what is free, and what a run of each stage would get now
-  primary-facilitator benchmark               what this project's runs reserved against what they used, per
+  primary-facilitator benchmark [--stage S] [--node N] [--last N]
+                                              what this project's runs reserved against what they used, per
                                               stage and node, and the machines as measured: text, kept on
-                                              the primary, for sizing stages and choosing where they run
+                                              the primary, for sizing stages and choosing where they run;
+                                              its last runs (15) narrowed to one stage or node, or more
   primary-facilitator run STAGE [--ref R] [--size S] [--priority new|fix|land] [--detach] [--fresh] [--dry-run]
                                               run one stage of one commit of this repository; a stage that
                                               already passed for this commit is answered from that run
@@ -1809,8 +1811,18 @@ def main(argv):
     if command == "run":
         return cmd_run(project, flags)
     if command == "benchmark":
+        # The record's last runs, narrowed: a run older than the last few is otherwise out of a
+        # client's sight once its pod is gone (met: three runs of a stage on one node that never
+        # passed, and no way to name them from a client to read their logs).
+        last = option(flags, "--last", "15")
+        if not last.isdigit() or last == "0":
+            fail("--last takes a number of runs, 1 or more")
+        narrow = {"BENCHMARK_STAGE": option(flags, "--stage", ""), "BENCHMARK_NODE": option(flags, "--node", ""), "BENCHMARK_LAST": last}
+        for key in ("BENCHMARK_STAGE", "BENCHMARK_NODE"):
+            if narrow[key] and not NAME_RE.match(narrow[key]):
+                fail(f"--{key.split('_')[1].lower()} takes a name, not '{narrow[key]}'")
         need_usable(project)
-        return script("project.sh", "benchmark", env=project.env()).returncode
+        return script("project.sh", "benchmark", env={**project.env(), **narrow}).returncode
     if command == "status":
         return cmd_status(project, flags)
     if command == "queue":

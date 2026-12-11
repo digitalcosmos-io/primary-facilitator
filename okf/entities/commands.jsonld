@@ -1077,7 +1077,7 @@
    "kind": "command",
    "group": "project",
    "status": "done",
-   "description": "Read-only: what this project's runs reserved against what they used, per stage and node, and the machines as measured [PROJECT=…]",
+   "description": "Read-only: what this project's runs reserved against what they used, per stage and node, and the machines as measured [PROJECT=…] [STAGE=…] [NODE=…] [LAST=15]",
    "path": "make/project.mk",
    "subsystem": "primary-facilitator:StageSizing",
    "source": "make/project.mk",

@@ -285,6 +285,8 @@ for asked in 'cancel example-run' 'wait example-run' 'logs example-run' queue 'p
   ! grep -q 'has not reached the primary' "$OUT" || fail "$asked was refused for a commit the client did not send"
   ok "$asked is answered from a checkout that moved on"
 done
+expect fail '--last takes a number' 'benchmark refuses a count of runs that is not one' serve "primary-facilitator example-project $UNSENT benchmark --last x"
+expect fail '--stage takes a name' 'benchmark refuses a stage that is not a name' serve "primary-facilitator example-project $UNSENT benchmark --stage ../x"
 expect 94 'has not reached the primary' 'a pipeline is still waited for by its commit' serve "primary-facilitator example-project $UNSENT pipeline wait"
 expect 94 'has not reached the primary' 'a client that sent nothing is not answered with the commit of another' \
   env SSH_ORIGINAL_COMMAND="primary-facilitator example-project $UNSENT status" "$CLI" serve lab-other
