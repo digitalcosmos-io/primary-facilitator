@@ -59,7 +59,9 @@ Nothing has to be rebuilt: the stored images are still on disk.
   place, what it waits behind and for about how long, the node it is expected on, and the nodes
   it can never go to with why (the primary closed to a stage with its own Docker daemon while
   `primary_privileged_jobs = 0`; a node smaller than the stage's size). A follower says the
-  same on its `in the queue:` line, again every ten minutes. The time is an estimate from the
+  same on its `in the queue:` line, again every ten minutes. `the node takes N run(s) with their
+  own Docker daemon at once`: the operator's `docker_runs_per_node` (runbook 2), not the node's
+  size, holds it. The time is an estimate from the
   usual time of each stage's recorded runs. `Insufficient cpu` / `memory` from the scheduler:
   nothing is free at that size; it starts when something finishes, or run it with `--size`
   smaller.

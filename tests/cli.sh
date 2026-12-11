@@ -86,6 +86,14 @@ printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 500 6000\n' >"$NO
 in_project capacity --json >"$OUT"
 [ "$(json '[s["never_on"] for s in d["stages"]], d["primary"].get("node")')" = "([[], []], None)" ] || fail "capacity --json names a node as never used although every stage fits it"
 ok 'capacity --json names no node when every stage fits every node'
+# A node that carries the operator's limit on runs with their own Docker daemon, all of them
+# held: a stage with its own daemon gets no run there now, one without is not affected.
+printf 'lab-host-a 7000 13000 7000 13000 1 0\nlab-host-b 3500 6000 500 6000 1 1\n' >"$NODES"
+in_project capacity --json >"$OUT"
+[ "$(json '[(s["name"], s["runs_now"], s["queued"]) for s in d["stages"]]')" = "[('unit', 3, False), ('integration', 0, True)]" ] ||
+  fail "capacity does not count the docker-runs a stage with its own Docker daemon needs: $(json '[(s["name"], s["runs_now"], s["queued"]) for s in d["stages"]]')"
+ok 'capacity counts the docker-runs a stage with its own Docker daemon needs, and only for such a stage'
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 500 6000\n' >"$NODES"
 PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_PRIMARY_NODE=lab-host-a in_project capacity --json >"$OUT"
 [ "$(json '[(s["name"], s["never_on"], s["chosen"]) for s in d["stages"]], d["primary"]["node"]')" = "([('unit', [], 'default'), ('integration', [{'node': 'lab-host-a', 'why': 'primary'}], 'small')], 'lab-host-a')" ] ||
   fail "capacity --json with a primary that takes tests: $(json '[(s["name"], s["never_on"], s["chosen"]) for s in d["stages"]], d["primary"]')"

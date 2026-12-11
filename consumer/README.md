@@ -9,7 +9,7 @@ read them, own them. Design: `../docs/integration.md`.
 | `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>` (`PRIMARY_FACILITATOR_PRIORITY` gives a session's default priority: `new`, `fix` or `land`): the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `run-all <stage> '<local command>' …`: several stages side by side, each as `run`, one verdict line each, the first failing code. `pipeline -- <local command>`: the commit through a pipeline of the project (its test stack divided among the nodes), waiting its turn, else the local command; heavy unless `stage.pipeline.offload` says otherwise. `status [<stage>]`; `version` |
 | `test-primary-facilitator.sh` | next to it | The helper's own assertion suite. It needs only bash, git and the helper, and stands in for the cluster with a stub it writes itself. Run it after copying and after every update |
 | `primary-facilitator.mk` | next to it, or where the project keeps its make fragments | `$(call on-primary-facilitator,<stage>,<local command>)` for a Makefile, `$(call on-primary-facilitator-pipeline,<local command>[,<helper options>])` for a pipeline, and the targets `primary-facilitator-status` and `primary-facilitator-audit` (a project whose agents may not run `project audit` can leave that target out). Every name it defines starts with `primary-facilitator` or `PRIMARY_FACILITATOR_` |
-| `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `queue`, `logs`, `benchmark`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
+| `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `queue`, `logs`, `benchmark`, `project audit`, `project suggest`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
 | `okf-node.jsonld` | into the project's knowledge graph, if it has one | One node with edges into this repository's graph |
 | *(generated)* | `.primary-facilitator/project.conf` | The manifest: run `primary-facilitator project init` in the project, then describe its stages |
 
@@ -112,7 +112,7 @@ Each line is a case in `test-primary-facilitator.sh`.
 - **Take your own test lock inside the local command**, not around the helper. Around it, a run
   on the cluster would hold the lock while using none of the machine.
 - **Do not let a stage exit with 90 to 99.** They are reserved.
-- **Let agents read, not run.** `discover`, `capacity`, `status`, `queue`, `logs` and `benchmark` only read. `run`,
+- **Let agents read, not run.** `discover`, `capacity`, `status`, `queue`, `logs`, `benchmark`, `project audit` and `project suggest` only read; `project init` and `project kit` write into the project. `run`,
   `wait` and `cancel` belong to the verify command.
 - **macOS.** The helper and its suite are written for bash 3.2 and use nothing beyond POSIX
   `sed`/`grep`. The helper is in use on a macOS client; run the suite there before relying on it.

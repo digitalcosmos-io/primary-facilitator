@@ -122,6 +122,31 @@ $nodes}")
   [ -z "${GROUP:-}" ] || printf '        podAntiAffinity:\n          preferredDuringSchedulingIgnoredDuringExecution:\n            - weight: 100\n              podAffinityTerm: {topologyKey: kubernetes.io/hostname, labelSelector: {matchLabels: {%s/group: "%s"}}}\n' "$LABEL" "$GROUP"
 }
 
+# ensure_docker_runs — when the operator limits the runs with their own Docker daemon a node takes
+# at once (docker_runs_on), every node that takes jobs carries that number as the countable
+# resource primary-facilitator/docker-runs, and DOCKER_RUNS=1 makes such a job ask for one of
+# it: the scheduler then holds the count, as it holds CPUs and memory, and a job over it waits.
+# A node's number is written only when it differs; a node joined later gets it at the next
+# submission. Kubernetes keeps such a resource through the node's own status updates.
+ensure_docker_runs() {
+  local name have want
+  DOCKER_RUNS=0
+  docker_runs_on || return 0
+  [ -f "$KUBECONFIG_FILE" ] || return 0
+  DOCKER_RUNS=1
+  while read -r name have; do
+    [ -n "$name" ] || continue
+    want=$(docker_runs_of "$name")
+    case $have in *k) have=$((${have%k} * 1000)) ;; '<no value>') have='' ;; esac
+    [ "$have" != "$want" ] || continue
+    if dry; then plan @local "kubectl patch node $name --subresource=status: $LABEL/docker-runs = $want (runs with their own Docker daemon at once; 1000 = no limit)"; continue; fi
+    kc patch node "$name" --subresource=status --type=json \
+      -p "[{\"op\":\"add\",\"path\":\"/status/capacity/$LABEL~1docker-runs\",\"value\":\"$want\"}]" >/dev/null ||
+      die "could not set $LABEL/docker-runs on node $name"
+    say "node $name takes $([ "$want" = 1000 ] && echo 'any number of runs' || echo "at most $want run(s)") with their own Docker daemon at once"
+  done < <(kc get nodes -l "$(job_roles)" -o go-template='{{range .items}}{{.metadata.name}} {{index .status.capacity "primary-facilitator/docker-runs"}}{{"\n"}}{{end}}' 2>/dev/null || true)
+}
+
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
@@ -238,8 +263,8 @@ $(if [ "$inner" = 1 ]; then cat <<DIND
           command: ["sh", "-c", "$DOCKER_NEST mtu=\$(cat /sys/class/net/eth0/mtu 2>/dev/null || echo 1450); exec dockerd \$parent --host=unix:///primary-facilitator/docker/docker.sock --group=10001 --mtu=\$mtu --default-network-opt=bridge=com.docker.network.driver.mtu=\$mtu$([ -z "$registry" ] || printf ' --insecure-registry=%s' "$registry")$([ -z "$cache" ] || printf ' --registry-mirror=http://%s --insecure-registry=%s' "$cache" "$cache")"]
           securityContext: {privileged: true}
           resources:
-            requests: {cpu: ${dc}m, memory: ${dm}Mi}
-            limits: {memory: ${dm}Mi}
+            requests: {cpu: ${dc}m, memory: ${dm}Mi$([ "${DOCKER_RUNS:-0}" != 1 ] || printf ', %s/docker-runs: 1' "$LABEL")}
+            limits: {memory: ${dm}Mi$([ "${DOCKER_RUNS:-0}" != 1 ] || printf ', %s/docker-runs: 1' "$LABEL")}
           volumeMounts:
             - {name: docker-socket, mountPath: /primary-facilitator/docker}
             - {name: docker-data, mountPath: /var/lib/docker}
@@ -642,6 +667,7 @@ cmd_test_run() {
     verdict_reuse || exit 97
     for stage in $(printf '%s\n' "$order" | cut -d' ' -f2); do verdict_known "$stage" "$sha" >/dev/null || exit 97; done
   elif [ "${WAIT:-1}" = 1 ]; then fans_for_work; trap fans_after_work EXIT; fi
+  [ "${ANSWER_ONLY:-0}" = 1 ] || ensure_docker_runs
   waves=$(printf '%s\n' "$order" | tail -n 1 | cut -d' ' -f1)
   for wave in $(seq 1 "$waves"); do
     # Submit every stage of the wave, so they run side by side; then follow each to its verdict.
@@ -1120,6 +1146,8 @@ cmd_stack_up() {
   tmp=$(stack_profile)
   picked=$(PROFILE=$tmp pick_size stack) || { rm -f "$tmp"; exit 1; }
   read -r label cpus mem <<<"$picked"
+  # A stack starts its own Docker daemon too, and counts among a node's runs of that kind.
+  ensure_docker_runs
   job_yaml=$(PROFILE=$tmp PRIORITY=new GROUP='' manifest "$STACK" stack "$sha" "$label" "$cpus" "$mem" |
     sed -e "s#$LABEL/part: run#$LABEL/part: stack#g" -e "s#priorityClassName: primary-facilitator-new#priorityClassName: primary-facilitator-stack#")
   rm -f "$tmp"

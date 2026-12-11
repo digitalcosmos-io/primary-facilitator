@@ -40,6 +40,9 @@ cores, took three runs of a disk-heavy stage at once.
 - The primary is closed again to stages that start their own Docker daemon
   (`primary_privileged_jobs = 0`, read at submission). Those stages go to the test nodes and
   wait there; the primary still takes stages without one.
+- `docker_runs_per_node` and `node.<name>.docker_runs` (runbook 2) limit how many such runs a
+  node takes at once, counted by the scheduler as a resource of the node; with the primary
+  given 1, it can be opened to such stages again.
 - `primary-facilitator queue` says why such a run never goes to the primary, and the container
   report of a red stage says that `exit=137` without `oom_killed` is most often the stage's own
   teardown, not the cause.
@@ -48,8 +51,8 @@ cores, took three runs of a disk-heavy stage at once.
 
 - **A preference is not a limit.** `stage.<name>.prefers = disk` already ranks the primary last
   (351 against 1030), but with the best node full the scheduler used it anyway, three runs at a
-  time. Nothing yet keeps a disk-heavy stage off a node whose disk is measured too slow, or
-  limits how many such runs share one disk.
+  time. How many such runs share one disk is now the operator's number; nothing keeps a
+  disk-heavy stage off a node whose disk is measured too slow.
 - **One run at a time was not measured.** The three runs overlapped within ten minutes, so
   whether the primary carries a single such run is not known.
 - **The benchmark misses the tail.** `disk_sync_write_iops` is one writer's average; the stall

@@ -497,6 +497,20 @@ grep -q 'place 2 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30
 ok 'the second waits behind the first, in the order the scheduler takes them'
 expect 0 '"expected_node": "lab-host-b"' 'the queue as a list for a program' queue --json
 expect 0 'place 1 of 2' 'one line for one run, for a follower to say' queue --run unit-run-2 --line
+# A node with room in CPUs and memory, and one run with its own Docker daemon allowed at once:
+# the second waits for the first, and the queue says that the limit is why.
+python3 - "$Q" <<'PY'
+import json, sys
+q = sys.argv[1]
+nodes, pods = json.load(open(q + "/nodes.json")), json.load(open(q + "/pods.json"))
+for n in nodes["items"]:
+    if n["metadata"]["name"] == "lab-host-b":
+        n["status"]["allocatable"] = {"cpu": "16", "memory": "32Gi", "primary-facilitator/docker-runs": "1"}
+for p in pods["items"]:
+    p["spec"]["initContainers"][0]["resources"]["limits"] = {"primary-facilitator/docker-runs": "1"}
+json.dump(nodes, open(q + "/nodes.json", "w")); json.dump(pods, open(q + "/pods.json", "w"))
+PY
+expect 0 'place 1 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left); expected on lab-host-b in about 30 min; the node takes 1 run(s) with their own Docker daemon at once' 'with room in CPUs and memory, a run waits for the node'"'"'s limit on Docker daemons, and the queue says so' queue
 rm -rf "$Q"
 
 # The primary keeps every run it submits: a detached follower of its own records the verdict and
@@ -542,6 +556,47 @@ printf '#!/bin/sh\ncase "$*" in *apply*) cat >/dev/null ;; *"get jobs"*range*) e
 expect 0 'submitted: stage unit' 'a run is submitted while the cluster does not say which jobs are going' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit WAIT=0 FRESH=1
 [ -e "$G/0000000000000000000000000000000000000004" ] || fail "marks were swept without an answer from the cluster"
 ok 'and without an answer from the cluster it sweeps nothing'
+# A limit on the runs with their own Docker daemon a node takes at once: each node that takes
+# jobs carries the number as a countable resource, and such a job asks for one; without the
+# setting nothing changes. Node lab-host-a has no number yet, lab-host-b has the right one.
+PATCHED=$PRIMARY_FACILITATOR_LOCAL_DIR/patched APPLIED=$PRIMARY_FACILITATOR_LOCAL_DIR/applied
+cat >"$FAKE/kubectl" <<F
+#!/bin/sh
+case "\$*" in
+  *"get nodes"*docker-runs*) printf 'lab-host-a <no value>\nlab-host-b 1\n'; exit 0 ;;
+  *"patch node"*) echo "\$*" >>"$PATCHED"; exit 0 ;;
+  *apply*) cat >>"$APPLIED"; exit 0 ;;
+  *"get jobs"*range*) exit 0 ;;
+esac
+exec "$FAKE/kubectl-follow" "\$@"
+F
+chmod +x "$FAKE/kubectl"
+make -s test-run DRY_RUN=1 STAGE=integration >"$OUT" 2>&1 || fail "a stage could not be planned: $(tail -n 3 "$OUT")"
+! grep -q 'docker-runs' "$OUT" || fail "without the setting a job asked for a docker-runs slot"
+ok 'without docker_runs_per_node a job asks for no slot and no node is changed'
+expect 0 'kubectl patch node lab-host-a --subresource=status: primary-facilitator/docker-runs = 1 ' 'DRY_RUN plans the number on the node that lacks it' env PATH="$FAKE:$PATH" DOCKER_RUNS_PER_NODE=1 make -s test-run DRY_RUN=1 STAGE=integration
+! grep -q 'patch node lab-host-b' "$OUT" || fail "a node that has the right number was planned again"
+grep -q 'requests: {cpu: [0-9]*m, memory: [0-9]*Mi, primary-facilitator/docker-runs: 1}' "$OUT" && grep -q 'limits: {memory: [0-9]*Mi, primary-facilitator/docker-runs: 1}' "$OUT" || fail "the job's Docker daemon does not ask for one slot: $(grep -n 'docker-runs' "$OUT")"
+[ "$(grep -c 'docker-runs: 1}' "$OUT")" = 2 ] || fail "more than the Docker daemon asks for a slot"
+[ ! -s "$PATCHED" ] || fail "DRY_RUN changed a node"
+ok 'and the job of a stage with its own Docker daemon asks for one slot, on its daemon'
+make -s test-run DRY_RUN=1 STAGE=unit >"$OUT" 2>&1 || true
+expect 0 'submitted: stage integration' 'a run is submitted with the limit on' env PATH="$FAKE:$PATH" DOCKER_RUNS_PER_NODE=1 make -s test-run STAGE=integration WAIT=0 FRESH=1
+grep -q 'patch node lab-host-a --subresource=status --type=json -p \[{"op":"add","path":"/status/capacity/primary-facilitator~1docker-runs","value":"1"}\]' "$PATCHED" || fail "the node was not given its number: $(cat "$PATCHED" 2>/dev/null)"
+[ "$(wc -l <"$PATCHED")" = 1 ] || fail "a node was changed that had its number"
+grep -q 'node lab-host-a takes at most 1 run(s) with their own Docker daemon at once' "$OUT" || fail "the change to the node was not said"
+grep -q 'primary-facilitator/docker-runs: 1' "$APPLIED" || fail "the submitted job does not ask for its slot"
+ok 'and the node that lacked it gets its number, said, before the job is submitted'
+: >"$PATCHED"
+printf 'node.lab-host-b.docker_runs = 2\n' >>"$PRIMARY_FACILITATOR_LOCAL_DIR/cluster.conf"
+env PATH="$FAKE:$PATH" make -s test-run DRY_RUN=1 STAGE=integration >"$OUT" 2>&1 || fail "a node's own number could not be planned: $(tail -n 3 "$OUT")"
+grep -q 'patch node lab-host-b .*docker-runs = 2 ' "$OUT" && grep -q 'patch node lab-host-a .*docker-runs = 1000 ' "$OUT" || fail "a node's own number, and no limit elsewhere, were not planned: $(grep 'patch node' "$OUT")"
+ok "a node's own number turns the limit on; the other nodes carry 1000, no limit"
+sed -i.bak '/^node\.lab-host-b\.docker_runs/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/cluster.conf" && rm -f "$PRIMARY_FACILITATOR_LOCAL_DIR/cluster.conf.bak"
+expect fail 'docker_runs_per_node must be a number' 'a limit that is not a number is refused' env PATH="$FAKE:$PATH" DOCKER_RUNS_PER_NODE=two make -s test-run DRY_RUN=1 STAGE=integration
+rm -f "$PATCHED" "$APPLIED"
+printf '#!/bin/sh\ncase "$*" in *apply*) cat >/dev/null ;; *"get jobs"*range*) printf "unit-live-1 "; exit 0 ;; esac\nexec "%s" "$@"\n' "$FAKE/kubectl-follow" >"$FAKE/kubectl"
+
 # The follower outlives the command, and must not hold the command's output: a client's
 # connection, and anything reading the command through a pipe, ends only when that output closes.
 # Here the follower lasts 15 seconds and the command is read through a pipe.
