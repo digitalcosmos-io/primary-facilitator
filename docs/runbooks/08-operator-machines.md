@@ -180,7 +180,7 @@ old cluster; images are rebuilt from the profiles.
 | 3 | new primary | clone this repository, copy the archive over by your own means (it holds keys) |
 | 4 | new primary | `make primary-restore FROM=<archive>` — configuration, fleet key, profiles, secrets, pipelines; not the old cluster's credentials |
 | 5 | new primary | `make primary-init`, `make primary-check`, `make node-check` |
-| 6 | new primary | `make cluster-init`, `make cluster-join`, `make cluster-registry`, `make primary-install-cli` |
+| 6 | new primary | `make cluster-init`, `make cluster-join`, `make cluster-registry`, `make primary-install-cli`; per project `make image-build image-push PROJECT=…` and, for its images mirrored before, `make image-mirror AGAIN=1 PROJECT=…` (the images must be on this machine: build or copy them over first) |
 | 7 | new primary | `make client-add …` for each operator machine; `make pipeline-apply NAME=…` for each pipeline |
 | 8 | the old primary, now an operator machine | `make primary-uninstall-cli`, then `make client-init PRIMARY=<user>@<new primary>` |
 | 9 | optional: the old primary also lends capacity | on the new primary: `make node-add`, `make node-enroll`, `make cluster-join NODE=<it>`; when it leaves the desk: `make node-poweroff NODE=<it>` or simply unplug it, and `make node-resume NODE=<it>` when it is back |

@@ -68,6 +68,10 @@ expect fail 'works on the primary only' 'a client cannot ask for --on-primary' a
 # A client's stack: the actions it may ask for, and one connection of stack open carried as the
 # input and output of stack connect to the forward the primary keeps.
 expect fail 'a client may ask for' 'serve refuses stack prune from a client' serve "primary-facilitator example-project $REF stack prune"
+serve "primary-facilitator example-project $REF queue" >"$OUT" 2>&1 || true
+! grep -q 'a client may ask for' "$OUT" || fail "a client may not ask for the queue: $(cat "$OUT")"
+ok 'a client may ask for the queue, which only reads'
+
 expect fail 'is not open' 'stack connect to a port that is not open is refused' serve "primary-facilitator example-project $REF stack connect 8080"
 python3 -c '
 import socket, sys

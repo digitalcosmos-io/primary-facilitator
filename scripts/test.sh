@@ -351,9 +351,14 @@ job_gone() {
   case $out in *NotFound* | *"not found"*) return 0 ;; *) return 1 ;; esac
 }
 
+# queue_words RUN — the run's place in the queue in plain words (scripts/queue.py), or nothing.
+queue_words() {
+  python3 "$ROOT/scripts/queue.py" --state "$STATE" --kubeconfig "$KUBECONFIG_FILE" --project "$PROJECT" --run "$1" --line 2>/dev/null || true
+}
+
 follow_run() {
   ENDED=''
-  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since
+  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 words
   while :; do
     pod=$(pod_of "$id")
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -362,7 +367,17 @@ follow_run() {
     esac
     if [ -n "$pod" ]; then
       reason=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.conditions[?(@.type=="PodScheduled")].message}{.status.containerStatuses[*].state.waiting.reason}' 2>/dev/null || true)
-      [ "$reason" = "$last" ] || { say "[$id] waiting: ${reason:-starting}"; last=$reason; }
+      # The scheduler's reason, and for a run that waits for room the queue in plain words: its
+      # place, what it waits behind, where and when it is expected; again every ten minutes.
+      if [ "$reason" != "$last" ] || [ $((SECONDS - told)) -ge 600 ]; then
+        [ "$reason" = "$last" ] || say "[$id] waiting: ${reason:-starting}"
+        case $reason in
+          *Insufficient* | *"didn't match"*)
+            words=$(queue_words "$id")
+            [ -z "$words" ] || say "[$id] in the queue: $words" ;;
+        esac
+        last=$reason told=$SECONDS
+      fi
       # An image that cannot be pulled never becomes a verdict: stop after two minutes of it.
       case $reason in
         *ErrImagePull* | *ImagePullBackOff* | *InvalidImageName*)
@@ -772,6 +787,17 @@ cmd_test_run() {
   done
 }
 
+# used_of RUN — "; used … of …" for a recorded run: CPU seconds, memory peak and the time held
+# back by CPU limits (when measured), against what it reserved; nothing for a run not recorded.
+used_of() {
+  awk -F'\t' -v r="$1" '$2 == r { l = $0 } END {
+      if (l == "") exit
+      split(l, c, "\t")
+      if (c[11] == "-" && c[12] == "-") exit
+      printf "; used %s cpu-s, peak %s MB%s, of %g CPU / %s MB reserved", c[11], c[12], (c[15] != "" && c[15] != "-") ? ", throttled " c[15] " s" : "", c[6] / 1000, c[7]
+    }' "$STATE/benchmarks/$PROJECT/runs.tsv" 2>/dev/null || true
+}
+
 cmd_test_status() {
   local ns
   need_project
@@ -788,6 +814,8 @@ cmd_test_status() {
     image=${image##*:}
     end=$( [ -n "$finished" ] && date -d "$finished" +%s 2>/dev/null || date +%s)
     case $phase in Succeeded) state=passed ;; Failed) state=FAILED ;; Pending) state=pending ;; *) state=running ;; esac
+    # A run that ended: what it used beside what it reserved, as the primary recorded it.
+    case $phase in Succeeded | Failed) detail="$detail$(used_of "$run")" ;; esac
     printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
       "$((end - $(date -d "$created" +%s)))" "${image:--}" "${from:-primary}" "${detail:-$waiting}"
   done
@@ -907,12 +935,51 @@ cmd_test_wait() {
     exit "$first_rc"
   fi
   if [ -z "$(pod_of "$RUN")" ] && ! kc -n "primary-facilitator-$PROJECT" get job "$RUN" >/dev/null 2>&1; then
-    die "no run $RUN here (see make test-status); a finished run is removed a day after it ends, its log stays: make test-logs RUN=$RUN"
+    gone_run "$RUN"
   fi
   follow "$RUN" || rc=$?
   ended_line "$RUN" "$rc"
   [ "$rc" != 0 ] || verdict_of_wait "$RUN" "$RUN" || true
   exit "$rc"
+}
+
+# gone_run RUN — the end of a run the cluster no longer has, from what the primary kept: the
+# mark of whoever cancelled it, its line among the recorded runs, the last line of its kept log;
+# exits with that run's code. A run the cluster once accepted never just disappears: with none
+# of these the answer is 93, no verdict, with the reason. "No run here" was read by a client as
+# a red check on a change that was fine (met: two runs cancelled while they waited, by the
+# operator, before a cancel was marked).
+gone_run() {
+  local by line result code when log=$STATE/runs/$PROJECT/$1.log
+  by=$(cancelled_by "$1")
+  if [ -n "$by" ]; then
+    say "[$1] cancelled by $by: not a verdict on the code"
+    ENDED=cancelled ended_line "$1" 130
+    exit 130
+  fi
+  line=$(awk -F'\t' -v r="$1" '$2 == r { l = $1 " " $10 } END { print l }' "$STATE/benchmarks/$PROJECT/runs.tsv" 2>/dev/null || true)
+  if [ -n "$line" ]; then
+    when=${line%% *} result=${line#* }
+    case $result in
+      passed) code=0 ;;
+      no-verdict) code=93 ;;
+      cancelled) code=130 ;;
+      out-of-memory) code=137 ;;
+      exit-[0-9]*) code=${result#exit-} ;;
+      *) code=93 ;;
+    esac
+    say "[$1] ended at $when, $result, as the primary recorded it; the run itself is removed a day after it ends, its log stays: make test-logs RUN=$1"
+    ENDED=$([ "$result" = cancelled ] && echo cancelled || true) ended_line "$1" "$code"
+    exit "$code"
+  fi
+  code=$(sed -n 's/^\[run-stage\] stage .* finished with exit code \([0-9][0-9]*\)$/\1/p' "$log" 2>/dev/null | tail -n 1 || true)
+  if [ -n "$code" ]; then
+    say "[$1] ended with exit code $code, as its kept log says: make test-logs RUN=$1"
+    ended_line "$1" "$code"
+    exit "$code"
+  fi
+  say "[$1] the cluster no longer has this run and the primary kept no end of it (no cancel mark, no record, no log): not a verdict on the code"
+  exit 93
 }
 
 # A cancelled run is marked first, each of its jobs, so that whoever follows it reports it as
@@ -942,8 +1009,8 @@ cmd_test_queue() {
 {{end}}' | awk 'NF == 2 { p[$1]; c[$1, $2]++ }
     END { for (k in p) printf "%-20s %8d %8d %8d %8d\n", k, c[k, "Running"], c[k, "Pending"], c[k, "Succeeded"], c[k, "Failed"] }'
   say
-  kc get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Pending -o go-template='{{range .items}}pending {{index .metadata.labels "primary-facilitator/run"}}: {{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message "starting"}}{{end}}{{end}}
-{{end}}'
+  # Each run that waits: its place, what it waits behind, where and when it is expected.
+  python3 "$ROOT/scripts/queue.py" --state "$STATE" --kubeconfig "$KUBECONFIG_FILE"
 }
 
 # ---- a project's stack kept for a client (docs/stacks-for-clients.md) ---------------------------

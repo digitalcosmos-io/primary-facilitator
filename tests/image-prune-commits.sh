@@ -65,3 +65,35 @@ expect 0 "removed primary-facilitator/example-project/api:${UNKNOWN:0:12}" 'REMO
 expect 0 "removed 0 commit tag" 'a long KEEP_DAYS removes nothing' make -s image-prune-commits KEEP_DAYS=100000
 expect fail 'must be a number of days' 'KEEP_DAYS must be a number' make -s image-prune-commits KEEP_DAYS=week
 expect 0 'registry garbage-collect' 'GC=1 with DRY_RUN prints the garbage collection' make -s image-prune-commits DRY_RUN=1 GC=1
+
+# image-mirror writes down what it mirrored, and AGAIN=1 puts it all back after the cluster was
+# formed again (cluster-destroy removes the registry's data). docker and curl are fakes here:
+# docker knows two images and writes down what it is asked; the registry answers.
+FB=$PRIMARY_FACILITATOR_LOCAL_DIR/fake-bin DC=$PRIMARY_FACILITATOR_LOCAL_DIR/docker-calls
+mkdir -p "$FB"
+printf '#!/bin/sh\nexit 0\n' >"$FB/curl"
+cat >"$FB/docker" <<F
+#!/bin/sh
+echo "\$*" >>"$DC"
+case "\$*" in
+  "image inspect lab-base:1"|"image inspect lab-db:2") exit 0 ;;
+  "image inspect "*) exit 1 ;;
+esac
+exit 0
+F
+chmod +x "$FB/curl" "$FB/docker"
+expect 0 'mirrored lab-base:1' 'image-mirror pushes an image of this machine' env PATH="$FB:$PATH" make -s image-mirror IMAGE=lab-base:1 AS=base:1
+env PATH="$FB:$PATH" make -s image-mirror IMAGE=lab-db:2 AS=db:2 >"$OUT" 2>&1 || fail "the second mirror failed: $(cat "$OUT")"
+env PATH="$FB:$PATH" make -s image-mirror IMAGE=lab-base:1 AS=base:1 >"$OUT" 2>&1 || fail "mirroring again failed: $(cat "$OUT")"
+M=$PRIMARY_FACILITATOR_LOCAL_DIR/state/mirrors/example-project
+[ "$(cat "$M")" = "$(printf 'db:2 lab-db:2\nbase:1 lab-base:1')" ] || fail "what was mirrored is not written down once each: $(cat "$M")"
+ok 'and writes down each image it mirrored, once'
+: >"$DC"
+expect 0 'push localhost:.*/primary-facilitator/example-project/db:2' 'AGAIN=1 with DRY_RUN plans every image written down' env PATH="$FB:$PATH" make -s image-mirror AGAIN=1 DRY_RUN=1
+[ ! -s "$DC" ] || fail "DRY_RUN called docker: $(cat "$DC")"
+expect 0 'mirrored lab-base:1' 'AGAIN=1 puts every image written down back' env PATH="$FB:$PATH" make -s image-mirror AGAIN=1
+grep -q 'push -q localhost:.*/primary-facilitator/example-project/db:2' "$DC" && grep -q 'push -q localhost:.*/primary-facilitator/example-project/base:1' "$DC" || fail "AGAIN=1 did not push both: $(cat "$DC")"
+printf 'gone:3 lab-gone:3\n' >>"$M"
+expect fail 'not on this machine any more: lab-gone:3' 'AGAIN=1 names an image no longer on this machine, and fails' env PATH="$FB:$PATH" make -s image-mirror AGAIN=1
+expect 0 'sudo rm -rf /var/lib/primary-facilitator' 'cluster-destroy with DRY_RUN says it removes the registry and how to put its images back' make -s cluster-destroy DRY_RUN=1 YES=1
+grep -q 'image-mirror AGAIN=1' "$OUT" || fail "cluster-destroy did not say how to put the mirrored images back"

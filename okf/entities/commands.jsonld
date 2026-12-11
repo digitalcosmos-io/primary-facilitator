@@ -407,7 +407,7 @@
    "kind": "command",
    "group": "image",
    "status": "done",
-   "description": "Put IMAGE=<an image on this machine> into the cluster registry for a project's jobs to pull [AS=name:tag PROJECT=…]",
+   "description": "Put IMAGE=<an image on this machine> into the cluster registry for a project's jobs to pull [AS=name:tag PROJECT=…; AGAIN=1: every image mirrored before, after the cluster was formed again]",
    "path": "make/image.mk",
    "subsystem": "primary-facilitator:RunnerImage",
    "source": "make/image.mk",
