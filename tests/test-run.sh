@@ -407,6 +407,13 @@ printf '#!/bin/sh\ncase "$*" in *apply*) cat >/dev/null ;; *"get jobs"*range*) e
 expect 0 'submitted: stage unit' 'a run is submitted while the cluster does not say which jobs are going' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit WAIT=0 FRESH=1
 [ -e "$G/0000000000000000000000000000000000000004" ] || fail "marks were swept without an answer from the cluster"
 ok 'and without an answer from the cluster it sweeps nothing'
+# The follower outlives the command, and must not hold the command's output: a client's
+# connection, and anything reading the command through a pipe, ends only when that output closes.
+# Here the follower lasts 15 seconds and the command is read through a pipe.
+printf '#!/bin/sh\nexec sleep 15\n' >"$FAKE/setsid"
+# shellcheck disable=SC2016 # expanded by the inner shell
+timeout 10 sh -c 'env PATH="$1:$PATH" make -s test-run STAGE=unit WAIT=0 FRESH=1 2>&1 | cat >/dev/null' sh "$FAKE" || fail "a run submitted and left did not return while its follower was running: the follower holds the command's output"
+ok "a run submitted and left returns at once when read through a pipe: the follower holds none of its output"
 rm -f "$KEPT" "$FAKE/setsid"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/going" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/keepers"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" "$FAKE"
