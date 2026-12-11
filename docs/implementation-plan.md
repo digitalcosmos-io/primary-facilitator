@@ -255,8 +255,9 @@ Added since the first runs, each from something that went wrong for real:
   `cluster-status` name the lost address instead of "the cluster does not answer". Met for real.
 
 Still to build: (a) `exclusive` stages; (b) retry of a run lost
-with its node; (c) storage limits on a job's inner Docker data; (d) a limit on disk-heavy runs
-per node, or a floor on a node's measured disk for them (`docs/findings/a-primary-disk-under-builds.md`).
+with its node; (c) storage limits on a job's inner Docker data; (d) a floor on a node's measured disk for
+disk-heavy stages (`docs/findings/a-primary-disk-under-builds.md`). Built: a limit on the runs
+with their own Docker daemon a node takes at once (`docker_runs_per_node`, runbook 2).
 
 Done when: an agent session on the primary runs its full gate through `test-run`, the primary's
 load stays flat, and two runs execute at once on different nodes. The second half is met. Of

@@ -9,6 +9,16 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **A limit on the runs with their own Docker daemon a node takes at once.** CPUs and memory
+  left room for three runs of a stage that builds images and starts databases on the primary,
+  whose disk carried one; the disk and the cluster's datastore on it stalled for two hours
+  (`docs/findings/a-primary-disk-under-builds.md`). `docker_runs_per_node` (0, no limit, the
+  default) and `node.<name>.docker_runs` set it; each submission writes the number on each node
+  that takes jobs as the resource `primary-facilitator/docker-runs`, and a job of a stage with
+  `inner_docker = 1` (and a stack kept for a client) asks for one, on its Docker daemon. The
+  scheduler holds the count; `queue` says when it is what a run waits on (`held_by`). *Operator:
+  with a number for the primary, `primary_privileged_jobs = 1` can open it to such stages again.
+  Consuming projects: nothing to change.*
 - **A client's questions about runs are answered wherever its checkout has moved to.** `status`,
   `queue`, `logs`, `wait`, `cancel` and `benchmark` carry no commit to the primary, and the primary
   refused them unless it held the commit the client's checkout was at: after every new commit or

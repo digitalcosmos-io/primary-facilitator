@@ -26,6 +26,7 @@ import subprocess
 import sys
 
 LABEL = "primary-facilitator"
+SLOTS = f"{LABEL}/docker-runs"  # runs with their own Docker daemon a node takes at once (docker_runs_per_node)
 INF = float("inf")
 SOON = 60  # a run past its usual time is expected to end within this many seconds
 
@@ -69,6 +70,15 @@ def mem_mi(q):
     return int(float(q) / 1048576)
 
 
+def count(q):
+    """A count as Kubernetes writes it: 3, 1k, 2M."""
+    q = str(q)
+    for unit, factor in (("k", 1000), ("M", 1000000)):
+        if q.endswith(unit):
+            return int(float(q[:-1]) * factor)
+    return int(float(q))
+
+
 def when(stamp):
     return datetime.datetime.fromisoformat(stamp.replace("Z", "+00:00")).timestamp()
 
@@ -80,12 +90,14 @@ def running_containers(pod):
 
 
 def requests(pod):
-    cpu = mem = 0
+    """(CPU millis, memory MiB, docker-runs slots) the pod asks for."""
+    cpu = mem = slots = 0
     for c in running_containers(pod):
-        r = c.get("resources", {}).get("requests", {})
-        cpu += cpu_m(r.get("cpu", 0))
-        mem += mem_mi(r.get("memory", 0))
-    return cpu, mem
+        req, lim = c.get("resources", {}).get("requests", {}), c.get("resources", {}).get("limits", {})
+        cpu += cpu_m(req.get("cpu", 0))
+        mem += mem_mi(req.get("memory", 0))
+        slots += count(req.get(SLOTS, lim.get(SLOTS, 0)))  # an extended resource may be named in limits alone
+    return cpu, mem, slots
 
 
 def usual_seconds(state, project, stage, cache={}):
@@ -165,7 +177,8 @@ def estimate(nodes_doc, pods_doc, state, now):
         if labels.get(f"{LABEL}/role") not in ("test", "primary") or not ready or n["spec"].get("unschedulable"):
             continue
         a = n["status"]["allocatable"]
-        nodes[n["metadata"]["name"]] = {"doc": n, "alloc": (cpu_m(a["cpu"]), mem_mi(a["memory"])), "occupants": []}
+        nodes[n["metadata"]["name"]] = {"doc": n, "alloc": (cpu_m(a["cpu"]), mem_mi(a["memory"]), count(a[SLOTS]) if SLOTS in a else INF),
+                                        "occupants": []}
 
     waiting = []
     for p in pods_doc["items"]:
@@ -201,8 +214,7 @@ def estimate(nodes_doc, pods_doc, state, now):
             # The first moment the node has room: now, or when enough of what holds it has ended.
             for t in sorted({now} | {o["end"] for o in n["occupants"] if o["end"] < INF}):
                 held = [o for o in n["occupants"] if o["end"] > t]
-                if (n["alloc"][0] - sum(o["need"][0] for o in held) >= w["need"][0]
-                        and n["alloc"][1] - sum(o["need"][1] for o in held) >= w["need"][1]):
+                if all(n["alloc"][i] - sum(o["need"][i] for o in held) >= w["need"][i] for i in range(3)):
                     if best is None or t < best[0]:
                         best = (t, name)
                     break
@@ -213,6 +225,12 @@ def estimate(nodes_doc, pods_doc, state, now):
         if best:
             t, name = best
             answer["expected_node"], answer["expected_in_s"] = name, int(t - now)
+            # Room in CPUs and memory now, and only the node's limit on runs with their own Docker
+            # daemon in the way: say so, as that is the operator's setting, not the node's size.
+            held = [o for o in nodes[name]["occupants"] if o["end"] > now]
+            n = nodes[name]
+            if t > now and all(n["alloc"][i] - sum(o["need"][i] for o in held) >= w["need"][i] for i in range(2)):
+                answer["held_by"] = f"the node takes {n['alloc'][2]} run(s) with their own Docker daemon at once (docker_runs_per_node)"
             answer["behind"] = [{"run": o["run"], "project": o["project"], "stage": o["stage"], "node": name,
                                  "running_s": int(now - o["start"]) if o["start"] <= now else None,
                                  "left_s": int(o["end"] - now), "overdue": o["overdue"],
@@ -250,6 +268,8 @@ def words(a, project=None):
                 behind.append(f"{other(b)} on {b['node']} (running {minutes(b['running_s'])}, about {minutes(b['left_s'])} left)")
         parts.append("behind " + ", ".join(behind))
         parts.append(f"expected on {a['expected_node']} in about {minutes(a['expected_in_s'])}")
+        if a.get("held_by"):
+            parts.append(a["held_by"])
     if a["never_on"]:
         parts.append("never on " + "; ".join(f"{n['node']}: {n['why']}" for n in a["never_on"]))
     return "; ".join(parts)
