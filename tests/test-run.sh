@@ -364,6 +364,47 @@ grep -q "$(printf 'unit-wait-3\tunit\t')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/
 ok 'and it is recorded'
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CNT" "$DOWN"
 
+# A run that `cancel` stopped is cancelled, 130, not failed. Deleted while it ran, its runner was
+# killed (137); deleted while it waited, its job was gone (93): both were called failures, and the
+# killed one was recorded as exit-137 among the stage's runs (met: a client cancelled the stages of
+# a commit it no longer needed).
+cat >"$FAKE/kubectl" <<F
+#!/bin/sh
+echo "\$*" >>"$CALLS"
+case "\$*" in
+  *"get job unit-cancel-2 -o name"*)
+    # Asked once by test-wait to see that the run exists; gone when the follower asks.
+    n=\$(cat "$CNT" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n >"$CNT"
+    [ \$n = 1 ] && { echo job.batch/unit-cancel-2; exit 0; }
+    echo 'Error from server (NotFound): jobs.batch "unit-cancel-2" not found' >&2; exit 1 ;;
+  *"get job unit-cancel-2"*) exit 0 ;;
+  *"get pods"*unit-cancel-2*) exit 0 ;;
+  *delete*) echo 'job.batch "unit-cancel" deleted'; exit 0 ;;
+  *status.phase*) echo Failed; exit 0 ;;
+  *terminated.exitCode*) echo 137; exit 0 ;;
+esac
+exec "$FAKE/kubectl-follow" "\$@"
+F
+chmod +x "$FAKE/kubectl"
+expect 137 '\[unit-cancel-1\] FAILED with exit code 137' 'a run killed by someone else, with no cancel, is still a failure' env PATH="$FAKE:$PATH" RUN=unit-cancel-1 scripts/test.sh wait
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks"
+expect 0 'deleted' 'cancel marks a run before it deletes it' env PATH="$FAKE:$PATH" PRIMARY_FACILITATOR_CLIENT=lab-client make -s test-cancel RUN=unit-cancel-1
+grep -q '^lab-client 20' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled/example-project/unit-cancel-1" || fail "cancel did not say who cancelled the run"
+grep -q 'delete job unit-cancel-1' "$CALLS" || fail "cancel did not delete the job"
+expect 130 '\[unit-cancel-1\] cancelled by lab-client at 20' 'a run cancelled while it ran ends as cancelled, 130' env PATH="$FAKE:$PATH" RUN=unit-cancel-1 scripts/test.sh wait
+grep -q '\[unit-cancel-1\] CANCELLED' "$OUT" && ! grep -q FAILED "$OUT" || fail "the cancelled run was called failed"
+grep -q "$(printf 'unit-cancel-1\tunit\t.*\tcancelled\t')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the cancelled run was not recorded as cancelled: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
+ok 'and it is recorded as cancelled'
+expect 0 'cancelled' 'the summary lists it among the last runs' env PATH="$FAKE:$PATH" make -s project-benchmark
+! grep -q '^unit .*lab-host-a' "$OUT" || fail "a cancelled run was counted among the stage's runs"
+ok "but not among the stage's runs"
+env PATH="$FAKE:$PATH" make -s test-cancel RUN=unit-cancel-2 >"$OUT" 2>&1 || fail "the second run could not be cancelled: $(tail -n 3 "$OUT")"
+rm -f "$CNT"
+expect 130 '\[unit-cancel-2\] cancelled by primary at 20' 'a run cancelled while it waited ends as cancelled, 130' env PATH="$FAKE:$PATH" RUN=unit-cancel-2 scripts/test.sh wait
+expect 0 'mark unit-cancel-3 cancelled under' 'DRY_RUN says what cancel marks and deletes' make -s test-cancel RUN=unit-cancel-3 DRY_RUN=1
+[ ! -e "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled/example-project/unit-cancel-3" ] || fail "DRY_RUN left a mark"
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CNT" "$CALLS"
+
 # The primary keeps every run it submits: a detached follower of its own records the verdict and
 # the logs, so a client whose connection drops does not take them with it. setsid is a script
 # here that writes down what it was asked to start, and starts nothing.

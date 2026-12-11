@@ -214,7 +214,7 @@ was recorded have no usage. The files are plain text and yours: delete `runs.tsv
 primary-facilitator status            # runs of this project: stage, size, state, machine, seconds
 primary-facilitator logs <run id>     # the full log: from the pod, or the copy kept on the primary once it is gone
 primary-facilitator wait <run id>     # follow a detached or interrupted run to its verdict; exits with its code
-primary-facilitator cancel <run id>
+primary-facilitator cancel <run id>    # whoever follows the run then reports it CANCELLED, exit 130
 make test-queue      # across projects: free capacity, running / pending, why a run waits
 ```
 

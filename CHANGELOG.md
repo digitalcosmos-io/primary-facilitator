@@ -7,6 +7,18 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A cancelled run is cancelled, not failed.** `cancel` deleted the job and left nothing behind,
+  so whoever followed the run saw what the deletion did to it: a runner killed at the end of its
+  grace period (exit 137), or a job gone (exit 93), and the record counted the killed one among
+  the stage's failures (met: a client cancelled the three stages of a commit it no longer needed,
+  and gates was recorded as `exit-137`). `cancel` now marks each job of the run first, with who
+  asked and when (`config/local/state/cancelled/<project>/`, kept a week); a follower that finds
+  the mark says `cancelled by <who> at <when>` and `CANCELLED`, and ends with 130, the code a
+  pipeline's cancel already gave. `run --json` says `"verdict": "cancelled"`. The record keeps
+  the run as `cancelled`, lists it among the last runs and leaves it out of the stage's figures.
+  A job deleted any other way still ends as before. *Consuming projects: nothing to change; the
+  helper passes 130 through and does not run the stage locally for it.*
+
 - **`capacity` names the nodes a stage can never use.** A node stood idle while runs of one
   stage waited for over an hour, and nothing said why (met: a stage whose smallest size was
   10 GiB, three runs of it waiting, and a node offering 6.2 GiB with nothing on it). `capacity`

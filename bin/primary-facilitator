@@ -690,6 +690,8 @@ def cmd_run(project, flags):
             verdict = "infrastructure"
         elif code == 0:
             verdict = "passed"
+        elif code == 130:
+            verdict = "cancelled"
         else:
             verdict = "infrastructure" if code in INFRASTRUCTURE else "failed"
         emit({"contract": CONTRACT, "project": project.name, "run": fields[0] or None, "stage": stage, "commit": ref,
