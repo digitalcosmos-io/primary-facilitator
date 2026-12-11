@@ -8,7 +8,7 @@ documents each runbook links to.
 |---|---|---|
 | 1 | [Set up a cluster](01-set-up-a-cluster.md) | You have a primary and lab machines and nothing installed |
 | 2 | [Add, remove or replace a machine](02-machines.md) | The lab changes size |
-| 3 | [Integrate a project](03-integrate-a-project.md) | A project should run its verification on the cluster; stage E: what still keeps its work off it (`primary-facilitator project audit`), and keeping its copy of the kit current (`project kit`) |
+| 3 | [Integrate a project](03-integrate-a-project.md) | A project should run its verification on the cluster; stage E: what still keeps its work off it (`primary-facilitator project audit`); stage F: keeping it current (a kit behind, sizes from measured use, runs that wait, images built in every run) |
 | 4 | [Run and read a verification](04-run-a-verification.md) | Day to day: start a run, read its verdict, find its log |
 | 5 | [Power and maintenance](05-power-and-maintenance.md) | Switching the lab off or on, changing a setting, freeing disk |
 | 6 | [When something is wrong](06-troubleshooting.md) | A symptom you can name: "not usable", a run that waits, exit 90 |

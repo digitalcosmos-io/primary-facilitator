@@ -122,7 +122,9 @@ primary-facilitator stack down
 One stack per project and machine. It runs below every test run, so it waits when the lab is
 full. Unused for `stack.idle_hours` (4), it is removed with everything in it; every `stack`
 command counts as use. On the primary, `make test-stacks` lists every project's stacks and
-`make test-stack-prune` removes the unused ones. From a client machine: not yet (step 2).
+`make test-stack-prune` removes the unused ones. From a client machine the same commands go
+through the primary, and `stack open` carries the ports over the client's own connection:
+written, not yet run on a lab.
 
 ## When the lab is off
 
@@ -142,10 +144,11 @@ meant to relieve. `wait`, `logs`, `status` and `cancel` work whether the lab is 
 | 90 | `infrastructure` | The commit could not be fetched | Runbook 6 |
 | 91 | `infrastructure` | Bad job input (a secret file not mounted, a bad setting) | `make project-check` |
 | 92 | `infrastructure` | The job's Docker daemon did not start | Run again; then runbook 6 |
-| 93 | `infrastructure` | No verdict: out of memory, over the time limit, image not pullable, node lost | The line before says which |
+| 93 | `infrastructure` | No verdict: out of memory, over the time limit, image not pullable, node lost; also `wait` on a gone run of which nothing is kept | The line before says which |
 | 94 | — | No usable facilitator | `primary-facilitator discover` gives the reason |
 | 95 | — | The command was used wrongly | The message says how |
 | 96 | — | The project could not be prepared on the cluster (image, namespace) | The message names the step; runbook 6 |
+| 130 | `cancelled` | Stopped by `cancel` (`cancelled by <who> at <when>`): no verdict on the code | Run it again if it is still wanted |
 
 **Out of memory is retried once.** A stage that is killed for memory is submitted again at its
 next size up, by itself, unless you named the size or there is none larger; the log shows both
@@ -173,14 +176,14 @@ make project-benchmark           # on the primary, PROJECT=… when there are se
 
 | File, under `config/local/state/benchmarks/<project>/` | What |
 |---|---|
-| `runs.tsv` | one line per finished run, however many places followed it: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked |
+| `runs.tsv` | one line per finished run, however many places followed it: when, run, stage, size, node, CPU and memory reserved, seconds waited and run, result, CPU seconds and peak memory really used, who asked, whether the stage's own containers were measured (`containers`: `-`, `inner`, `inner-measured`), seconds held back by CPU limits (`throttled_s`, empty before it was measured). `status` shows the same figures for a run that ended |
 | `summary.txt` | per stage, size and node: runs, passed, median / fastest / slowest, reserved against used; under `Sizes worth a look`, a size that reserves over twice the memory its runs peaked at (never one that ran out of memory) or whose runs used under half its CPUs; the last fifteen runs; the machines as `make node-benchmark` measured them |
 
 For a stage that starts its own containers, `CPU and memory reserved` is the whole pod's: the
 runner and its Docker daemon. Runs recorded before 0.2.4 hold the runner's share alone (met:
 0.8 CPU and 2 GiB for a pod that reserved 4 CPU and 10 GiB); the `RESERVED` and `RESERV_MB`
 columns, taken from a group's last run, are right again after its next run. A run whose
-containers were not measured (marked `inner` in the last column, or, before that mark existed, any run
+containers were not measured (marked `inner` in the `containers` column, or, before that mark existed, any run
 of such a stage) is left out of `USED_CPUS` and `PEAK_MB` when its group has measured runs, and
 `Read with care` says how many; a stage is known to start containers from the profile here or
 from any of its runs, since a stage a client's manifest brings is not in the profile.
@@ -201,12 +204,14 @@ Read it before changing a stage's size or cutting a stage in parts:
   and `stage.<name>.prefers = cpu` (or `disk`) to make the job lean to the faster node. It is a
   preference: with that node full the job runs elsewhere.
 
-The usage comes from the job's own accounting, printed as its last log line (`used: …`). It
-does not include containers a stage starts in its private Docker daemon. For such a stage the
-record's last column says `inner`, what it reserved is the whole pod (runner and daemon), and
-the summary lists it under "Read with care" and suggests no size: size it from the suite's
-own figures. Runs from before this
-was recorded have no usage. The files are plain text and yours: delete `runs.tsv` to start over.
+The usage comes from the job's own accounting, printed as its last log lines: `used: …` for
+the runner, and for a stage that starts containers in its private Docker daemon `inner used: …`,
+sampled from that daemon; the record adds the two and marks the line `inner-measured`. Both
+lines also carry `throttled_seconds`, the time CPU limits held the runner and the containers
+back (a runner image from before 2026-12-11 does not measure it). What such a stage reserved is
+the whole pod (runner and daemon). A line marked `inner` had its containers unmeasured: the
+summary lists it under "Read with care" and suggests no size from it. Runs from before usage
+was recorded have none. The files are plain text and yours: delete `runs.tsv` to start over.
 
 ## Find a run again
 
@@ -221,6 +226,8 @@ make test-queue      # across projects: free capacity, running / pending, why a 
 ```
 
 Logs are kept under `config/local/state/runs/<project>/`. Pods are removed a day after a run.
-`wait` on a run the cluster no longer has answers from what the primary kept: the cancel mark
-(130), the run's record (its own code: `ended at …, passed`), the last line of its kept log; with
-none of these, 93 and `the primary kept no end of it`, which is no verdict on the code.
+`wait` on a run the cluster no longer has answers from what the primary kept, as a follower
+would have ended it: the cancel mark (130), the run's record (its own code: `ended at …, passed`;
+a run that ran out of memory: 93), the last line of its kept log; for a run cut into shards, the
+same of each shard (a red shard first, then a cancel, then no verdict; passed when all passed).
+With none of these, 93 and `the primary kept no end of it`, which is no verdict on the code.

@@ -3,9 +3,11 @@
 Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
-## 0.1.0 — unreleased (contract 1)
+## 0.2.5 — unreleased (contract 1)
 
-First usable shape, exercised on one lab of a primary and four machines.
+First usable shape, exercised on labs of a primary and two to four machines. The version (the
+`VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
+`consumer/README.md`, Kit versions.
 
 - **A client's questions about runs are answered wherever its checkout has moved to.** `status`,
   `queue`, `logs`, `wait`, `cancel` and `benchmark` carry no commit to the primary, and the primary
@@ -19,6 +21,28 @@ First usable shape, exercised on one lab of a primary and four machines.
   traceback when no client ever sent it. *Consuming projects: nothing to change; the fix is on
   the primary, so it holds once the primary has it, whatever the client has.*
 
+- **The documentation is brought to the state of the code**, after an audit of every runbook,
+  design document, template and the kit's README against it. Among what was wrong: features
+  described as not built that are (stacks from a client written, `cluster-leave` proven, a
+  manifest in a real project, per-node caches, the stack priority class, `pipeline-plan
+  ACCEPT=1`), settings described that nothing reads (`exclusive`, `BACKEND=`, `stack_max`,
+  `stack.keep`, `PRIMARY_FACILITATOR_LANE`/`_ROLES`), exit codes (capacity's 94/95/96, doctor's
+  94, audit's 1 for `MISS` only, 130 in runbook 4), the job environment (now complete in
+  `docs/project-contract.md`), and `run_ttl_hours`, missing from the cluster template. Runbook 3
+  gains stage F, keeping an integration current; a finding records how image builds starved the
+  primary's disk (`docs/findings/a-primary-disk-under-builds.md`). The audit also found four
+  faults, fixed: `wait` on a gone run recorded out of memory answered 137 instead of 93; on a
+  gone run cut into shards it always answered 93; a record begun before the `containers` column
+  kept a header one name short; the messages listing what a client may ask named fewer verbs
+  than the primary serves.
+- **A project is told when its copy of the kit is behind (kit 0.2.5).** A copy of the kit is
+  the project's own; only `project audit` compared it with the installation's, and a project's
+  agents may be denied that verb (met: a project a release behind, with nothing to tell it).
+  `discover`, which every agent may call and a client asks its primary, now names the copy, its
+  version and the one this installation ships (`kit` in `--json`; one line in the text when it
+  is behind), read from the commit. The helper says it on `status` from 0.2.5. The kit's README
+  has a table of kit versions and what each changed. `queue` reads every node-affinity
+  operator. *Consuming projects: `primary-facilitator project kit`, then the copied suite.*
 - **Mirrored images are put back after the cluster is formed again.** `cluster-destroy` removes
   the registry's data with k3s, and its DRY_RUN did not say so; a cluster formed again started
   with an empty registry, and a stage whose bases had been mirrored built them again in every

@@ -114,11 +114,24 @@ def matches(pod, node):
     required = (((pod["spec"].get("affinity") or {}).get("nodeAffinity") or {})
                 .get("requiredDuringSchedulingIgnoredDuringExecution") or {})
     terms = required.get("nodeSelectorTerms") or []
-    if terms and not any(all(e.get("operator") == "In" and labels.get(e["key"]) in e.get("values", [])
-                              for e in t.get("matchExpressions", [])) for t in terms):
-        e = terms[0]["matchExpressions"][0]
-        return e["key"], ",".join(e.get("values", []))
+    if terms and not any(all(holds(e, labels) for e in t.get("matchExpressions", [])) for t in terms):
+        e = next((e for e in terms[0].get("matchExpressions", []) if not holds(e, labels)), {"key": "?", "values": []})
+        return e["key"], ("not " if e.get("operator") == "NotIn" else "") + ",".join(e.get("values", []))
     return None
+
+
+def holds(expression, labels):
+    """One matchExpression of a node selector term, as the scheduler reads it."""
+    key, values, op = expression.get("key"), expression.get("values", []), expression.get("operator")
+    if op == "In":
+        return labels.get(key) in values
+    if op == "NotIn":
+        return labels.get(key) not in values
+    if op == "Exists":
+        return key in labels
+    if op == "DoesNotExist":
+        return key not in labels
+    return True  # Gt, Lt: not used by the facilitator; never ruled out on a guess
 
 
 def never_reason(pod, node, need, alloc):

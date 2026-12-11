@@ -24,11 +24,12 @@ Commands you may call, which only read:
 
 | Command | Tells you |
 |---|---|
-| `primary-facilitator discover` | whether a cluster is usable here, and why not |
+| `primary-facilitator discover` | whether a cluster is usable here, and why not; whether this project's copy of the kit is the one the installation ships |
 | `primary-facilitator capacity` | what is free; "would queue" means starting more runs of that stage gains nothing |
 | `primary-facilitator status` | the runs of this project; for one that ended, what it used beside what it reserved |
 | `primary-facilitator queue` | each run of this project that waits: its place, what it waits behind, the node and time it is expected at, the nodes it can never go to and why |
 | `primary-facilitator logs <id>` | the full log of a run, also after it has finished |
+| `primary-facilitator benchmark` | what this project's runs reserved against what they used, per stage and node: the figures to size a stage from |
 
 `primary-facilitator policy` also only reads: it says which level holds on this machine and where
 it comes from.

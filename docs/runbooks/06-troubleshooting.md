@@ -99,7 +99,9 @@ The line before it says which:
   stopped with `cancel` ends as `cancelled by <client or primary> at <time>`, `CANCELLED`, exit
   130, not 93; its mark is kept a week under `config/local/state/cancelled/<project>/`. A run
   that ended `FAILED with exit code 137` with no such line was killed by something else: its
-  machine, or someone deleting its job by hand.
+  machine, or someone deleting its job by hand. (A container of the stage listed with
+  `exit=137 oom_killed=false` is another thing: most often the stage's own teardown after it
+  gave up; its reason is in the stage's lines above.)
 - `the cluster did not answer for half an hour` — the primary's k3s was down that long. A
   shorter break (`make cluster-init` restarts it for under a minute) is waited through, and the
   run keeps its own verdict. Its job may still have finished: `make test-wait RUN=<id>` reads its
@@ -141,7 +143,8 @@ f=config/local/state/benchmarks/<project>/runs.tsv
 cp "$f" "$f.bak" && awk -F'\t' 'NR == 1 || !seen[$2]++' "$f.bak" >"$f"
 ```
 
-The summary is written again with the next run, or now with `make project-benchmark`.
+The summary file is written again with the next finished run; `make project-benchmark` shows
+it now without writing it.
 
 ## A command printed nothing useful
 

@@ -36,7 +36,7 @@ thing there: start `primary-facilitator serve`. No shell, no forwarding. Through
 
 1. pushes the commit under test into a repository the primary keeps per project
    (`config/local/state/sources/<project>`), so the commit need not be on a code host;
-2. asks one of: `discover`, `capacity`, `run`, `status`, `logs`, `wait`, `cancel`, `pipeline`, `stack`.
+2. asks one of: `discover`, `capacity`, `run`, `status`, `queue`, `logs`, `cancel`, `wait`, `pipeline`, `benchmark`, `stack`.
 
 The primary reads the project's manifest from that commit, builds the image if the manifest
 changed, submits the job and streams the log and the exit code back. On the client the

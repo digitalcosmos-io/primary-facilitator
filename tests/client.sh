@@ -68,6 +68,14 @@ expect fail 'works on the primary only' 'a client cannot ask for --on-primary' a
 # A client's stack: the actions it may ask for, and one connection of stack open carried as the
 # input and output of stack connect to the forward the primary keeps.
 expect fail 'a client may ask for' 'serve refuses stack prune from a client' serve "primary-facilitator example-project $REF stack prune"
+# The verbs the primary's messages list are the ones it serves.
+served=$(sed -n 's/^SERVED_COMMANDS = (\(.*\))$/\1/p' bin/primary-facilitator | tr -d '" ' | tr ',' ' ')
+[ -n "$served" ] || fail "SERVED_COMMANDS could not be read"
+for v in $served; do
+  grep -q "may now use this primary's cluster: .*\b$v\b" scripts/client.sh || fail "client-add does not name $v among what a client may ask for"
+  grep -q "from a project here use primary-facilitator .*\b$v\b" scripts/lib/common.sh || fail "the message on a client does not name $v"
+done
+ok 'the messages that list what a client may ask for list every verb the primary serves'
 serve "primary-facilitator example-project $REF queue" >"$OUT" 2>&1 || true
 ! grep -q 'a client may ask for' "$OUT" || fail "a client may not ask for the queue: $(cat "$OUT")"
 ok 'a client may ask for the queue, which only reads'

@@ -35,7 +35,7 @@ scripts under scripts/, which this command calls.
                                               this machine's own level for this project (off, landing, heavy,
                                               busy, all, only), without an environment variable; default: the
                                               manifest decides again
-  primary-facilitator stack up [--ref R] | status | logs [SERVICE] | exec SERVICE -- CMD … | open | down
+  primary-facilitator stack up [--ref R] | status | logs [SERVICE] | exec SERVICE -- CMD … | open | down | prune
                                               this project's stack kept on the cluster for this machine:
                                               its stack.command in a job of its own, ports on localhost with
                                               open; below every test run; removed when unused for its
@@ -405,6 +405,7 @@ def discovery(project):
                              "enabled": project.enabled, "ready": bool(project.profile) and not missing, "missing": missing,
                              "commit": git("rev-parse", "HEAD"), "dirty": False if SERVED else bool(git("status", "--porcelain")),
                              "commits_from": read_conf(project.profile).get("pipeline_source", "pushed-ref") if project.profile else None}
+    answer["kit"] = kit_state(project)
     registry_up = True
     if not os.environ.get("PRIMARY_FACILITATOR_NODES_FILE"):
         port = read_conf(os.path.join(LOCAL, "cluster.conf")).get("registry_port") or "5000"
@@ -429,6 +430,30 @@ def discovery(project):
     return answer
 
 
+def kit_version(text):
+    """The KIT_VERSION a copy of the helper declares, or None."""
+    found = re.search(r"^KIT_VERSION=([0-9][0-9A-Za-z.\-]*)\s*$", text or "", re.M)
+    return found.group(1) if found else None
+
+
+def kit_state(project):
+    """The kit this installation ships, and the project's copy of the helper: where and which
+    version. A copy behind the installation's is said by discover, a verb every agent may call;
+    only project audit compared them, and a project's agents may be denied that one (met: a
+    project two releases behind with nothing to tell it)."""
+    with open(os.path.join(KIT, "primary-facilitator.sh"), errors="replace") as handle:
+        state = {"shipped": kit_version(handle.read()), "project": None, "path": None, "current": None}
+    if project.tree:
+        # From the commit, not the files: a client's request has only .primary-facilitator/ checked out.
+        names = git("-C", project.tree, "ls-tree", "-r", "--name-only", "HEAD").split("\n")
+        copies = sorted(f for f in names if os.path.basename(f) == "primary-facilitator.sh")
+        if copies:
+            state["path"] = copies[0]
+            state["project"] = kit_version(git("-C", project.tree, "show", f"HEAD:{copies[0]}"))
+            state["current"] = state["project"] == state["shipped"]
+    return state
+
+
 def cmd_discover(project, flags):
     answer = discovery(project)
     if structured(flags):
@@ -440,6 +465,10 @@ def cmd_discover(project, flags):
         if answer["project"]:
             p = answer["project"]
             print(f"project: {p['name'] or '?'} ({p['source']})")
+        k = answer["kit"]
+        if k["path"] and not k["current"]:
+            print(f"kit: {k['path']} is {k['project'] or 'of no version'}, this installation ships {k['shipped']}: "
+                  "primary-facilitator project kit brings it up to date (what changed: the kit's README, Kit versions)")
         print("usable" if answer["usable"] else f"not usable: {answer['reason']}")
     return 0 if answer["usable"] else NOT_USABLE
 

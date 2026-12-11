@@ -68,6 +68,18 @@ expect 0 '1 make target(s) go through the helper' 'a wrapped target is counted' 
 grep -q 'ok    kit primary-facilitator.sh .*the same as this installation' "$OUT" || fail "a current kit must read as current"
 ! grep -q 'verify-e2e' "$OUT" || fail "a wrapped target must not be listed as starting containers here"
 ok 'a target that goes through the helper is not listed'
+# discover, which every agent may call, names the project's copy of the kit and whether it is
+# the one this installation ships; read from the commit, as a client's request has no files.
+shipped=$(sed -n 's/^KIT_VERSION=//p' consumer/primary-facilitator.sh)
+in_project discover --field kit.shipped,kit.project,kit.path,kit.current >"$OUT" 2>&1 || true
+[ "$(tr '\n' ' ' <"$OUT")" = "$shipped $shipped tools/primary-facilitator/primary-facilitator.sh true " ] || fail "discover does not name a current kit: $(tr '\n' ' ' <"$OUT")"
+ok 'discover names the project'"'"'s copy of the kit and that it is current'
+sed -i.bak 's/^KIT_VERSION=.*/KIT_VERSION=0.0.1/' "$CO/tools/primary-facilitator/primary-facilitator.sh" && rm -f "$CO/tools/primary-facilitator/primary-facilitator.sh.bak"
+commit behind
+in_project discover >"$OUT" 2>&1 || true
+grep -q "kit: tools/primary-facilitator/primary-facilitator.sh is 0.0.1, this installation ships $shipped: primary-facilitator project kit" "$OUT" || fail "discover does not say the copy is behind: $(cat "$OUT")"
+ok 'and says so when the copy is behind'
+git -C "$CO" reset -q --hard HEAD~1
 
 printf 'old helper\n' >"$CO/tools/primary-facilitator/primary-facilitator.sh"
 commit stale

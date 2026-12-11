@@ -28,7 +28,10 @@ stub() {
   cat >"$BIN/primary-facilitator" <<STUB
 #!/bin/sh
 case "\$1" in
-  discover) printf '%s\n%s\n%s\n' '$1' '$2' '$3'; [ '$2' = true ] || exit 94 ;;
+  discover)
+    # The kit the installation ships, when asked for it (STUB_KIT; none: an older installation).
+    case "\$*" in *kit.shipped*) printf '%s\n' "\${STUB_KIT:-}"; exit 0 ;; esac
+    printf '%s\n%s\n%s\n' '$1' '$2' '$3'; [ '$2' = true ] || exit 94 ;;
   run) [ '$4' = 0 ] || exit $4; echo unit-abc1234-0f0f0f ;;
   wait) sleep ${6:-0}; echo "stub followed run \$2 on the cluster"; exit $5 ;;
   policy) cat "$BIN/machine-level" 2>/dev/null; exit 0 ;;
@@ -273,5 +276,15 @@ expect 0 '^local (no primary-facilitator command on PATH)$' 'status names the re
 expect 0 '^cluster' 'status pipeline counts a pipeline as heavy, as pipeline does'
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" run unit) >"$OUT" 2>&1; rc=$?
 expect 95 'usage:' 'a call without a local command is a usage error, exit 95'
+
+# A copy behind the kit the installation ships says so on status; the same, or an installation
+# that names no kit, says nothing.
+mine=$(sed -n 's/^KIT_VERSION=//p' "$HELPER")
+(cd "$TREE" && env PATH="$PATHS" STUB_KIT=9.9.9 bash "$HELPER" status) >"$OUT" 2>&1; rc=$?
+expect 0 "this copy of the kit is $mine; the installed primary-facilitator ships 9.9.9: primary-facilitator project kit" 'status says when the installation ships a newer kit'
+(cd "$TREE" && env PATH="$PATHS" STUB_KIT="$mine" bash "$HELPER" status) >"$OUT" 2>&1; rc=$?
+if [ "$rc" = 0 ] && ! grep -q 'copy of the kit' "$OUT"; then ok 'and nothing when it ships this one'; else bad 'status spoke of the kit when it is current'; fi
+(cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status) >"$OUT" 2>&1; rc=$?
+if [ "$rc" = 0 ] && ! grep -q 'copy of the kit' "$OUT"; then ok 'nor when the installation names no kit'; else bad 'status spoke of the kit of an installation that names none'; fi
 
 if [ "$failed" = 0 ]; then printf 'all %d checks passed\n' "$passed"; else printf '%d of %d checks FAILED\n' "$failed" "$((passed + failed))"; exit 1; fi

@@ -943,39 +943,68 @@ cmd_test_wait() {
   exit "$rc"
 }
 
-# gone_run RUN — the end of a run the cluster no longer has, from what the primary kept: the
-# mark of whoever cancelled it, its line among the recorded runs, the last line of its kept log;
-# exits with that run's code. A run the cluster once accepted never just disappears: with none
-# of these the answer is 93, no verdict, with the reason. "No run here" was read by a client as
-# a red check on a change that was fine (met: two runs cancelled while they waited, by the
-# operator, before a cancel was marked).
-gone_run() {
-  local by line result code when log=$STATE/runs/$PROJECT/$1.log
+# gone_end RUN — "<code> <how>" for one job the cluster no longer has, from what the primary kept:
+# the mark of whoever cancelled it, its line among the recorded runs, the last line of its kept
+# log; "93 unknown" when none of these is there.
+gone_end() {
+  local by line result code log=$STATE/runs/$PROJECT/$1.log
   by=$(cancelled_by "$1")
-  if [ -n "$by" ]; then
-    say "[$1] cancelled by $by: not a verdict on the code"
-    ENDED=cancelled ended_line "$1" 130
-    exit 130
-  fi
+  if [ -n "$by" ]; then printf '130 cancelled by %s\n' "$by"; return; fi
   line=$(awk -F'\t' -v r="$1" '$2 == r { l = $1 " " $10 } END { print l }' "$STATE/benchmarks/$PROJECT/runs.tsv" 2>/dev/null || true)
   if [ -n "$line" ]; then
-    when=${line%% *} result=${line#* }
+    result=${line#* }
+    # As a follower ends it: out of memory is about the size, not the code, so no verdict (93).
     case $result in
       passed) code=0 ;;
-      no-verdict) code=93 ;;
       cancelled) code=130 ;;
-      out-of-memory) code=137 ;;
       exit-[0-9]*) code=${result#exit-} ;;
       *) code=93 ;;
     esac
-    say "[$1] ended at $when, $result, as the primary recorded it; the run itself is removed a day after it ends, its log stays: make test-logs RUN=$1"
-    ENDED=$([ "$result" = cancelled ] && echo cancelled || true) ended_line "$1" "$code"
-    exit "$code"
+    printf '%s ended at %s, %s, as the primary recorded it\n' "$code" "${line%% *}" "$result"
+    return
   fi
   code=$(sed -n 's/^\[run-stage\] stage .* finished with exit code \([0-9][0-9]*\)$/\1/p' "$log" 2>/dev/null | tail -n 1 || true)
-  if [ -n "$code" ]; then
-    say "[$1] ended with exit code $code, as its kept log says: make test-logs RUN=$1"
-    ended_line "$1" "$code"
+  if [ -n "$code" ]; then printf '%s ended with exit code %s, as its kept log says\n' "$code" "$code"; return; fi
+  printf '93 unknown\n'
+}
+
+# gone_run RUN — the end of a run the cluster no longer has, from what the primary kept (gone_end);
+# for a run cut into shards, from what was kept of each shard (<RUN>-s1, -s2 …): a red verdict
+# of one shard first, then a cancel, then no verdict; passed when every shard passed. Exits with
+# that code. A run the cluster once accepted never just disappears: with nothing kept the answer
+# is 93, no verdict, with the reason. "No run here" was read by a client as a red check on a
+# change that was fine (met: two runs cancelled while they waited, before a cancel was marked).
+gone_run() {
+  local end code how shards shard red='' cancelled='' none='' n=0
+  end=$(gone_end "$1")
+  code=${end%% *} how=${end#* }
+  if [ "$how" != unknown ]; then
+    case $how in
+      cancelled*) say "[$1] $how: not a verdict on the code" ;;
+      *) say "[$1] $how; the run itself is removed a day after it ends, its log stays: make test-logs RUN=$1" ;;
+    esac
+    ENDED=$([ "$code" = 130 ] && echo cancelled || true) ended_line "$1" "$code"
+    exit "$code"
+  fi
+  shards=$( { ls "$(dirname "$(cancelled_file x)")" 2>/dev/null || true
+              awk -F'\t' 'NR > 1 { print $2 }' "$STATE/benchmarks/$PROJECT/runs.tsv" 2>/dev/null || true
+              ls "$STATE/runs/$PROJECT" 2>/dev/null | sed 's/\.log$//' || true; } | grep -E "^$1-s[0-9]+\$" | awk -F'-s' '{ print $NF, $0 }' | sort -n -u | cut -d' ' -f2 || true)
+  if [ -n "$shards" ]; then
+    for shard in $shards; do
+      n=$((n + 1))
+      end=$(gone_end "$shard")
+      code=${end%% *} how=${end#* }
+      say "[$shard] $how"
+      case $code in
+        0) ;;
+        130) cancelled=${cancelled:-$code} ;;
+        9[0-9]) none=${none:-$code} ;;
+        *) red=${red:-$code} ;;
+      esac
+    done
+    code=${red:-${cancelled:-${none:-0}}}
+    if [ "$code" = 0 ]; then say "[$1] PASSED, all $n shards, as the primary kept them"
+    else ENDED=$([ "$code" = 130 ] && echo cancelled || true) ended_line "$1" "$code"; fi
     exit "$code"
   fi
   say "[$1] the cluster no longer has this run and the primary kept no end of it (no cancel mark, no record, no log): not a verdict on the code"

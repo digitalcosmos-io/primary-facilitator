@@ -252,7 +252,7 @@ benchmark_summary() {
 # summary beside it is written again from it every time. A run is followed by whoever waits for
 # it, from the primary and from clients at once: the first to get here records it, once.
 record_run() {
-  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used iused cs peak secs queued result tries=0 part held='' total_cpu=0 total_mem=0 parts=0 inner
+  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used iused cs peak secs queued result tries=0 part held='' header total_cpu=0 total_mem=0 parts=0 inner
   [ -n "${FACTS:-}" ] || return 0
   IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
   [ -n "$started" ] && [ -n "$finished" ] || return 0
@@ -296,11 +296,14 @@ record_run() {
       sleep 0.1
     done
   fi
-  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\tthrottled_s\n' >"$dir/runs.tsv"
-  # A record begun before the throttled time was measured gains its column; its older lines
-  # have none, which reads as not measured.
-  if ! grep -q 'throttled_s' <<<"$(head -n 1 "$dir/runs.tsv")"; then
-    awk 'NR == 1 { $0 = $0 "\tthrottled_s" } { print }' "$dir/runs.tsv" >"$dir/runs.tsv.$$" && mv -f "$dir/runs.tsv.$$" "$dir/runs.tsv"
+  header=$(printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\tthrottled_s')
+  [ -s "$dir/runs.tsv" ] || printf '%s\n' "$header" >"$dir/runs.tsv"
+  # A record begun before a column was added gets today's header; its older lines lack the later
+  # columns, which reads as not measured. Every reader takes the columns by position, so the
+  # header only has to name them right (met: a record begun before `containers` whose header named
+  # 13 columns over lines of 14).
+  if [ "$(head -n 1 "$dir/runs.tsv")" != "$header" ]; then
+    awk -v h="$header" 'NR == 1 { print h; next } { print }' "$dir/runs.tsv" >"$dir/runs.tsv.$$" && mv -f "$dir/runs.tsv.$$" "$dir/runs.tsv"
   fi
   if ! cut -f2 "$dir/runs.tsv" | grep -qxF -- "$id"; then
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \

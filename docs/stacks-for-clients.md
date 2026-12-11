@@ -2,8 +2,9 @@
 
 **State: step 1 built and run on a lab** (`stack up | status | logs | exec | open | down`, idle
 removal, on the primary); **step 2 built, not yet run on a lab**: the same commands from a client
-(below, "From a client"); steps 3 and 4 proposed. Decided by the operator: a client's key may
-forward its own stack's ports, 4 hours unused, one per client and project, committed code first. What exists today is a stack inside a test job:
+(below, "From a client"); steps 3 and 4 proposed. Decided by the operator: no port forwarding on a
+client's key (its ports travel as `stack connect` over the connection the client already uses),
+4 hours unused, one per client and project, committed code first. What exists today is a stack inside a test job:
 started, used and removed by one stage of one commit (`runbooks/03-integrate-a-project.md`,
 stage C). This design is for the other reason a client machine runs Docker: someone, a person
 or an agent session, needs a project's stack **running** to work against it.
@@ -24,7 +25,7 @@ primary-facilitator stack status             # mine, and how long they are kept
 primary-facilitator stack open               # its ports here, on this machine's localhost
 primary-facilitator stack exec <service> -- <command>
 primary-facilitator stack logs [<service>]
-primary-facilitator stack sync               # this tree's changes into the running stack
+primary-facilitator stack sync               # step 3, not built: this tree's changes into the running stack
 primary-facilitator stack down
 ```
 
@@ -38,7 +39,7 @@ primary-facilitator stack down
   on the client uses them as if the stack were local.
 - **`stack exec`** runs a command in a service of the stack (`artisan migrate`, `psql`), with
   its output on the client: what `docker exec` does today.
-- **`stack sync`** sends the tree's uncommitted changes to the stack's checkout, so a service
+- **`stack sync`** (step 3, not built) sends the tree's uncommitted changes to the stack's checkout, so a service
   that reloads (a development server, an interpreter) shows them. Without it the stack shows
   the commit it was started from.
 
@@ -76,14 +77,15 @@ A stack holds a node's share for hours, where a test run holds it for minutes. S
 
 - **Tests go first.** A stack runs at a priority below every test run; it waits when the lab is
   full and never delays a verdict. It is not evicted once it runs.
-- **A limit per client** (`stack_max = 1` in the cluster configuration, a client's own with
-  `client-limit`), counted apart from its runs.
+- **A limit per client**: one stack per client and project (built); a setting for more
+  (`stack_max`) is not, and `client-limit` counts runs only.
 - **Idle means gone.** No `stack open`, `exec` or `sync` for `stack.idle_hours`: the stack is
   removed, with a line in `stack status` saying why. Its data goes with it unless the project
   keeps it (next).
 - **Data.** Default: a stack's databases live in the job and go with it, as in a test run. A
-  project that wants them kept between stacks names a directory as `stack.keep`, kept per client
-  on the node, like a cache; the next `stack up` of that client prefers that node.
+  project that wants them kept between stacks would name a directory as `stack.keep` (step 4,
+  not built), kept per client on the node, like a cache; the next `stack up` of that client
+  would prefer that node.
 
 ## What is built from what exists
 
@@ -92,8 +94,8 @@ A stack holds a node's share for hours, where a test run holds it for minutes. S
 | The job, its own Docker daemon, sizes, caches, the image cache | test jobs (`inner_docker`, `stage.<name>.cache`) |
 | The commit in the job | the source service a run fetches from |
 | A client's request answered on the primary | `serve` (`runbooks/08-operator-machines.md`) |
-| Forwarding to the client | the same SSH connection a client already uses, with port forwarding allowed for this key only |
-| Who holds what, idle time, removal | the claim and status of pipelines (`runbooks/07-pipelines.md`) |
+| Forwarding to the client | `stack connect`, over the same multiplexed SSH connection a client already uses; the key stays restricted to `serve` |
+| Who holds what, idle time, removal | the job's own annotations (`primary-facilitator/last-used`, `idle-hours`), read by `stack status` and `stack prune` |
 
 ## Order of work
 
@@ -125,7 +127,6 @@ decision.
 
 ## For the operator to decide
 
-- Whether a client's SSH key may forward ports (today it may only run `serve`).
 - The idle time and the limit per client.
 - Whether a stack may use the primary itself when the lab is off, or only the lab.
 - Whether `stack sync` is worth its cost, or a stack of a pushed commit is enough at first.

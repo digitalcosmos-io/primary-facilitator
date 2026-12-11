@@ -19,11 +19,11 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | Part | State |
 |---|---|
 | Preparing the primary, enrolling lab machines over SSH | done |
-| Forming the cluster, the image registry, priorities | done; removing a node or the cluster is written, not yet run for real |
+| Forming the cluster, the image registry, priorities | done; taking a machine out (`cluster-leave`) proven, running and switched off; removing the whole cluster (`cluster-destroy`, which takes the registry's images with it) written, not yet run for real |
 | Registering a project, checking it against the contract | done |
 | The runner image and verification stages as jobs, sized by free capacity | done for stages that need no project stack; a stage cut into shards spreads over machines under one run id |
 | A stage that passed for a commit is answered from that run, not run again | done on a lab; a request while the same stage of the commit is running follows that run (written, tested against a scripted cluster) |
-| `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory, for stages that need no project stack |
+| `primary-facilitator`: discovery, capacity and runs for a project's own workflow | done from a real project's directory and from client machines; `queue` says what a waiting run waits behind and when it is expected, `status` what a finished run used beside what it reserved, `wait` answers for a run that is gone |
 | The consumer kit: what a project copies to use `primary-facilitator` and fall back to local runs | done: a first project runs its gates through it on the cluster, from the primary and from a second machine; `project kit` keeps its copy current and `project audit` names what still runs locally |
 | Pipelines: a project's stack divided among the machines, service by service | done with a demonstration stack; a stack of a project's own images has not run yet |
 | A pipeline claimed while it is used; a run that belongs to the primary, with status, wait, logs, cancel and a time limit | written; tested against a cluster that is a script; not yet run on a lab. A queue per project: wait in turn, first free pipeline, one run per commit; asked for with `primary-facilitator pipeline request`, from a client too. For the length of a run the pipeline's nodes take nothing else, and its test jobs stay on them |
@@ -31,8 +31,8 @@ Early, and used on one real lab. From `make help` and `primary-facilitator --hel
 | Measuring machines (survey, benchmark), used when dividing a stack | done; network speed between machines is not measured yet |
 | Fan control around work, and a table of real usage (`make cluster-usage`) | done; fans on Apple hardware only, raising them automatically around a run is written |
 | Operator machines as clients of the primary, sessions in tmux, moving the primary (`client-*`, `session-*`, `primary-restore`) | clients: run between two machines of a lab. The limit on runs per client, sessions and moving the primary: written, tested over a real SSH connection to a disposable host |
-| A first project running its full verification on the cluster | its gates run on the cluster by themselves, several commits side by side on different machines; its suites that start containers and its full test stack do not run there yet |
-| A project's stack kept on the cluster to work against (`primary-facilitator stack`) | done on a lab for sessions on the primary; from client machines not yet |
+| A first project running its full verification on the cluster | its gates, a suite of shards and its suites that start their own stack of containers (each in the job's own Docker daemon) run on the cluster from two client machines, several commits side by side; its largest suite fits one node at a time and is being cut into shards; its stack divided among nodes (a pipeline) does not run yet |
+| A project's stack kept on the cluster to work against (`primary-facilitator stack`) | done on a lab for sessions on the primary; from client machines written (`stack open` carries the ports over the client's own connection), not yet run from a client on a lab |
 | This repository's own procedures as workflow graphs (`make dev-workflow`) | done: steps, what fans out, and what stops each loop; the graph gate refuses a loop without a stop |
 
 Build order and state of every stage: [docs/implementation-plan.md](docs/implementation-plan.md).
@@ -75,8 +75,9 @@ primary-facilitator run unit                       # run one stage of the curren
 ```
 
 `make help` lists every command by group; step-by-step procedures, including what to do when
-something is wrong, are in [docs/runbooks/](docs/runbooks/README.md). To undo: `make cluster-destroy`, then
-`make node-forget NODE=…` per machine.
+something is wrong, are in [docs/runbooks/](docs/runbooks/README.md). To undo: `make cluster-destroy` (it also deletes the registry's images;
+a cluster formed again needs `make image-build image-push` and `make image-mirror AGAIN=1` per
+project, runbook 1), then `make node-forget NODE=…` per machine.
 
 ### A second machine you work at
 
