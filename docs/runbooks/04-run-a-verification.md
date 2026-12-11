@@ -73,6 +73,8 @@ dropped, the machine slept, the session was stopped. What it printed is in
 `config/local/state/keepers/<project>/<run>.log`, kept a week. What it does not do is submit a
 run killed for memory again at a larger size; only the command that asked does that. A pipeline's
 runs are left to the pipeline run, which is already the primary's.
+The follower holds none of the command's output, so `run --detach` returns as soon as the run is
+submitted, from a client too.
 
 The first run after the profile or the runner changed rebuilds and pushes the image first; that
 takes a minute or two and is printed.
