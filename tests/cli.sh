@@ -72,6 +72,29 @@ expect 0 '"asked"' 'capacity for a size answers before any stage has it' in_proj
 expect 0 '(asked)' 'capacity for a size prints its line for a person' in_project capacity --cpus 500m --memory 512Mi
 expect 95 'needs both --cpus and --memory' 'a size without memory is refused' in_project capacity --cpus 2
 ok 'capacity answers for a size given on the call'
+# Capacity a stage leaves idle whatever is free: a node none of its sizes fits, and the primary
+# when it takes test jobs but not this one.
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 1500 3000 1500 3000\n' >"$NODES"
+expect 0 'integration never runs on lab-host-b: its smallest size (small, 2 CPU / 4Gi) is more than the node offers (1.5 CPU / 2.9Gi)' \
+  'capacity names the node no size of a stage fits' in_project capacity
+in_project capacity --json >"$OUT"
+[ "$(json '[(s["name"], s["never_on"]) for s in d["stages"]]')" = "[('unit', [{'node': 'lab-host-b', 'why': 'size'}]), ('integration', [{'node': 'lab-host-b', 'why': 'size'}])]" ] ||
+  fail "capacity --json: wrong never_on: $(json '[(s["name"], s["never_on"]) for s in d["stages"]]')"
+ok 'capacity --json carries the nodes a stage can never use, and why'
+expect any 'WARN  *node left idle  *integration never runs on lab-host-b' 'project audit warns of a node no size of a stage fits' in_project project audit
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 500 6000\n' >"$NODES"
+in_project capacity --json >"$OUT"
+[ "$(json '[s["never_on"] for s in d["stages"]], d["primary"].get("node")')" = "([[], []], None)" ] || fail "capacity --json names a node as never used although every stage fits it"
+ok 'capacity --json names no node when every stage fits every node'
+PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_PRIMARY_NODE=lab-host-a in_project capacity --json >"$OUT"
+[ "$(json '[(s["name"], s["never_on"], s["chosen"]) for s in d["stages"]], d["primary"]["node"]')" = "([('unit', [], 'default'), ('integration', [{'node': 'lab-host-a', 'why': 'primary'}], 'small')], 'lab-host-a')" ] ||
+  fail "capacity --json with a primary that takes tests: $(json '[(s["name"], s["never_on"], s["chosen"]) for s in d["stages"]], d["primary"]')"
+ok 'capacity --json names the primary as a node, closed to a stage that starts containers and not counted for it'
+PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_PRIMARY_NODE=lab-host-a expect 0 'it takes runs as lab-host-a, above' \
+  'capacity does not call a primary that takes runs "not for runs"' in_project capacity
+grep -q 'integration never runs on lab-host-a: it starts containers' "$OUT" || fail "capacity does not say the primary is closed to a stage that starts containers"
+ok 'capacity says the primary is closed to a stage that starts containers'
+PRIMARY_FACILITATOR_SERVED=1 expect 0 '^(the primary) ' 'asked from a client, capacity calls the primary by its name, not "this machine"' in_project capacity
 mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/state/images"
 echo 'primary-facilitator/example-project-runner:abc123' >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/images/example-project"
 expect 0 'stage unit of' 'primary-facilitator run --dry-run prints the job it would submit' in_project run unit --dry-run

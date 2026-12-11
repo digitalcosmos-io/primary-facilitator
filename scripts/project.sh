@@ -193,17 +193,20 @@ cmd_project_check() {
 # could hold at once, and which size a run submitted now would get — the largest that fits a
 # node's free capacity, else the smallest, queued.
 cmd_project_capacity() {
-  local nodes s sizes label cpus mem now ever runs choice chosen
+  local all nodes primary s sizes label cpus mem now ever runs choice chosen node why
   need_project
   if dry; then plan @local "read-only: free CPU and memory per test node against the sizes in $PROFILE"; return; fi
-  nodes=$(nodes_for_run)
-  [ -n "$nodes" ] || die "no cluster to measure; run make cluster-init and make cluster-join first"
+  all=$(nodes_for_run)
+  [ -n "$all" ] || die "no cluster to measure; run make cluster-init and make cluster-join first"
+  primary=$(primary_among "$all")
+  nodes=$all
   printf '%-16s %10s %10s %10s %10s\n' NODE ALLOC_CPU ALLOC_MEM FREE_CPU FREE_MEM
   printf '%s\n' "$nodes" | awk '{ printf "%-16s %9.1f %8.1fGi %9.1f %8.1fGi\n", $1, $2/1000, $3/1024, $4/1000, $5/1024 }'
   say
   printf '%-16s %-9s %6s %8s %9s %9s  %s\n' STAGE SIZE CPUS MEMORY FITS_NOW AT_ONCE NOTE
   for s in $(stages); do
     sizes=$(stage_sizes "$s")
+    nodes=$(stage_nodes "$s" "$all" "$primary")  # a stage kept off the primary does not count its room
     chosen=$(printf '%s\n' "$sizes" | while read -r label cpus mem; do
       [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && echo "$label" || true
     done | tail -n 1)
@@ -219,18 +222,34 @@ cmd_project_capacity() {
       printf '%-16s %-9s %6s %8s %6s/%-2s %9s  %s\n' "$s" "$label" "$cpus" "$mem" "$now" "$(printf '%s\n' "$nodes" | grep -c .)" "$runs" "$choice"
     done
   done
+  # The part of the cluster a stage leaves idle whatever is free: say it, with what would change it.
+  for s in $(stages); do
+    read -r label cpus mem <<<"$(stage_sizes "$s" | head -n 1)"
+    stage_never_on "$s" "$all" "$primary" | while read -r node why; do
+      case $why in
+        primary) say "$s never runs on $node: it starts containers, and the primary takes such a stage only with primary_privileged_jobs = 1" ;;
+        *) say "$s never runs on $node: its smallest size ($label, $cpus CPU / $mem) is more than the node offers ($(printf '%s\n' "$all" | awk -v n="$node" '$1 == n { printf "%g CPU / %.1fGi", $2 / 1000, $3 / 1024 }'))" ;;
+      esac
+    done
+  done
 }
 
 # The same facts as project-capacity, tab-separated, for the command-line interface:
 #   node  <name> <alloc_millicpu> <alloc_Mi> <free_millicpu> <free_Mi>
+#   primary <name>                              the node that is the primary, when it takes test jobs
 #   size  <stage> <label> <millicpu> <Mi> <fits_now> <fits_ever> <runs_at_once> <chosen 0|1>
+#   never <stage> <node> <primary|size>         a node no run of the stage can ever go to (stage_never_on)
 cmd_project_capacity_raw() {
-  local nodes s sizes label cpus mem chosen first
+  local all nodes primary s sizes label cpus mem chosen first
   need_project
-  nodes=$(nodes_for_run)
-  [ -z "$nodes" ] || printf '%s\n' "$nodes" | awk '{ printf "node\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, $4, $5 }'
+  all=$(nodes_for_run)
+  [ -z "$all" ] || printf '%s\n' "$all" | awk '{ printf "node\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, $4, $5 }'
+  primary=$(primary_among "$all")
+  [ -z "$primary" ] || printf 'primary\t%s\n' "$primary"
   for s in $(stages); do
     sizes=$(stage_sizes "$s")
+    nodes=$(stage_nodes "$s" "$all" "$primary")
+    [ -z "$all" ] || stage_never_on "$s" "$all" "$primary" | awk -v s="$s" '{ printf "never\t%s\t%s\t%s\n", s, $1, $2 }'
     first=$(printf '%s\n' "$sizes" | head -n 1 | cut -d' ' -f1)
     chosen=$(printf '%s\n' "$sizes" | while read -r label cpus mem; do
       [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && echo "$label" || true

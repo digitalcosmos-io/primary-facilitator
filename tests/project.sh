@@ -54,6 +54,29 @@ expect 0 'integration .* large .* 1/2 .*gets this' 'project-capacity picks the l
 printf 'lab-host-a 7000 13000 1000 13000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/nodes"
 expect 0 'integration .* small .*would queue' 'project-capacity queues at the smallest size when nothing is free' \
   env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" make -s project-capacity
+# Capacity a stage leaves idle whatever is free: a node none of its sizes fits, and the primary
+# when it takes test jobs but not this one.
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 1500 3000 1500 3000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/nodes"
+expect 0 'integration never runs on lab-host-b: its smallest size (small, 2 CPU / 4Gi) is more than the node offers (1.5 CPU / 2.9Gi)' \
+  'project-capacity names the node no size of a stage fits' env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" make -s project-capacity
+! grep -q 'never runs on lab-host-a' "$OUT" || fail "a node a stage fits is named as never used"
+ok 'project-capacity says nothing of a node the stage can use'
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 3500 6000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/nodes"
+expect 0 'integration never runs on lab-host-a: it starts containers, and the primary takes such a stage only with primary_privileged_jobs = 1' \
+  'project-capacity names the primary as closed to a stage that starts containers' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_PRIMARY_NODE=lab-host-a make -s project-capacity
+grep -q 'integration .* large .* 0/1 .*fits on no node, ever' "$OUT" || fail "the room of a primary closed to the stage is counted for it: $(grep '^integration' "$OUT")"
+ok 'project-capacity does not count the room of a primary the stage may not use'
+! grep -q 'unit never runs on' "$OUT" || fail "a stage without containers is said to stay off the primary"
+ok 'project-capacity leaves the primary open to a stage without containers'
+expect 0 'integration .* large .* 1/2 ' 'with primary_privileged_jobs = 1 the stage counts the primary' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" PRIMARY_SCHEDULABLE=1 PRIMARY_PRIVILEGED_JOBS=1 PRIMARY_FACILITATOR_PRIMARY_NODE=lab-host-a make -s project-capacity
+! grep -q 'never runs on' "$OUT" || fail "a primary open to the stage is still named: $(grep 'never runs on' "$OUT")"
+ok 'and no node is named as never used'
+expect 0 'integration .* large .* 1/2 ' 'a primary that is not among the nodes (still closed to test jobs) is named nowhere' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_PRIMARY_NODE=lab-host-c make -s project-capacity
+! grep -q 'never runs on' "$OUT" || fail "a primary that offers nothing is named: $(grep 'never runs on' "$OUT")"
+ok 'and closes no node to any stage'
 printf 'lab-host-a 1000 2000 1000 2000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/nodes"
 expect fail 'fits on no node' 'project-check fails a stage no node can ever hold' \
   env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" make -s project-check

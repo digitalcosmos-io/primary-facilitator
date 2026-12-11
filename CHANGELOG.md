@@ -7,6 +7,18 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **`capacity` names the nodes a stage can never use.** A node stood idle while runs of one
+  stage waited for over an hour, and nothing said why (met: a stage whose smallest size was
+  10 GiB, three runs of it waiting, and a node offering 6.2 GiB with nothing on it). `capacity`
+  and `make project-capacity` now print one line per stage and node that no run of the stage can
+  ever go to, with the cause: its smallest size is more than the node offers, or the node is the
+  primary and the stage starts containers (`primary_privileged_jobs = 0`). `capacity --json`
+  carries it as `never_on` per stage, and `project audit` warns of the first cause, which the
+  project's sizes decide. Two things `capacity` said wrongly once the primary takes jobs are
+  corrected: it counted the primary's room for a stage the primary is closed to, and it printed
+  the primary as "for local work, not for runs" (asked from a client it also called the primary
+  "this machine"). *Consuming projects: nothing to change; a node named there is used once the
+  stage has a size that fits it, or is cut into shards.*
 - **`run --detach` from a client returns.** The shell that started the primary's own follower
   of a run kept the command's output open until the run ended, so a client's connection stayed
   open after "submitted" (met: a detached run from a client that never returned). The follower

@@ -96,7 +96,8 @@ node's first taints whatever its configuration says later. Back to `0` and `make
 puts it on again, and a test job still on the primary is evicted.
 
 Check: `make cluster-usage` gives the primary's row a `RESERVED` column; `primary-facilitator
-capacity` lists it. With the setting at `1` but `make cluster-init` not run again, the primary
+capacity` lists it among the nodes, says on its own line which node it is, and names it for
+every stage it is closed to (`<stage> never runs on <node>: it starts containers …`). With the setting at `1` but `make cluster-init` not run again, the primary
 still carries the taint and is counted nowhere.
 
 ## Change what a machine keeps back — written
