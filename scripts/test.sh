@@ -520,9 +520,26 @@ going_record() {
   local f stage=$1 sha=$2 run=$3 size=$4 cpus=$5 mem=$6
   [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 0
   shift 6
+  going_sweep
   f=$(going_file "$stage" "$sha")
   mkdir -p "$(dirname "$f")"
   printf 'run = %s\njobs = %s\nkey = %s\nsize = %s\ncpus = %s\nmemory = %s\n' "$run" "$*" "$(verdict_key "$stage")" "$size" "$cpus" "$mem" >"$f.new" && mv -f "$f.new" "$f"
+}
+# going_sweep — removes the marks of runs none of whose jobs is still going: ended or gone. A mark
+# was kept for ever, read only when the same stage of the same commit was asked for again (met:
+# 290 marks on an idle cluster). Only with an answer from the cluster, which is one question for
+# the whole project, and only marks older than a minute, so a run just submitted is never swept.
+going_sweep() {
+  local dir=$STATE/going/$PROJECT going f job keep
+  [ -d "$dir" ] || return 0
+  going=$(kc -n "primary-facilitator-$PROJECT" get jobs -o go-template='{{range .items}}{{if not (or .status.succeeded .status.failed)}}{{.metadata.name}} {{end}}{{end}}' 2>/dev/null) || return 0
+  find "$dir" -type f ! -name '*.new' -mmin +1 2>/dev/null | while read -r f; do
+    keep=0
+    for job in $(conf_get jobs "$f"); do
+      case " $going " in *" $job "*) keep=1 ;; esac
+    done
+    [ "$keep" = 1 ] || rm -f "$f"
+  done
 }
 # going_known STAGE SHA — the run of this stage and commit whose jobs are all still going.
 going_known() {

@@ -375,8 +375,22 @@ KEPT=$PRIMARY_FACILITATOR_LOCAL_DIR/setsid-calls
 printf '#!/bin/sh\necho "PROJECT=$PROJECT RUN=$RUN PROFILE=$PRIMARY_FACILITATOR_PROFILE CWD=$(pwd) $*" >>"%s"\n' "$KEPT" >"$FAKE/setsid"
 chmod +x "$FAKE/setsid"
 # The cluster takes the job it is given: it reads the manifest whole, as kubectl apply does.
-printf '#!/bin/sh\ncase "$*" in *apply*) cat >/dev/null ;; esac\nexec "%s" "$@"\n' "$FAKE/kubectl-follow" >"$FAKE/kubectl"
+# Of the jobs of earlier runs, one is still going.
+printf '#!/bin/sh\ncase "$*" in *apply*) cat >/dev/null ;; *"get jobs"*range*) printf "unit-live-1 "; exit 0 ;; esac\nexec "%s" "$@"\n' "$FAKE/kubectl-follow" >"$FAKE/kubectl"
+# Marks of earlier runs: one whose job ended, one whose job is still going, one that ended but
+# was written a moment ago. Submitting a run sweeps the first alone.
+G=$PRIMARY_FACILITATOR_LOCAL_DIR/state/going/example-project/unit
+mkdir -p "$G"
+printf 'run = unit-ended-1\njobs = unit-ended-1\n' >"$G/0000000000000000000000000000000000000001"
+printf 'run = unit-live-1\njobs = unit-live-1\n' >"$G/0000000000000000000000000000000000000002"
+touch -t 202601010000 "$G/0000000000000000000000000000000000000001" "$G/0000000000000000000000000000000000000002"
+printf 'run = unit-ended-2\njobs = unit-ended-2\n' >"$G/0000000000000000000000000000000000000003"
 expect 0 'submitted: stage unit' 'a run submitted and left is submitted' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit WAIT=0
+[ ! -e "$G/0000000000000000000000000000000000000001" ] || fail "the mark of a run that ended was kept"
+[ -e "$G/0000000000000000000000000000000000000002" ] || fail "the mark of a run still going was swept"
+[ -e "$G/0000000000000000000000000000000000000003" ] || fail "a mark written a moment ago was swept"
+[ -e "$G/$SHA" ] || fail "the new run has no mark"
+ok 'submitting a run sweeps the marks of runs that ended, and only those'
 grep -q '^PROJECT=example-project RUN=unit-[0-9a-f-]* .*scripts/test.sh wait$' "$KEPT" || fail "the primary did not start a follower of its own for the run: $(cat "$KEPT" 2>/dev/null)"
 [ "$(wc -l <"$KEPT")" = 1 ] || fail "one run, $(wc -l <"$KEPT") followers"
 ok 'the primary starts one detached follower of its own for each run it submits'
@@ -386,6 +400,13 @@ KEPT_RUN=$(sed -n 's/.* RUN=\([^ ]*\) .*/\1/p' "$KEPT")
 grep -q " PROFILE=$PRIMARY_FACILITATOR_LOCAL_DIR/state/keepers/example-project/$KEPT_RUN.conf CWD=$PWD " "$KEPT" || fail "the follower reads a profile or a directory that may be gone: $(cat "$KEPT")"
 cmp -s "$PRIMARY_FACILITATOR_LOCAL_DIR/state/keepers/example-project/$KEPT_RUN.conf" "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf" || fail "the follower's profile is not the run's"
 ok "the follower keeps its own copy of the run's profile and starts from the repository's root"
+# A cluster that does not answer which jobs are going sweeps nothing.
+printf 'run = unit-ended-3\njobs = unit-ended-3\n' >"$G/0000000000000000000000000000000000000004"
+touch -t 202601010000 "$G/0000000000000000000000000000000000000004"
+printf '#!/bin/sh\ncase "$*" in *apply*) cat >/dev/null ;; *"get jobs"*range*) echo "The connection to the server was refused" >&2; exit 1 ;; esac\nexec "%s" "$@"\n' "$FAKE/kubectl-follow" >"$FAKE/kubectl"
+expect 0 'submitted: stage unit' 'a run is submitted while the cluster does not say which jobs are going' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit WAIT=0 FRESH=1
+[ -e "$G/0000000000000000000000000000000000000004" ] || fail "marks were swept without an answer from the cluster"
+ok 'and without an answer from the cluster it sweeps nothing'
 rm -f "$KEPT" "$FAKE/setsid"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/going" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/keepers"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" "$FAKE"

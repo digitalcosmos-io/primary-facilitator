@@ -181,4 +181,38 @@ cli.subprocess = types.SimpleNamespace(run=lambda *a, **k: types.SimpleNamespace
 print(json.dumps([cli.ready_nodes(items), cli.ready_nodes(closed), cli.routes_lost(cli.ready_nodes(items)[1]), cli.routes_lost(3)]))' "$CLI")
 [ "$R" = '[[3, 2], [1, 1], false, true]' ] || fail "routes are not counted against the nodes other than the primary: $R"
 ok 'a primary that takes jobs is not counted among the nodes it needs a route to'
+# discover as a whole, on a cluster of a primary and two test nodes, in each shape the primary can
+# be in: it is usable unless a route to a test node is really gone. (The count of routes broke
+# once the primary took jobs, and no test asked discover with the primary among the nodes.)
+TMPD=$(mktemp -d)
+D=$(python3 -c '
+import importlib.machinery, importlib.util, sys, json, types, os
+loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+spec = importlib.util.spec_from_loader("cli", loader); cli = importlib.util.module_from_spec(spec); loader.exec_module(cli)
+cli.os.environ.pop("PRIMARY_FACILITATOR_NODES_FILE", None); cli.os.environ.pop("PRIMARY_SCHEDULABLE", None)
+tmp = sys.argv[2]; cli.STATE = os.path.join(tmp, "state"); cli.LOCAL = tmp
+os.makedirs(cli.STATE, exist_ok=True); open(os.path.join(cli.STATE, "kubeconfig"), "w").close()
+def node(role, taints=None):
+    return {"metadata": {"labels": {"primary-facilitator/role": role}}, "spec": {"taints": taints or []},
+            "status": {"conditions": [{"type": "Ready", "status": "True"}]}}
+def shape(schedulable, primary_taints, routes):
+    open(os.path.join(tmp, "cluster.conf"), "w").write(f"primary_schedulable = {schedulable}\n")
+    def run(args, **kw):
+        out = ""
+        if args[0] == "kubectl":
+            sel = args[args.index("-l") + 1]
+            items = ([node("primary", primary_taints)] if "(test,primary)" in sel else []) + [node("test"), node("test")]
+            out = json.dumps({"items": items})
+        elif args[:3] == ["ip", "route", "show"]:
+            out = "".join(f"10.42.{i}.0/24 via 10.42.{i}.0 dev flannel.1 onlink\n" for i in range(1, routes + 1))
+        return types.SimpleNamespace(returncode=0, stdout=out)
+    cli.subprocess = types.SimpleNamespace(run=run, DEVNULL=None)
+    a = cli.discovery(types.SimpleNamespace(tree=None))
+    return [a["cluster"]["nodes_ready"], a["usable"], a["reason"][:40]]
+taint = [{"key": "CriticalAddonsOnly", "effect": "NoExecute"}]
+print(json.dumps([shape(1, None, 2), shape(1, taint, 2), shape(1, None, 1), shape(0, None, 2)]))' "$CLI" "$TMPD")
+rm -rf "$TMPD"
+[ "$D" = '[[3, true, ""], [2, true, ""], [3, false, "this machine has lost its routes to the "], [2, true, ""]]' ] ||
+  fail "discover does not judge each shape of the primary right: $D"
+ok 'discover is usable with the primary taking jobs, still closed, or apart, and not with a route really lost'
 printf 'all %d checks passed\n' "$n"
