@@ -219,3 +219,6 @@ make test-queue      # across projects: free capacity, running / pending, why a 
 ```
 
 Logs are kept under `config/local/state/runs/<project>/`. Pods are removed a day after a run.
+`wait` on a run the cluster no longer has answers from what the primary kept: the cancel mark
+(130), the run's record (its own code: `ended at …, passed`), the last line of its kept log; with
+none of these, 93 and `the primary kept no end of it`, which is no verdict on the code.

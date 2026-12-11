@@ -907,12 +907,51 @@ cmd_test_wait() {
     exit "$first_rc"
   fi
   if [ -z "$(pod_of "$RUN")" ] && ! kc -n "primary-facilitator-$PROJECT" get job "$RUN" >/dev/null 2>&1; then
-    die "no run $RUN here (see make test-status); a finished run is removed a day after it ends, its log stays: make test-logs RUN=$RUN"
+    gone_run "$RUN"
   fi
   follow "$RUN" || rc=$?
   ended_line "$RUN" "$rc"
   [ "$rc" != 0 ] || verdict_of_wait "$RUN" "$RUN" || true
   exit "$rc"
+}
+
+# gone_run RUN — the end of a run the cluster no longer has, from what the primary kept: the
+# mark of whoever cancelled it, its line among the recorded runs, the last line of its kept log;
+# exits with that run's code. A run the cluster once accepted never just disappears: with none
+# of these the answer is 93, no verdict, with the reason. "No run here" was read by a client as
+# a red check on a change that was fine (met: two runs cancelled while they waited, by the
+# operator, before a cancel was marked).
+gone_run() {
+  local by line result code when log=$STATE/runs/$PROJECT/$1.log
+  by=$(cancelled_by "$1")
+  if [ -n "$by" ]; then
+    say "[$1] cancelled by $by: not a verdict on the code"
+    ENDED=cancelled ended_line "$1" 130
+    exit 130
+  fi
+  line=$(awk -F'\t' -v r="$1" '$2 == r { l = $1 " " $10 } END { print l }' "$STATE/benchmarks/$PROJECT/runs.tsv" 2>/dev/null || true)
+  if [ -n "$line" ]; then
+    when=${line%% *} result=${line#* }
+    case $result in
+      passed) code=0 ;;
+      no-verdict) code=93 ;;
+      cancelled) code=130 ;;
+      out-of-memory) code=137 ;;
+      exit-[0-9]*) code=${result#exit-} ;;
+      *) code=93 ;;
+    esac
+    say "[$1] ended at $when, $result, as the primary recorded it; the run itself is removed a day after it ends, its log stays: make test-logs RUN=$1"
+    ENDED=$([ "$result" = cancelled ] && echo cancelled || true) ended_line "$1" "$code"
+    exit "$code"
+  fi
+  code=$(sed -n 's/^\[run-stage\] stage .* finished with exit code \([0-9][0-9]*\)$/\1/p' "$log" 2>/dev/null | tail -n 1 || true)
+  if [ -n "$code" ]; then
+    say "[$1] ended with exit code $code, as its kept log says: make test-logs RUN=$1"
+    ended_line "$1" "$code"
+    exit "$code"
+  fi
+  say "[$1] the cluster no longer has this run and the primary kept no end of it (no cancel mark, no record, no log): not a verdict on the code"
+  exit 93
 }
 
 # A cancelled run is marked first, each of its jobs, so that whoever follows it reports it as

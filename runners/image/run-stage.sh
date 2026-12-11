@@ -180,7 +180,11 @@ if [ -n "${EVENTS_PID:-}" ]; then
   if [ "$rc" != 0 ] || grep -q '^oom ' "$EVENTS" 2>/dev/null; then
     bad=$(awk '$1 == "oom" || ($1 == "die" && $3 != "exit=0" && $3 != "exit=") {print $2}' "$EVENTS" 2>/dev/null | sort -u)
     if [ -n "$bad" ]; then
-      log "containers of this stage that ended badly (oom = killed for memory; exit=137 also is, or a kill):"
+      # exit=137 without oom_killed is a kill, and most often the stage's own: its teardown
+      # (docker compose down) after it gave up on a container that hung. The cause is then in the
+      # stage's own lines above, not here (met: Postgres containers listed as 137, taken for the
+      # cause, when the stage had waited 600 s for them to finish syncing to a busy disk).
+      log "containers of this stage that ended badly (oom = killed for memory; exit=137 with oom_killed=false = killed, most often by the stage's own teardown after it gave up: its reason is in the stage's lines above):"
       grep -E '^(oom|die|kill) ' "$EVENTS" | grep -v ' exit=0$' | sort | uniq -c | sed 's/^/[run-stage]   /'
       for name in $bad; do
         if docker inspect "$name" >/dev/null 2>&1; then

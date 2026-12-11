@@ -7,6 +7,15 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A run the cluster no longer has is answered, never "no run here".** `wait` on a run whose
+  job was gone (removed a day after it ended, or cancelled while it waited) said `no run <id>
+  here` and failed, which a client read as a red check on a change that was fine (met: two runs
+  cancelled while they waited, before a cancel was marked). It now answers from what the primary
+  kept: the cancel mark (130), the run's record (its own code), the last line of its kept log;
+  with none of these, 93, no verdict, with the reason. The container report of a red stage also
+  says that `exit=137` without `oom_killed` is most often the stage's own teardown, not the
+  cause (met: Postgres containers taken for the cause when the stage had given up on them).
+  *Consuming projects: nothing to change.*
 - **A cancelled run is cancelled, not failed.** `cancel` deleted the job and left nothing behind,
   so whoever followed the run saw what the deletion did to it: a runner killed at the end of its
   grace period (exit 137), or a job gone (exit 93), and the record counted the killed one among

@@ -405,6 +405,32 @@ expect 0 'mark unit-cancel-3 cancelled under' 'DRY_RUN says what cancel marks an
 [ ! -e "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled/example-project/unit-cancel-3" ] || fail "DRY_RUN left a mark"
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/cancelled" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CNT" "$CALLS"
 
+# A run the cluster no longer has is answered from what the primary kept, never "no run here":
+# that was read by a client as a red check on a change that was fine. The cluster here has no
+# job and no pod at all.
+cat >"$FAKE/kubectl" <<F
+#!/bin/sh
+case "\$*" in
+  *"get job"*) echo 'Error from server (NotFound): jobs.batch not found' >&2; exit 1 ;;
+  *"get pods"*) exit 0 ;;
+esac
+exit 1
+F
+chmod +x "$FAKE/kubectl"
+GONE=$PRIMARY_FACILITATOR_LOCAL_DIR/state
+mkdir -p "$GONE/cancelled/example-project" "$GONE/benchmarks/example-project" "$GONE/runs/example-project"
+echo 'lab-client 2026-01-01T10:00:00Z' >"$GONE/cancelled/example-project/unit-gone-1"
+expect 130 '\[unit-gone-1\] cancelled by lab-client at 2026-01-01T10:00:00Z' 'a run cancelled and gone is answered as cancelled, 130' env PATH="$FAKE:$PATH" RUN=unit-gone-1 scripts/test.sh wait
+printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\n' >"$GONE/benchmarks/example-project/runs.tsv"
+printf '2026-01-01T11:00:00Z\tunit-gone-2\tunit\tsmall\tlab-host-a\t1000\t1024\t0\t60\tpassed\t5\t50\tlab-client\t-\n' >>"$GONE/benchmarks/example-project/runs.tsv"
+printf '2026-01-01T12:00:00Z\tunit-gone-3\tunit\tsmall\tlab-host-a\t1000\t1024\t0\t60\texit-2\t5\t50\tlab-client\t-\n' >>"$GONE/benchmarks/example-project/runs.tsv"
+expect 0 '\[unit-gone-2\] ended at 2026-01-01T11:00:00Z, passed' 'a run removed after it passed is answered from its record, 0' env PATH="$FAKE:$PATH" RUN=unit-gone-2 scripts/test.sh wait
+expect 2 '\[unit-gone-3\] FAILED with exit code 2' 'a run removed after it failed is answered with its own code' env PATH="$FAKE:$PATH" RUN=unit-gone-3 scripts/test.sh wait
+printf '[run-stage] stage unit finished with exit code 3\n[run-stage] used: cpu_seconds=1 memory_peak_mb=2\n' >"$GONE/runs/example-project/unit-gone-4.log"
+expect 3 'ended with exit code 3, as its kept log says' 'a run with only its log kept is answered from the log' env PATH="$FAKE:$PATH" RUN=unit-gone-4 scripts/test.sh wait
+expect 93 'no cancel mark, no record, no log): not a verdict' 'a run of which nothing is kept is no verdict, 93, never a failure' env PATH="$FAKE:$PATH" RUN=unit-gone-5 scripts/test.sh wait
+rm -rf "$GONE/cancelled" "$GONE/benchmarks" "$GONE/runs/example-project/unit-gone-4.log"
+
 # The primary keeps every run it submits: a detached follower of its own records the verdict and
 # the logs, so a client whose connection drops does not take them with it. setsid is a script
 # here that writes down what it was asked to start, and starts nothing.
