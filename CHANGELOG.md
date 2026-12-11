@@ -7,6 +7,11 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **The marks of runs that ended are removed.** A run's mark in `state/going/` (what lets a
+  second request follow it) stayed after the run (met: 290 on an idle cluster). Each submission
+  now removes the marks none of whose jobs is still going, with one question to the cluster and
+  only when it answers; a mark less than a minute old is left. `discover` is now tested whole
+  on a cluster with the primary in each of its shapes. *Consuming projects: nothing to change.*
 - **`discover` no longer calls a working cluster unusable once the primary takes jobs.** It
   counted the primary among the nodes this machine needs a route to on the cluster's network,
   and the primary has none to itself (met: after `primary_schedulable = 1`, 3 nodes ready against
