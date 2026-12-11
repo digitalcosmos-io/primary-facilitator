@@ -327,6 +327,43 @@ sed -i.bak 's/^jobs = .*/jobs = unit-gone-1/' "$G/$SHA"
 expect 0 'kubectl apply   (wave 1 of 1, run unit-' 'a run that is no longer going is not joined' env PATH="$FAKE:$PATH" make -s test-run STAGE=unit DRY_RUN=1
 rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/going" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CALLS"
 
+# The cluster stops answering while a run is followed (k3s restarting on the primary): the run is
+# waited for, its log followed on, and its own code is its verdict. It was read as a pod gone:
+# exit 93 for runs that went on to pass, and no record of them.
+# While it is down every question fails, as it does for real.
+CNT=$PRIMARY_FACILITATOR_LOCAL_DIR/phase-calls DOWN=$PRIMARY_FACILITATOR_LOCAL_DIR/cluster-down
+cat >"$FAKE/kubectl" <<F
+#!/bin/sh
+refused() { echo 'The connection to the server 192.0.2.1:6443 was refused' >&2; exit 1; }
+case "\$*" in
+  *status.phase*)
+    n=\$(cat "$CNT" 2>/dev/null || echo 0); n=\$((n + 1)); echo \$n >"$CNT"
+    case \$n in
+      1) echo Running ;;
+      2) : >"$DOWN"; refused ;;
+      3) refused ;;
+      4) rm -f "$DOWN"; echo Running ;;
+      *) echo Succeeded ;;
+    esac
+    exit 0 ;;
+esac
+[ ! -e "$DOWN" ] || refused
+case "\$*" in
+  *state.running.startedAt*) echo 2026-01-01T10:00:05Z; exit 0 ;;
+  *logs*--since-time*) printf 'second half\n[run-stage] used: cpu_seconds=10 memory_peak_mb=100\n'; exit 0 ;;
+  *logs*) printf 'first half\n'; exit 0 ;;
+esac
+exec "$FAKE/kubectl-follow" "\$@"
+F
+chmod +x "$FAKE/kubectl"
+expect 0 '\[unit-wait-3\] PASSED' 'a run followed through a cluster that stopped answering ends with its own code' env PATH="$FAKE:$PATH" make -s test-wait RUN=unit-wait-3
+grep -q 'does not answer' "$OUT" && grep -q 'answers again' "$OUT" || fail "the wait for the cluster was not said"
+grep -q 'second half' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/runs/example-project/unit-wait-3.log" && grep -q 'first half' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/runs/example-project/unit-wait-3.log" || fail "the log was not followed on after the cluster answered again"
+ok 'and its log is followed on from where it stopped'
+grep -q "$(printf 'unit-wait-3\tunit\t')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "a run followed through an outage was not recorded"
+ok 'and it is recorded'
+rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR/state/verdicts" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks" "$CNT" "$DOWN"
+
 # The primary keeps every run it submits: a detached follower of its own records the verdict and
 # the logs, so a client whose connection drops does not take them with it. setsid is a script
 # here that writes down what it was asked to start, and starts nothing.

@@ -315,9 +315,26 @@ follow() {
   return "$rc"
 }
 
+# pod_state NAMESPACE POD — its phase; "gone" only when the cluster answers that there is no
+# such pod, and "unreachable" when it does not answer. A cluster that did not answer was read as
+# a pod gone (met: k3s restarted on the primary, and two runs that went on to pass were ended
+# by their followers with "pod gone", exit 93, and never recorded).
+pod_state() {
+  local out
+  if out=$(kc -n "$1" get pod "$2" -o jsonpath='{.status.phase}' 2>&1); then printf '%s' "${out:-Pending}"
+  else case $out in *NotFound* | *"not found"*) printf gone ;; *) printf unreachable ;; esac; fi
+}
+
+# job_gone NAMESPACE JOB — true only when the cluster answers that the job does not exist.
+job_gone() {
+  local out
+  ! out=$(kc -n "$1" get job "$2" -o name 2>&1) || return 1
+  case $out in *NotFound* | *"not found"*) return 0 ;; *) return 1 ;; esac
+}
+
 follow_run() {
   ENDED=''
-  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0
+  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since
   while :; do
     pod=$(pod_of "$id")
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -339,16 +356,34 @@ follow_run() {
         *) stuck=0 ;;
       esac
     fi
-    kc -n "$ns" get job "$id" >/dev/null 2>&1 || { say "[$id] the run no longer exists"; return 93; }
+    ! job_gone "$ns" "$id" || { say "[$id] the run no longer exists"; return 93; }
     sleep 3
   done
   say "[$id] on $(kc -n "$ns" get pod "$pod" -o jsonpath='{.spec.nodeName}')"
   mkdir -p "$STATE/runs/$PROJECT"
   kc -n "$ns" logs -f "$pod" -c runner 2>/dev/null | tee "$STATE/runs/$PROJECT/$id.log" || true
+  since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  # The log ends when the stage ends, or when the connection to the cluster drops. While the
+  # cluster does not answer the run is waited for, up to half an hour; a stage still running
+  # when it answers again has its log followed on from where it stopped.
   while :; do
-    state=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || echo gone)
-    case $state in Succeeded | Failed | gone) break ;; esac
-    sleep 2
+    state=$(pod_state "$ns" "$pod")
+    case $state in
+      Succeeded | Failed | gone) break ;;
+      unreachable)
+        lost=$((lost + 1))
+        [ "$lost" -ne 1 ] || say "[$id] the cluster does not answer (k3s restarting on the primary?): still following"
+        [ "$lost" -lt 360 ] || { say "[$id] the cluster did not answer for half an hour: no verdict"; return 93; }
+        sleep 5 ;;
+      *)
+        [ "$lost" -eq 0 ] || say "[$id] the cluster answers again; the stage is $state"
+        lost=0
+        if [ -n "$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.running.startedAt}' 2>/dev/null || true)" ]; then
+          kc -n "$ns" logs -f --since-time="$since" "$pod" -c runner 2>/dev/null | tee -a "$STATE/runs/$PROJECT/$id.log" || true
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+        fi
+        sleep 2 ;;
+    esac
   done
   code=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.terminated.exitCode}' 2>/dev/null || true)
   FACTS=$(kc -n "$ns" get pod "$pod" -o go-template='{{.spec.nodeName}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{range .spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.cpu}}+{{end}}{{end}}{{range .spec.containers}}{{.resources.requests.cpu}}+{{end}}|{{range .spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.memory}}+{{end}}{{end}}{{range .spec.containers}}{{.resources.requests.memory}}+{{end}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.startedAt}}|{{.state.terminated.finishedAt}}{{end}}{{end}}{{end}}' 2>/dev/null || true)
@@ -358,7 +393,7 @@ follow_run() {
   # holding them is removed now rather than a day later. Its log is already kept on the primary.
   case $why in
     *OOMKilled*)
-      ENDED=out-of-memory
+      ENDED='out-of-memory'
       say "[$id] ran out of memory at this size"
       kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
       return 93 ;;

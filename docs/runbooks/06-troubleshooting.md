@@ -90,6 +90,12 @@ The line before it says which:
   `timeout_minutes` for the whole project, in the profile.
 - `the job's image cannot be pulled` — see "A run stays waiting".
 - `the run no longer exists` — it was cancelled, or its machine went away.
+- `the cluster did not answer for half an hour` — the primary's k3s was down that long. A
+  shorter break (`make cluster-init` restarts it for under a minute) is waited through, and the
+  run keeps its own verdict. Its job may still have finished: `make test-wait RUN=<id>` reads its
+  code, keeps its verdict and records it, while the job is kept (`run_ttl_hours`).
+- `ended without an exit code: pod gone`, from a version before the cluster's silence was told
+  apart from a pod gone: the same, `make test-wait RUN=<id>`.
 
 ## A run is alive, uses no CPU, and never ends
 
