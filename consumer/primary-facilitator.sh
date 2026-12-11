@@ -73,7 +73,7 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.4
+KIT_VERSION=0.2.5
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
@@ -216,8 +216,20 @@ options() {
   REST=("$@")
 }
 
+# kit_note — one line when the installed primary-facilitator ships another kit than this copy:
+# a copy is the project's own, and nothing else would tell it that a newer one exists. An
+# installation from before the kit was named in discover says nothing, and so does this.
+kit_note() {
+  local shipped
+  command -v primary-facilitator >/dev/null 2>&1 || return 0
+  shipped=$(primary-facilitator discover --field kit.shipped 2>/dev/null | sed -n 1p) || true
+  [ -z "$shipped" ] || [ "$shipped" = "$KIT_VERSION" ] ||
+    say "this copy of the kit is $KIT_VERSION; the installed primary-facilitator ships $shipped: primary-facilitator project kit brings it up to date (its README, Kit versions, says what changed)"
+}
+
 cmd_status() {
   local reason
+  kit_note
   options "$@"
   level
   # The same decision the verb makes: a pipeline is heavy unless the manifest marks it otherwise.

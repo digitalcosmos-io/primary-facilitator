@@ -9,7 +9,7 @@ read them, own them. Design: `../docs/integration.md`.
 | `primary-facilitator.sh` | e.g. `tools/primary-facilitator/` | `run [--offload LEVEL] [--priority P] <stage> -- <local command>`: the cluster when the offload level sends this stage there, a facilitator is usable and the tree is committed, else the local command; one line says which and why. `run-all <stage> '<local command>' …`: several stages side by side, each as `run`, one verdict line each, the first failing code. `pipeline -- <local command>`: the commit through a pipeline of the project (its test stack divided among the nodes), waiting its turn, else the local command; heavy unless `stage.pipeline.offload` says otherwise. `status [<stage>]`; `version` |
 | `test-primary-facilitator.sh` | next to it | The helper's own assertion suite. It needs only bash, git and the helper, and stands in for the cluster with a stub it writes itself. Run it after copying and after every update |
 | `primary-facilitator.mk` | next to it | `$(call on-primary-facilitator,<stage>,<local command>)` for a Makefile, and the targets `primary-facilitator-status` and `primary-facilitator-audit`. Every name it defines carries the project's name |
-| `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `logs`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
+| `agent-instructions.md` | into the project's agent guidance | What an agent may read (`discover`, `capacity`, `status`, `queue`, `logs`, `benchmark`), what it must not call (`run`, `wait`, `cancel`), and that 90 to 99 is never about the code. The same split is what a command-blocking hook should allow and deny |
 | `okf-node.jsonld` | into the project's knowledge graph, if it has one | One node with edges into this repository's graph |
 | *(generated)* | `.primary-facilitator/project.conf` | The manifest: run `primary-facilitator project init` in the project, then describe its stages |
 
@@ -112,7 +112,26 @@ Each line is a case in `test-primary-facilitator.sh`.
 - **Take your own test lock inside the local command**, not around the helper. Around it, a run
   on the cluster would hold the lock while using none of the machine.
 - **Do not let a stage exit with 90 to 99.** They are reserved.
-- **Let agents read, not run.** `discover`, `capacity`, `status` and `logs` only read. `run`,
+- **Let agents read, not run.** `discover`, `capacity`, `status`, `queue`, `logs` and `benchmark` only read. `run`,
   `wait` and `cancel` belong to the verify command.
 - **Not checked on macOS.** The helper and its suite are written for bash 3.2 and use nothing
   beyond POSIX `sed`/`grep`, but they have only been run on Linux. Run the suite there first.
+
+## Kit versions
+
+The helper says its version (`primary-facilitator.sh version`, `KIT_VERSION` in the file). A copy
+is the project's own and is not updated behind its back: `primary-facilitator discover` names
+the copy and the version this installation ships (`kit` in `--json`), from 0.2.5 the helper's
+`status` says so too, and `primary-facilitator project kit` brings a copy up to date where it
+is (a make fragment kept in another directory keeps naming the helper's path). Then run the
+copied suite. Every version speaks contract 1.
+
+| Kit | Since | What changed for a project |
+|---|---|---|
+| 0.2.5 | 2026-12-11 | `status` says when the installed facilitator ships a newer kit |
+| 0.2.4 | 2026-12-10 | `stage.<name>.offload = only`: the cluster or nothing for that stage, no local fallback where a facilitator is installed (exit 94 when it cannot be used) |
+| 0.2.3 | 2026-12-06 | a hang-up of the caller ends the run's follower, as a stop does |
+| 0.2.2 | 2026-12-06 | a stopped helper ends its follower's whole process group, the log stream with it |
+| 0.2.1 | 2026-12-06 | a stopped `run-all` returns at once; `status pipeline` counts a pipeline heavy, as `pipeline` does |
+| 0.2.0 | 2026-12-05 | `pipeline -- <local command>`: a commit through one of the project's pipelines |
+| 0.1.0 | 2026-11-30 | first version: `run`, `run-all`, offload levels, `status`, `version` |
