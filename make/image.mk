@@ -7,7 +7,7 @@ image-build: ## Build the runner image from the profile's base, packages and set
 image-list: ## Runner images per project: built here, present in the cluster registry
 	@scripts/image.sh list
 
-image-mirror: ## Put IMAGE=<an image on this machine> into the cluster registry for a project's jobs to pull [AS=name:tag PROJECT=…]
+image-mirror: ## Put IMAGE=<an image on this machine> into the cluster registry for a project's jobs to pull [AS=name:tag PROJECT=…; AGAIN=1: every image mirrored before, after the cluster was formed again]
 	@scripts/image.sh mirror
 
 image-prune: ## Remove this machine's copies of a project's older runner images; the current one stays [PROJECT=…]

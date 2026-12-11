@@ -48,6 +48,10 @@ is what lets step 7 install k3s unattended. Without it, step 5 says the machine 
 
 ## Undo
 
-`make cluster-destroy` removes k3s from every machine and from the primary; then
-`make node-forget NODE=<name>` per machine removes the key and the sudo rule. **Written, not yet
+`make cluster-destroy` removes k3s from every machine and from the primary, **and the registry's
+images with it** (`/var/lib/primary-facilitator` on the primary); then `make node-forget
+NODE=<name>` per machine removes the key and the sudo rule. A cluster formed again starts with
+an empty registry: per project `make image-build image-push PROJECT=…`, and `make image-mirror
+AGAIN=1 PROJECT=…` for the images mirrored before (each mirror is written down under
+`config/local/state/mirrors/`, which `primary-backup` keeps). **Written, not yet
 run for real.**

@@ -101,22 +101,48 @@ cmd_image_list() {
 
 # Put an image this machine already has into the cluster registry under the project's name, so
 # that a job's own Docker daemon can pull it instead of building it or fetching it from outside.
-cmd_image_mirror() {
-  local image=${IMAGE:-} as=${AS:-} target
-  need_project
-  [ -n "$image" ] || die "usage: make image-mirror IMAGE=<an image on this machine> [AS=<name:tag>] [PROJECT=…]"
-  as=${as:-${image##*/}}
-  case $as in *:*) ;; *) as=$as:latest ;; esac
-  [[ $as =~ ^[a-z0-9][a-z0-9._-]*:[A-Za-z0-9._-]+$ ]] || die "AS must look like name:tag, lowercase: $as"
+# Every image mirrored for a project is written down (state/mirrors/<project>: "name:tag image"),
+# kept by primary-backup. The registry's data is on the primary's disk and cluster-destroy
+# removes it, so a cluster formed again starts with an empty registry: AGAIN=1 puts every image
+# written down back, from this machine's copies (met: a stage's bases, mirrored once, were built
+# again in every run after the cluster was formed again, 3 to 94 minutes each).
+mirrors_file() { printf '%s/mirrors/%s' "$STATE" "$PROJECT"; }
+
+# mirror_one IMAGE AS — push one image of this machine to the registry as the project's AS.
+mirror_one() {
+  local image=$1 as=$2 target
   target=localhost:$(registry_port)/$LABEL/$PROJECT/$as
-  if dry; then plan @local "docker tag $image $target; docker push $target"; return; fi
+  if dry; then plan @local "docker tag $image $target; docker push $target; write down $as in $(mirrors_file)"; return; fi
   docker image inspect "$image" >/dev/null 2>&1 || die "no image $image on this machine (docker images)"
-  curl -sf -m 5 -o /dev/null "http://localhost:$(registry_port)/v2/" || die "the cluster registry is not answering; run make cluster-registry"
   docker tag "$image" "$target"
   docker push -q "$target" >/dev/null
   docker rmi "$target" >/dev/null 2>&1 || true
+  mkdir -p "$(dirname "$(mirrors_file)")"
+  { awk -v a="$as" '$1 != a' "$(mirrors_file)" 2>/dev/null || true; printf '%s %s\n' "$as" "$image"; } >"$(mirrors_file).$$"
+  mv -f "$(mirrors_file).$$" "$(mirrors_file)"
   say "mirrored $image"
   say "in a job: \$PRIMARY_FACILITATOR_REGISTRY/$LABEL/$PROJECT/$as   (pull it, then tag it as the name your stack expects)"
+}
+
+cmd_image_mirror() {
+  local image=${IMAGE:-} as=${AS:-} missing=0
+  need_project
+  if ! dry; then curl -sf -m 5 -o /dev/null "http://localhost:$(registry_port)/v2/" || die "the cluster registry is not answering; run make cluster-registry"; fi
+  if [ "${AGAIN:-0}" = 1 ]; then
+    [ -s "$(mirrors_file)" ] || { say "no image was mirrored for $PROJECT (nothing in $(mirrors_file))"; return 0; }
+    while read -r as image; do
+      [ -n "$as" ] || continue
+      if dry || docker image inspect "$image" >/dev/null 2>&1; then mirror_one "$image" "$as"
+      else say "not on this machine any more: $image (for $as); build it again, then make image-mirror IMAGE=$image AS=$as PROJECT=$PROJECT"; missing=$((missing + 1)); fi
+    done <"$(mirrors_file)"
+    [ "$missing" = 0 ] || die "$missing image(s) could not be mirrored again"
+    return 0
+  fi
+  [ -n "$image" ] || die "usage: make image-mirror IMAGE=<an image on this machine> [AS=<name:tag>] [PROJECT=…]   (AGAIN=1: every image mirrored before)"
+  as=${as:-${image##*/}}
+  case $as in *:*) ;; *) as=$as:latest ;; esac
+  [[ $as =~ ^[a-z0-9][a-z0-9._-]*:[A-Za-z0-9._-]+$ ]] || die "AS must look like name:tag, lowercase: $as"
+  mirror_one "$image" "$as"
 }
 
 # Removes this machine's copies of the project's older runner images; the current one stays.

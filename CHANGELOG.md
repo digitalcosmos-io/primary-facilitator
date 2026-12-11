@@ -7,6 +7,14 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **Mirrored images are put back after the cluster is formed again.** `cluster-destroy` removes
+  the registry's data with k3s, and its DRY_RUN did not say so; a cluster formed again started
+  with an empty registry, and a stage whose bases had been mirrored built them again in every
+  run (met: 155 to 5654 seconds a run, for days). `image-mirror` now writes down what it mirrored
+  (`config/local/state/mirrors/<project>`, kept by `primary-backup`), `make image-mirror AGAIN=1`
+  puts every one back from this machine's copies and names any no longer there, and
+  `cluster-destroy` says what it removes and what to run after. *Operator: after a re-form or
+  a move of the primary, `make image-mirror AGAIN=1 PROJECT=…`.*
 - **The queue in plain words, and what each run used.** A run that waited said only the
   scheduler's `0/3 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match Pod's node
   affinity/selector, 2 Insufficient memory` (met: a run waited 87 minutes with no word of what
