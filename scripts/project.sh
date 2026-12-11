@@ -240,7 +240,7 @@ cmd_project_capacity() {
 #   size  <stage> <label> <millicpu> <Mi> <fits_now> <fits_ever> <runs_at_once> <chosen 0|1>
 #   never <stage> <node> <primary|size>         a node no run of the stage can ever go to (stage_never_on)
 cmd_project_capacity_raw() {
-  local all nodes primary s sizes label cpus mem chosen first
+  local all nodes primary s sizes label cpus mem chosen first FITS_SLOTS
   need_project
   all=$(nodes_for_run)
   [ -z "$all" ] || printf '%s\n' "$all" | awk '{ printf "node\t%s\t%s\t%s\t%s\t%s\n", $1, $2, $3, $4, $5 }'
@@ -249,6 +249,9 @@ cmd_project_capacity_raw() {
   for s in $(stages); do
     sizes=$(stage_sizes "$s")
     nodes=$(stage_nodes "$s" "$all" "$primary")
+    # A stage with its own Docker daemon also needs a free docker-runs where a node carries them.
+    FITS_SLOTS=0
+    [ "$(pget "stage.$s.inner_docker")" != 1 ] || FITS_SLOTS=1
     [ -z "$all" ] || stage_never_on "$s" "$all" "$primary" | awk -v s="$s" '{ printf "never\t%s\t%s\t%s\n", s, $1, $2 }'
     first=$(printf '%s\n' "$sizes" | head -n 1 | cut -d' ' -f1)
     chosen=$(printf '%s\n' "$sizes" | while read -r label cpus mem; do
@@ -257,7 +260,7 @@ cmd_project_capacity_raw() {
     printf '%s\n' "$sizes" | while read -r label cpus mem; do
       printf 'size\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$s" "$label" "$(to_millicpu "$cpus")" "$(to_mi "$mem")" \
         "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" "$(printf '%s\n' "$nodes" | fits 2 3 "$cpus" "$mem")" \
-        "$(printf '%s\n' "$nodes" | awk -v c="$(to_millicpu "$cpus")" -v m="$(to_mi "$mem")" '{ a = int($4 / c); b = int($5 / m); n += (a < b ? a : b) } END { print n + 0 }')" \
+        "$(printf '%s\n' "$nodes" | awk -v c="$(to_millicpu "$cpus")" -v m="$(to_mi "$mem")" -v sl="$FITS_SLOTS" '{ a = int($4 / c); b = int($5 / m); r = (a < b ? a : b); if (sl == 1 && NF >= 7 && $7 < r) r = $7; if (r > 0) n += r } END { print n + 0 }')" \
         "$([ "$label" = "${chosen:-$first}" ] && echo 1 || echo 0)"
     done
   done

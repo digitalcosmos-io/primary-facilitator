@@ -100,6 +100,27 @@ capacity` lists it among the nodes, says on its own line which node it is, and n
 every stage it is closed to (`<stage> never runs on <node>: it starts containers …`). With the setting at `1` but `make cluster-init` not run again, the primary
 still carries the taint and is counted nowhere.
 
+## Limit the runs with their own Docker daemon a machine takes at once — written
+
+A stage that starts containers (`inner_docker = 1`) builds images and starts databases in its
+job, and all of it is written to the machine's one disk. CPUs and memory can leave room for
+three such runs on a machine whose disk carries one: on the primary that starved the disk, and
+the cluster's own datastore with it (`docs/findings/a-primary-disk-under-builds.md`).
+
+| Setting, in `config/local/cluster.conf` | Default | What |
+|---|---|---|
+| `docker_runs_per_node` | `0` | How many such runs any machine takes at once; `0` is no limit |
+| `node.<name>.docker_runs` | — | One machine's own number (`node.lab-host-a.docker_runs = 1`); `0` is no limit there |
+
+Nothing to restart: the next submission writes each machine's number on its node
+(`primary-facilitator/docker-runs`, a resource the scheduler counts as it counts CPUs) and every
+such job asks for one. `DRY_RUN=1` on a run shows the node changes it would make. A run over the
+number waits, and `primary-facilitator queue` says why: `the node takes 1 run(s) with their own
+Docker daemon at once`. A stack kept for a client counts too.
+
+To let the primary take such stages again without the old risk, give it a number of its own
+with `primary_privileged_jobs = 1` (above): `node.<the primary>.docker_runs = 1`.
+
 ## Change what a machine keeps back — written
 
 ```sh

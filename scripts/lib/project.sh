@@ -77,6 +77,28 @@ job_roles() {
   else printf '%s/role=test' "$LABEL"; fi
 }
 
+# docker_runs_on — whether runs of stages with their own Docker daemon (inner_docker = 1) are
+# counted per node: docker_runs_per_node above 0, or a node with a number of its own
+# (node.<name>.docker_runs). Such stages build images and start databases, and all of it is
+# written to the node's one disk; three at once on one disk starved it, and on the primary the
+# cluster's datastore with it (docs/findings/a-primary-disk-under-builds.md).
+docker_runs_on() {
+  local n
+  n=$(setting DOCKER_RUNS_PER_NODE docker_runs_per_node 0)
+  [[ $n =~ ^[0-9]+$ ]] || die "docker_runs_per_node must be a number (0: no limit): $n"
+  [ "$n" != 0 ] || grep -Eq '^[[:space:]]*node\.[^[:space:]]+\.docker_runs[[:space:]]*=' "$CONF" 2>/dev/null
+}
+
+# docker_runs_of NODE — how many such runs the node takes at once: its own number, else
+# docker_runs_per_node; 1000 stands for no limit.
+docker_runs_of() {
+  local n
+  n=$(conf_get "node.$1.docker_runs")
+  [ -n "$n" ] || n=$(setting DOCKER_RUNS_PER_NODE docker_runs_per_node 0)
+  [[ $n =~ ^[0-9]+$ ]] || die "node.$1.docker_runs must be a number (0: no limit): $n"
+  if [ "$n" = 0 ]; then printf '1000'; else printf '%s' "$n"; fi
+}
+
 # primary_takes STAGE — whether a job of this stage may run on the primary: the operator lets the
 # primary take tests, the job is not a pipeline's (which stays on its pipeline's nodes), and it
 # has no privileged Docker daemon unless primary_privileged_jobs = 1. Such a daemon can take over
@@ -128,7 +150,9 @@ stage_never_on() {
 }
 
 # node_capacity — one line per node that takes test jobs: name allocatable_millicpu allocatable_Mi
-# free_millicpu free_Mi (free = allocatable minus what running pods have requested). The test nodes,
+# free_millicpu free_Mi (free = allocatable minus what running pods have requested), and when the
+# node carries the operator's limit on runs with their own Docker daemon (docker_runs_per_node)
+# two more: allocatable and free docker-runs. The test nodes,
 # and the primary too when primary_schedulable = 1: its allocatable is then what is left after
 # the reserve kept for the cluster itself. PRIMARY_FACILITATOR_NODES_FILE replaces the cluster
 # with a file of such lines, for tests.
@@ -138,9 +162,18 @@ node_capacity() {
   kc describe nodes -l "$(job_roles)" 2>/dev/null | awk '
     function mcpu(v) { return (v ~ /m$/) ? v + 0 : v * 1000 }
     function mi(v) { n = v + 0; if (v ~ /Ki$/) return n / 1024; if (v ~ /Gi$/) return n * 1024; if (v ~ /Mi$/) return n; return n / 1048576 }
+    function cnt(v) { return (v ~ /k$/) ? v * 1000 : v + 0 }
+    # One line per node once its block is read: the slots are listed after memory.
+    function out() {
+      if (name != "" && seen && !closed) {
+        printf "%s %d %d %d %d", name, ac, am, ac - rc, am - rm
+        if (as != "") printf " %d %d", as, as - rs
+        printf "\n"
+      }
+    }
     # A primary still closed to test jobs (CriticalAddonsOnly: the setting changed and make
     # cluster-init was not run again) has nothing to offer them.
-    /^Name:/ { name = $2; closed = 0 }
+    /^Name:/ { out(); name = $2; closed = 0; seen = 0; as = ""; rs = 0 }
     /^Taints:/ { taints = 1 } /^[A-Z]/ && !/^Taints:/ { taints = 0 }
     taints && /CriticalAddonsOnly/ { closed = 1 }
     /^Allocatable:/ { sec = "a"; next }
@@ -148,8 +181,11 @@ node_capacity() {
     /^[A-Z]/ { sec = "" }
     sec == "a" && $1 == "cpu:" { ac = mcpu($2) }
     sec == "a" && $1 == "memory:" { am = mi($2) }
+    sec == "a" && $1 == "primary-facilitator/docker-runs:" { as = cnt($2) }
     sec == "r" && $1 == "cpu" { rc = mcpu($2) }
-    sec == "r" && $1 == "memory" && !closed { printf "%s %d %d %d %d\n", name, ac, am, ac - rc, am - mi($2) }'
+    sec == "r" && $1 == "memory" { rm = mi($2); seen = 1 }
+    sec == "r" && $1 == "primary-facilitator/docker-runs" { rs = cnt($2) }
+    END { out() }'
 }
 
 # nodes_for_run — node_capacity as a run sees it. A run of a pipeline (PRIMARY_FACILITATOR_PIPELINE)
@@ -320,7 +356,11 @@ record_run() {
 }
 
 # fits COLUMN_CPU COLUMN_MEM CPUS MEMORY — how many nodes (stdin: node_capacity) have that much.
+# fits COL_CPU COL_MEM CPUS MEMORY — how many of the node lines have room for one run of that size,
+# in those columns (4 5: free now; 2 3: ever). With FITS_SLOTS=1, for a stage with its own Docker
+# daemon, a node that carries docker-runs needs one of them free (now) or at all (ever).
 fits() {
-  awk -v cc="$1" -v cm="$2" -v c="$(to_millicpu "$3")" -v m="$(to_mi "$4")" '$cc >= c && $cm >= m { n++ } END { print n + 0 }'
+  awk -v cc="$1" -v cm="$2" -v c="$(to_millicpu "$3")" -v m="$(to_mi "$4")" -v sl="${FITS_SLOTS:-0}" \
+    '$cc >= c && $cm >= m && (sl != 1 || NF < 7 || (cc == 4 ? $7 : $6) >= 1) { n++ } END { print n + 0 }'
 }
 

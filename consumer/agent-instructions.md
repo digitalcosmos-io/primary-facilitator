@@ -30,6 +30,8 @@ Commands you may call, which only read:
 | `primary-facilitator queue` | each run of this project that waits: its place, what it waits behind, the node and time it is expected at, the nodes it can never go to and why |
 | `primary-facilitator logs <id>` | the full log of a run, also after it has finished |
 | `primary-facilitator benchmark` | what this project's runs reserved against what they used, per stage and node: the figures to size a stage from |
+| `primary-facilitator project audit` | what still keeps this project's work off the cluster: the manifest and its level, the kit's copies, verification targets that start containers without the helper |
+| `primary-facilitator project suggest` | for each such target, the stage to add and the recipe split in two; it writes nothing |
 
 `primary-facilitator policy` also only reads: it says which level holds on this machine and where
 it comes from.
