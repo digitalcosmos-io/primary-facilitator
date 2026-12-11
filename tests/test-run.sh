@@ -248,7 +248,7 @@ case "\$*" in
   *"get job"*go-template*) printf 'unit|small|$SHA' ;;
   *"get pod "*go-template*) printf 'lab-host-a|unit|small|1600m+400m+|1536Mi+512Mi+|2026-01-01T10:00:00Z|2026-01-01T10:00:05Z|2026-01-01T10:01:05Z' ;;
   *"get pods"*) echo unit-wait-1-pod ;;
-  *logs*) printf 'the stage ran\n[run-stage] used: cpu_seconds=10 memory_peak_mb=100\n[run-stage] inner used: cpu_seconds=50 memory_peak_mb=900\n' ;;
+  *logs*) printf 'the stage ran\n[run-stage] used: cpu_seconds=10 memory_peak_mb=100 throttled_seconds=2\n[run-stage] inner used: cpu_seconds=50 memory_peak_mb=900 throttled_seconds=5\n' ;;
   *status.phase*) echo Succeeded ;;
   *terminated.exitCode*) echo 0 ;;
   *nodeName*) echo lab-host-a ;;
@@ -271,17 +271,27 @@ grep -q '{{range .spec.initContainers}}{{if .restartPolicy}}{{.resources.request
 ok 'what a run reserved is read from its sidecars as well as its containers'
 
 grep -q "$(printf 'unit-wait-1\tunit\tsmall\tlab-host-a\t2000\t2048\t5\t60\tpassed')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the run's record does not carry what the whole pod reserved: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
-grep -q "$(printf '\t60\t1000\tprimary\tinner-measured$')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the containers' use was not added to the runner's: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
+grep -q "$(printf '\t60\t1000\tprimary\tinner-measured\t7$')" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" || fail "the containers' use was not added to the runner's: $(tail -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv")"
+head -n 1 "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv" | grep -q "$(printf '\tcontainers\tthrottled_s$')" || fail "the record has no column for the time held back by CPU limits"
+ok 'and the time its runner and its containers were held back by their CPU limits, added'
+# A record begun before that time was measured gains the column, and keeps its lines.
+RT=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv
+{ printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\n'; tail -n +2 "$RT" | cut -f1-14; } >"$RT.old" && mv "$RT.old" "$RT"
+sed -i.bak 's/^\(.*\)\tunit-wait-1\t/\1\tunit-wait-0\t/' "$RT" && rm -f "$RT.bak"
+env PATH="$FAKE:$PATH" make -s test-wait RUN=unit-wait-1 >"$OUT" 2>&1 || fail "the second follow failed: $(tail -n 3 "$OUT")"
+head -n 1 "$RT" | grep -q 'throttled_s$' && grep -q "$(printf '\tunit-wait-0\t')" "$RT" && grep -q "$(printf 'inner-measured\t7$')" "$RT" || fail "an older record did not gain the column: $(cat "$RT")"
+ok 'an older record gains the column and keeps its lines'
+grep -v "$(printf '\tunit-wait-0\t')" "$RT" >"$RT.new" && mv "$RT.new" "$RT"
 ok 'a run records what its whole pod reserved, and what its containers used, added to the runner'"'"'s'
 expect 0 'unit small on lab-host-a reserves 2048 MB and peaked at 1000 MB' 'the summary then suggests a size from the whole pod' env PATH="$FAKE:$PATH" make -s project-benchmark
 ! grep -q 'runner alone' "$OUT" || fail "a run whose containers were measured is still read as the runner alone"
 # A run recorded without the containers' figures is still read as the runner alone.
-sed -i.bak 's/inner-measured$/inner/' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv"; rm -f "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv.bak"
+sed -i.bak 's/\tinner-measured\t/\tinner\t/' "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv"; rm -f "$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv.bak"
 expect 0 'unit small on lab-host-a starts containers: USED_CPUS and PEAK_MB are its runner alone' 'an older record says so instead of suggesting a size' env PATH="$FAKE:$PATH" make -s project-benchmark
 # Beside a run measured with its containers, such a record is left out of what was used, and
 # the size is still judged from the measured one.
 R=$PRIMARY_FACILITATOR_LOCAL_DIR/state/benchmarks/example-project/runs.tsv
-tail -n 1 "$R" | sed 's/unit-wait-1/unit-wait-2/; s/\tinner$/\tinner-measured/' >>"$R"
+tail -n 1 "$R" | sed 's/unit-wait-1/unit-wait-2/; s/\tinner\t/\tinner-measured\t/' >>"$R"
 expect 0 'unit small on lab-host-a: USED_CPUS and PEAK_MB are from its 1 run(s) with the containers measured; 1 earlier run(s)' 'a stage with both kinds of record is judged from the measured runs' env PATH="$FAKE:$PATH" make -s project-benchmark
 grep -q 'unit small on lab-host-a reserves 2048 MB and peaked at 1000 MB' "$OUT" || fail "the measured run was not used for a size"
 ok 'and its size is suggested from them'
@@ -431,6 +441,48 @@ expect 3 'ended with exit code 3, as its kept log says' 'a run with only its log
 expect 93 'no cancel mark, no record, no log): not a verdict' 'a run of which nothing is kept is no verdict, 93, never a failure' env PATH="$FAKE:$PATH" RUN=unit-gone-5 scripts/test.sh wait
 rm -rf "$GONE/cancelled" "$GONE/benchmarks" "$GONE/runs/example-project/unit-gone-4.log"
 
+# The queue in plain words (scripts/queue.py): each run that waits, its place, the nodes it can
+# never go to and why, what it waits behind, where and when it is expected. A cluster of three:
+# the primary (closed to a stage with its own Docker daemon), a node that holds one such run, a
+# node too small for it. One run of 4 CPU / 10 GiB runs for 30 minutes of its usual 60; two wait.
+Q=$PRIMARY_FACILITATOR_LOCAL_DIR/queue
+mkdir -p "$Q/state/benchmarks/example-project"
+printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\n' >"$Q/state/benchmarks/example-project/runs.tsv"
+for s in 3500 3600 3700; do printf '2026-01-01T09:00:00Z\tunit-old\tunit\tsmall\tlab-host-b\t4000\t10240\t0\t%s\tpassed\n' "$s"; done >>"$Q/state/benchmarks/example-project/runs.tsv"
+python3 - "$Q" <<'PY'
+import json, sys
+q = sys.argv[1]
+def node(name, role, cpu, mem):
+    return {"metadata": {"name": name, "labels": {"primary-facilitator/role": role}}, "spec": {},
+            "status": {"allocatable": {"cpu": cpu, "memory": mem}, "conditions": [{"type": "Ready", "status": "True"}]}}
+def pod(run, created, node=None, started=None):
+    p = {"metadata": {"name": run + "-pod", "creationTimestamp": created,
+                      "labels": {"primary-facilitator/run": run, "primary-facilitator/stage": "unit",
+                                 "primary-facilitator/project": "example-project", "primary-facilitator/part": "run"}},
+         "spec": {"priority": 1000, "nodeSelector": {"primary-facilitator/role": "test"},
+                  "initContainers": [{"name": "docker", "restartPolicy": "Always", "securityContext": {"privileged": True},
+                                      "resources": {"requests": {"cpu": "3200m", "memory": "8Gi"}}}],
+                  "containers": [{"name": "runner", "resources": {"requests": {"cpu": "800m", "memory": "2Gi"}}}]},
+         "status": {"phase": "Pending"}}
+    if node:
+        p["spec"]["nodeName"], p["status"] = node, {"phase": "Running", "startTime": started}
+    return p
+json.dump({"items": [node("lab-host-a", "primary", "10", "26Gi"), node("lab-host-b", "test", "7", "13Gi"),
+                     node("lab-host-c", "test", "5", "6Gi")]}, open(q + "/nodes.json", "w"))
+json.dump({"items": [pod("unit-run-1", "2026-01-01T09:00:00Z", "lab-host-b", "2026-01-01T09:30:00Z"),
+                     pod("unit-run-3", "2026-01-01T09:50:00Z"), pod("unit-run-2", "2026-01-01T09:40:00Z")]},
+          open(q + "/pods.json", "w"))
+PY
+queue() { PRIMARY_FACILITATOR_NODES_JSON=$Q/nodes.json PRIMARY_FACILITATOR_PODS_JSON=$Q/pods.json PRIMARY_FACILITATOR_NOW=$(date -d 2026-01-01T10:00:00Z +%s) python3 scripts/queue.py --state "$Q/state" --project example-project "$@"; }
+expect 0 'place 1 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left); expected on lab-host-b in about 30 min' 'the queue says what the first run waiting waits behind, where and when' queue
+grep -q 'never on lab-host-a: the primary takes no run that starts its own Docker daemon (primary_privileged_jobs = 0 on the primary); lab-host-c: too small: 5 CPU / 6.0Gi for runs, the run asks 4 CPU / 10.0Gi' "$OUT" || fail "the queue did not say why two nodes are never used: $(cat "$OUT")"
+ok 'and the nodes it can never go to, with why'
+grep -q 'place 2 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left), unit-run-2 (waiting ahead of it); expected on lab-host-b in about 1.5 h' "$OUT" || fail "the second run waiting was not put behind the first: $(cat "$OUT")"
+ok 'the second waits behind the first, in the order the scheduler takes them'
+expect 0 '"expected_node": "lab-host-b"' 'the queue as a list for a program' queue --json
+expect 0 'place 1 of 2' 'one line for one run, for a follower to say' queue --run unit-run-2 --line
+rm -rf "$Q"
+
 # The primary keeps every run it submits: a detached follower of its own records the verdict and
 # the logs, so a client whose connection drops does not take them with it. setsid is a script
 # here that writes down what it was asked to start, and starts nothing.
@@ -529,7 +581,7 @@ facts='lab-host-a|unit|large|6|5Gi|2026-01-02T10:00:00Z|2026-01-02T10:00:05Z|202
 record "$facts" unit-zzz-9 0 || fail "a finished run could not be recorded"
 PRIMARY_FACILITATOR_CLIENT=lab-client record "$facts" unit-zzz-9 0 || fail "a second follower of the run failed"
 [ "$(grep -c 'unit-zzz-9' "$B/runs.tsv")" = 1 ] || fail "a run followed from two places is in the record twice"
-grep -q "unit-zzz-9	unit	large	lab-host-a	6000	5120	5	600	passed	-	-	primary	-\$" "$B/runs.tsv" || fail "the run's line is not what it reserved and how long it took"
+grep -q "unit-zzz-9	unit	large	lab-host-a	6000	5120	5	600	passed	-	-	primary	-	-\$" "$B/runs.tsv" || fail "the run's line is not what it reserved and how long it took"
 ok 'a run followed from two places is recorded once, by the first'
 grep -q '^unit  *large  *lab-host-a  *4  *3 ' "$B/summary.txt" || fail "the summary was not written again with the run"
 [ ! -e "$B/.recording" ] && [ -z "$(find "$B" -name 'summary.txt.*')" ] || fail "recording left something behind"

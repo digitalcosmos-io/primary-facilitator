@@ -19,6 +19,8 @@ scripts under scripts/, which this command calls.
   primary-facilitator run --stages A,B        just those stages, in the order their needs allow
   primary-facilitator wait RUN                follow a run to its end
   primary-facilitator status [--json]         the runs of this project: stage, size, state, node, seconds, image, started from
+  primary-facilitator queue [--json]          each run of this project that waits: its place, the nodes it can never go to
+                                              and why, what it waits behind, the node and time it is expected at (read only)
   primary-facilitator logs RUN | cancel RUN
   primary-facilitator pipeline request [--ref R] [--detach] [--dry-run] [--json]
                                               this commit through whichever pipeline of the project is
@@ -89,7 +91,7 @@ STATE = os.path.join(LOCAL, "state")
 MANIFEST = os.path.join(".primary-facilitator", "project.conf")
 # Keys that describe one machine, not the project: taken from the local overlay only.
 LOCAL_KEYS = ("checkout", "quota_cpus", "quota_memory")
-CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request", "benchmark"]
+CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request", "benchmark", "queue"]
 # 90-99 are reserved for what is not a verdict on the code: 90-93 come from a job (the commit could
 # not be fetched, bad input, no Docker daemon, no verdict); 94-96 are this command's own.
 # An operator machine that is not the primary is a client: its endpoint file names the primary,
@@ -98,7 +100,7 @@ ENDPOINT = os.environ.get("PRIMARY_FACILITATOR_ENDPOINT") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "primary-facilitator", "endpoint.json")
 SOURCES = os.path.join(STATE, "sources")
 SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
-SERVED_COMMANDS = ("discover", "capacity", "run", "status", "logs", "cancel", "wait", "pipeline", "benchmark", "stack")
+SERVED_COMMANDS = ("discover", "capacity", "run", "status", "queue", "logs", "cancel", "wait", "pipeline", "benchmark", "stack")
 # What a client may ask of its stack: prune is the primary's, connect carries one connection of stack open.
 SERVED_STACK_ACTIONS = ("up", "down", "status", "logs", "exec", "open", "connect")
 PIPELINE_ACTIONS = ("request", "status", "wait", "cancel")
@@ -979,6 +981,25 @@ def waiting(row):
     return (",".join(lack) if lack else "other"), text
 
 
+def recorded_use(name):
+    """What each recorded run of the project used beside what it reserved, by run id: CPU seconds,
+    memory peak, time held back by CPU limits (None where not measured)."""
+    found = {}
+    number = lambda v: int(v) if v.isdigit() else None
+    try:
+        with open(os.path.join(STATE, "benchmarks", name, "runs.tsv")) as f:
+            for line in f:
+                c = line.rstrip("\n").split("\t") + [""] * 15
+                if c[0] == "ended":
+                    continue
+                found[c[1]] = {"cpu_seconds": number(c[10]), "memory_peak_mb": number(c[11]), "throttled_seconds": number(c[14]),
+                               "reserved_cpu_m": number(c[5]), "reserved_mb": number(c[6]), "queued_seconds": number(c[7]),
+                               "seconds": number(c[8]), "result": c[9] or None}
+    except OSError:
+        pass
+    return found
+
+
 def cmd_status(project, flags):
     """The runs of this project: the table, or for a program the same rows as a list."""
     if not structured(flags):
@@ -989,14 +1010,32 @@ def cmd_status(project, flags):
         sys.stderr.write(done.stderr)
         return done.returncode
     names = ("run", "stage", "size", "state", "node", "seconds", "image", "from", "detail")
+    used = recorded_use(project.name)
     runs = []
     for line in done.stdout.splitlines()[1:]:
         row = dict(zip(names, line.split(None, len(names) - 1) + [""]))
         row["seconds"] = int(row["seconds"]) if row["seconds"].isdigit() else None
         row["state"] = row["state"].lower()
         row["waiting"], row["waiting_on"] = waiting(row)
+        row["used"] = used.get(row["run"])
         runs.append(row)
     emit({"contract": CONTRACT, "runs": runs}, flags)
+    return 0
+
+
+def cmd_queue(project, flags):
+    """Each run of this project that waits for room, in plain words or as a list (scripts/queue.py).
+    Read only: it changes nothing, so an agent limited to reading may ask it."""
+    need_cluster(project)
+    words = [sys.executable, os.path.join(ROOT, "scripts", "queue.py"), "--state", STATE,
+             "--kubeconfig", os.path.join(STATE, "kubeconfig"), "--project", project.name]
+    if not structured(flags):
+        return subprocess.run(words).returncode
+    done = subprocess.run(words + ["--json"], capture_output=True, text=True)
+    if done.returncode:
+        sys.stderr.write(done.stderr)
+        return done.returncode
+    emit({"contract": CONTRACT, "project": project.name, **json.loads(done.stdout)}, flags)
     return 0
 
 
@@ -1732,6 +1771,8 @@ def main(argv):
         return script("project.sh", "benchmark", env=project.env()).returncode
     if command == "status":
         return cmd_status(project, flags)
+    if command == "queue":
+        return cmd_queue(project, flags)
     if command == "pipeline":
         return cmd_pipeline(project, flags)
     if command == "stack":

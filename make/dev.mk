@@ -2,7 +2,7 @@
 .PHONY: dev-lint dev-okf dev-test dev-verify dev-workflow
 
 dev-lint: ## Run shellcheck (warnings and errors) over every script and parse the Python files
-	@if command -v shellcheck >/dev/null; then shellcheck --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh runners/image/*.sh consumer/*.sh && python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' bin/primary-facilitator scripts/check-okf.py scripts/wake.py scripts/pipeline-plan.py scripts/registry-prune.py; \
+	@if command -v shellcheck >/dev/null; then shellcheck --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh runners/image/*.sh consumer/*.sh && python3 -c 'import ast, sys; [ast.parse(open(f).read(), f) for f in sys.argv[1:]]' bin/primary-facilitator scripts/check-okf.py scripts/wake.py scripts/pipeline-plan.py scripts/registry-prune.py scripts/queue.py; \
 	else docker run --rm -v "$(CURDIR):/mnt:ro" -w /mnt koalaman/shellcheck:stable --severity=warning -x scripts/*.sh scripts/lib/*.sh tests/*.sh; fi
 
 dev-okf: ## Check the knowledge graph: references and paths resolve, every command, script and directory has a node

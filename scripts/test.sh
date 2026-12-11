@@ -351,9 +351,14 @@ job_gone() {
   case $out in *NotFound* | *"not found"*) return 0 ;; *) return 1 ;; esac
 }
 
+# queue_words RUN — the run's place in the queue in plain words (scripts/queue.py), or nothing.
+queue_words() {
+  python3 "$ROOT/scripts/queue.py" --state "$STATE" --kubeconfig "$KUBECONFIG_FILE" --project "$PROJECT" --run "$1" --line 2>/dev/null || true
+}
+
 follow_run() {
   ENDED=''
-  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since
+  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 words
   while :; do
     pod=$(pod_of "$id")
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -362,7 +367,17 @@ follow_run() {
     esac
     if [ -n "$pod" ]; then
       reason=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.conditions[?(@.type=="PodScheduled")].message}{.status.containerStatuses[*].state.waiting.reason}' 2>/dev/null || true)
-      [ "$reason" = "$last" ] || { say "[$id] waiting: ${reason:-starting}"; last=$reason; }
+      # The scheduler's reason, and for a run that waits for room the queue in plain words: its
+      # place, what it waits behind, where and when it is expected; again every ten minutes.
+      if [ "$reason" != "$last" ] || [ $((SECONDS - told)) -ge 600 ]; then
+        [ "$reason" = "$last" ] || say "[$id] waiting: ${reason:-starting}"
+        case $reason in
+          *Insufficient* | *"didn't match"*)
+            words=$(queue_words "$id")
+            [ -z "$words" ] || say "[$id] in the queue: $words" ;;
+        esac
+        last=$reason told=$SECONDS
+      fi
       # An image that cannot be pulled never becomes a verdict: stop after two minutes of it.
       case $reason in
         *ErrImagePull* | *ImagePullBackOff* | *InvalidImageName*)
@@ -772,6 +787,17 @@ cmd_test_run() {
   done
 }
 
+# used_of RUN — "; used … of …" for a recorded run: CPU seconds, memory peak and the time held
+# back by CPU limits (when measured), against what it reserved; nothing for a run not recorded.
+used_of() {
+  awk -F'\t' -v r="$1" '$2 == r { l = $0 } END {
+      if (l == "") exit
+      split(l, c, "\t")
+      if (c[11] == "-" && c[12] == "-") exit
+      printf "; used %s cpu-s, peak %s MB%s, of %g CPU / %s MB reserved", c[11], c[12], (c[15] != "" && c[15] != "-") ? ", throttled " c[15] " s" : "", c[6] / 1000, c[7]
+    }' "$STATE/benchmarks/$PROJECT/runs.tsv" 2>/dev/null || true
+}
+
 cmd_test_status() {
   local ns
   need_project
@@ -788,6 +814,8 @@ cmd_test_status() {
     image=${image##*:}
     end=$( [ -n "$finished" ] && date -d "$finished" +%s 2>/dev/null || date +%s)
     case $phase in Succeeded) state=passed ;; Failed) state=FAILED ;; Pending) state=pending ;; *) state=running ;; esac
+    # A run that ended: what it used beside what it reserved, as the primary recorded it.
+    case $phase in Succeeded | Failed) detail="$detail$(used_of "$run")" ;; esac
     printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
       "$((end - $(date -d "$created" +%s)))" "${image:--}" "${from:-primary}" "${detail:-$waiting}"
   done
@@ -981,8 +1009,8 @@ cmd_test_queue() {
 {{end}}' | awk 'NF == 2 { p[$1]; c[$1, $2]++ }
     END { for (k in p) printf "%-20s %8d %8d %8d %8d\n", k, c[k, "Running"], c[k, "Pending"], c[k, "Succeeded"], c[k, "Failed"] }'
   say
-  kc get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Pending -o go-template='{{range .items}}pending {{index .metadata.labels "primary-facilitator/run"}}: {{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message "starting"}}{{end}}{{end}}
-{{end}}'
+  # Each run that waits: its place, what it waits behind, where and when it is expected.
+  python3 "$ROOT/scripts/queue.py" --state "$STATE" --kubeconfig "$KUBECONFIG_FILE"
 }
 
 # ---- a project's stack kept for a client (docs/stacks-for-clients.md) ---------------------------

@@ -183,6 +183,19 @@
    "relatesTo": []
   },
   {
+   "@id": "primary-facilitator:ScriptQueue",
+   "@type": "okf:Entity",
+   "label": "queue.py",
+   "kind": "script",
+   "path": "scripts/queue.py",
+   "description": "The queue in plain words: for each run that waits, its place (priority, then age), the nodes it can never go to and why (the primary closed to a stage with its own Docker daemon, a node too small), what it waits behind and the node and time it is expected at, from the usual time of each stage's recorded runs. Read only; behind `primary-facilitator queue`, `make test-queue` and the waiting line of a follower. Standard library only.",
+   "subsystem": "primary-facilitator:TestJobs",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/queue.py",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
    "@id": "primary-facilitator:ScriptRegistryPrune",
    "@type": "okf:Entity",
    "label": "registry-prune.py",

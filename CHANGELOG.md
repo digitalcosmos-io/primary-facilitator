@@ -7,6 +7,20 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **The queue in plain words, and what each run used.** A run that waited said only the
+  scheduler's `0/3 nodes are available: 1 Insufficient cpu, 1 node(s) didn't match Pod's node
+  affinity/selector, 2 Insufficient memory` (met: a run waited 87 minutes with no word of what
+  for). `primary-facilitator queue` (capability `queue`; read only, served to clients) and `make
+  test-queue` now say, for each run that waits, its place, the nodes it can never go to and why,
+  what it waits behind and about how long, and the node and time it is expected at, from the
+  usual time of each stage's recorded runs; a follower says the same on an `in the queue:`
+  line. `status` gives a run that ended what it used beside what it reserved, and `status
+  --json` the figures as `used`. The runner now also measures the time the stage's containers
+  and itself were held back by CPU limits (`throttled_seconds`, from the job's Docker daemon),
+  kept in the record's new last column `throttled_s`; a record from before gains the column.
+  *Operator: `make image-build image-push PROJECT=…` takes the new runner into use (verdicts of
+  the old runner are then not reused). Consuming projects: nothing to change; a project that
+  sizes its stages may read `used` instead of asking for the figures.*
 - **A run the cluster no longer has is answered, never "no run here".** `wait` on a run whose
   job was gone (removed a day after it ended, or cancelled while it waited) said `no run <id>
   here` and failed, which a client read as a red check on a change that was fine (met: two runs

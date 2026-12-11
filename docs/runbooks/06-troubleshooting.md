@@ -55,8 +55,14 @@ Nothing has to be rebuilt: the stored images are still on disk.
 
 ## A run stays "waiting" or "pending"
 
-- `make test-queue` prints why. `Insufficient cpu` / `memory`: nothing is free at that size;
-  it starts when something finishes, or run it with `--size` smaller.
+- `make test-queue` (on a client `primary-facilitator queue`) says it in plain words: the run's
+  place, what it waits behind and for about how long, the node it is expected on, and the nodes
+  it can never go to with why (the primary closed to a stage with its own Docker daemon while
+  `primary_privileged_jobs = 0`; a node smaller than the stage's size). A follower says the
+  same on its `in the queue:` line, again every ten minutes. The time is an estimate from the
+  usual time of each stage's recorded runs. `Insufficient cpu` / `memory` from the scheduler:
+  nothing is free at that size; it starts when something finishes, or run it with `--size`
+  smaller.
 - `node(s) had untolerated taint`: the machines are out of scheduling — `make node-resume`.
 - `ErrImagePull` / `ImagePullBackOff`: the run is cancelled by itself after two minutes
   (exit 93). The registry is down, or the machine has no mapping to it: `make cluster-registry`.

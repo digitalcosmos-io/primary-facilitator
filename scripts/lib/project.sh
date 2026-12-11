@@ -252,7 +252,7 @@ benchmark_summary() {
 # summary beside it is written again from it every time. A run is followed by whoever waits for
 # it, from the primary and from clients at once: the first to get here records it, once.
 record_run() {
-  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used iused cs peak secs queued result tries=0 part total_cpu=0 total_mem=0 parts=0 inner
+  local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used iused cs peak secs queued result tries=0 part held='' total_cpu=0 total_mem=0 parts=0 inner
   [ -n "${FACTS:-}" ] || return 0
   IFS='|' read -r node stage size cpu mem created started finished <<<"$FACTS"
   [ -n "$started" ] && [ -n "$finished" ] || return 0
@@ -268,12 +268,15 @@ record_run() {
   used=$(grep -a '^\[run-stage\] used: ' "$log" 2>/dev/null | tail -n 1 || true)
   cs=$(printf '%s' "$used" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p')
   peak=$(printf '%s' "$used" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p')
+  held=$(printf '%s' "$used" | sed -n 's/.*throttled_seconds=\([0-9]*\).*/\1/p')
   # A stage that starts containers also prints what they used (sampled from its Docker daemon):
   # added to the runner's, the figures are the whole pod's, and the record says so.
   iused=$(grep -a '^\[run-stage\] inner used: ' "$log" 2>/dev/null | tail -n 1 || true)
   if [ -n "$iused" ] && [ -n "$cs$peak" ]; then
     cs=$(( ${cs:-0} + $(printf '%s' "$iused" | sed -n 's/.*cpu_seconds=\([0-9]*\).*/\1/p') ))
     peak=$(( ${peak:-0} + $(printf '%s' "$iused" | sed -n 's/.*memory_peak_mb=\([0-9]*\).*/\1/p') ))
+    part=$(printf '%s' "$iused" | sed -n 's/.*throttled_seconds=\([0-9]*\).*/\1/p')
+    [ -z "$part" ] || held=$(( ${held:-0} + part ))
     inner='inner-measured'
   fi
   case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 130:cancelled) result=cancelled ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
@@ -293,10 +296,15 @@ record_run() {
       sleep 0.1
     done
   fi
-  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\n' >"$dir/runs.tsv"
+  [ -s "$dir/runs.tsv" ] || printf 'ended\trun\tstage\tsize\tnode\treserved_millicpu\treserved_mb\tqueued_s\tseconds\tresult\tcpu_seconds\tmemory_peak_mb\tfrom\tcontainers\tthrottled_s\n' >"$dir/runs.tsv"
+  # A record begun before the throttled time was measured gains its column; its older lines
+  # have none, which reads as not measured.
+  if ! head -n 1 "$dir/runs.tsv" | grep -q 'throttled_s'; then
+    awk 'NR == 1 { $0 = $0 "\tthrottled_s" } { print }' "$dir/runs.tsv" >"$dir/runs.tsv.$$" && mv -f "$dir/runs.tsv.$$" "$dir/runs.tsv"
+  fi
   if ! cut -f2 "$dir/runs.tsv" | grep -qxF -- "$id"; then
-    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
-      "$total_cpu" "$total_mem" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$inner" >>"$dir/runs.tsv"
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$finished" "$id" "$stage" "${size:--}" "$node" \
+      "$total_cpu" "$total_mem" "$queued" "$secs" "$result" "${cs:--}" "${peak:--}" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$inner" "${held:--}" >>"$dir/runs.tsv"
     benchmark_summary >"$dir/summary.txt.$$" && mv -f "$dir/summary.txt.$$" "$dir/summary.txt"
   fi
   # The directory is also what an earlier version left when it was killed.
