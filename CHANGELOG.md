@@ -7,6 +7,18 @@ project written against the old one would break; it is stated with each version.
 
 First usable shape, exercised on one lab of a primary and four machines.
 
+- **A client's questions about runs are answered wherever its checkout has moved to.** `status`,
+  `queue`, `logs`, `wait`, `cancel` and `benchmark` carry no commit to the primary, and the primary
+  refused them unless it held the commit the client's checkout was at: after every new commit or
+  pull, until the next `run` or `discover` (met: a run submitted from a client, its checkout
+  pulled a moment later, and `cancel`, `wait` and `status` each answered `commit … has not
+  reached the primary`, exit 94, so the client could not stop its own run). The primary now
+  answers them, and `pipeline status`, with the project as the commit that client last sent
+  describes it. `run`, `pipeline wait` and `pipeline cancel` are about a commit and still need
+  it; a client that has sent nothing of a project is refused as before, and no longer with a
+  traceback when no client ever sent it. *Consuming projects: nothing to change; the fix is on
+  the primary, so it holds once the primary has it, whatever the client has.*
+
 - **Mirrored images are put back after the cluster is formed again.** `cluster-destroy` removes
   the registry's data with k3s, and its DRY_RUN did not say so; a cluster formed again started
   with an empty registry, and a stage whose bases had been mirrored built them again in every
