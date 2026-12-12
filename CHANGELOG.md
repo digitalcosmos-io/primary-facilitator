@@ -9,6 +9,15 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **An older run can be found again, and a run cancelled while it waited is recorded.**
+  `status` lists the runs whose pods still exist, a day; after that only `benchmark`'s last 15
+  runs named any, so an older run's id, and with it its kept log, was out of a client's reach
+  (met: three runs of a stage on one node that never passed, to be read, and nothing to name them
+  by). `benchmark --stage S --node N --last N` (and `make project-benchmark STAGE= NODE= LAST=`)
+  narrows the last runs. A run cancelled before it started had its pod gone before its follower
+  could read it, and was never recorded; `cancel` now reads what the record needs from the job
+  before it deletes it, and the run is recorded as `cancelled`. *Consuming projects: nothing to
+  change.*
 - **A limit on the runs with their own Docker daemon a node takes at once.** CPUs and memory
   left room for three runs of a stage that builds images and starts databases on the primary,
   whose disk carried one; the disk and the cluster's datastore on it stalled for two hours

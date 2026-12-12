@@ -4,8 +4,8 @@
 project-add: ## Create a profile: NAME=example-project [CHECKOUT=~/src/example-project] [REPOSITORY=…]
 	@scripts/project.sh add
 
-project-benchmark: ## Read-only: what this project's runs reserved against what they used, per stage and node, and the machines as measured [PROJECT=…]
-	@scripts/project.sh benchmark
+project-benchmark: ## Read-only: what this project's runs reserved against what they used, per stage and node, and the machines as measured [PROJECT=…] [STAGE=…] [NODE=…] [LAST=15]
+	@BENCHMARK_STAGE="$(STAGE)" BENCHMARK_NODE="$(NODE)" BENCHMARK_LAST="$(or $(LAST),15)" scripts/project.sh benchmark
 
 project-capacity: ## Read-only: free capacity per node, and which size of each stage a run would get now [PROJECT=…]
 	@scripts/project.sh capacity

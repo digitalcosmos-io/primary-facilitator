@@ -219,6 +219,9 @@ was recorded have none. The files are plain text and yours: delete `runs.tsv` to
 primary-facilitator status            # runs of this project: stage, size, state, machine, seconds; for one that
                                       # ended, what it used (CPU seconds, memory peak, time held back by CPU limits)
 primary-facilitator queue             # each run that waits: its place, what it waits behind, where and when
+primary-facilitator benchmark --stage <stage> --node <node> --last 30
+                                      # the recorded runs, once status no longer has them (a day
+                                      # after they end): their ids, results and times
 primary-facilitator logs <run id>     # the full log: from the pod, or the copy kept on the primary once it is gone
 primary-facilitator wait <run id>     # follow a detached or interrupted run to its verdict; exits with its code
 primary-facilitator cancel <run id>    # whoever follows the run then reports it CANCELLED, exit 130
