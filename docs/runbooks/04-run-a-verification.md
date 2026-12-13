@@ -203,6 +203,12 @@ Read it before changing a stage's size or cutting a stage in parts:
 - The same stage much slower on one node is that node's single core: see the machines table,
   and `stage.<name>.prefers = cpu` (or `disk`) to make the job lean to the faster node. It is a
   preference: with that node full the job runs elsewhere.
+- A node a stage must not use at all (a disk too slow to sync, a database that stalls there in
+  its setup): in this primary's `config/local/projects/<name>.conf`, the lab's own file,
+  `stage.<name>.node_label = primary-facilitator/role=test` keeps it off the primary, or any
+  `key=value` a node carries (`kubectl label node …`). The local file's wins over the manifest's.
+  Measure the disk with `dd if=/dev/zero of=/var/tmp/f bs=8k count=500 oflag=dsync`: a few
+  milliseconds a write is ordinary for an SSD, tens is slow.
 
 The usage comes from the job's own accounting, printed as its last log lines: `used: …` for
 the runner, and for a stage that starts containers in its private Docker daemon `inner used: …`,

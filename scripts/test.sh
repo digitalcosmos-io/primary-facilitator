@@ -223,7 +223,10 @@ $(if [ "${ON_PRIMARY:-0}" = 1 ]; then
   printf '      nodeSelector:\n        %s/role: primary\n      tolerations:\n        - {key: CriticalAddonsOnly, operator: Exists}\n' "$LABEL"
 else
   # The test nodes; with the primary taking tests, the role is left to the affinity below.
-  if [ "$PRIMARY_TAKES_TESTS" != 1 ]; then printf '      nodeSelector:\n        %s/role: test\n' "$LABEL"
+  # A stage's node_label on the role key replaces the role, not repeats it (a key twice is not YAML).
+  if [ "$PRIMARY_TAKES_TESTS" != 1 ]; then
+    printf '      nodeSelector:\n'
+    [ "${node_label%%=*}" = "$LABEL/role" ] || printf '        %s/role: test\n' "$LABEL"
   elif [ -n "$node_label" ]; then printf '      nodeSelector:\n'; fi
   # A test job of a pipeline run stays on the nodes of its pipeline (the mark pipeline-apply
   # put on them) and is let past the taint that closes them to everything else during the run.

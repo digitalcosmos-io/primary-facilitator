@@ -9,6 +9,12 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **The lab decides where a stage may not run.** `stage.<name>.node_label` in the primary's
+  `config/local/projects/<name>.conf` now applies, and wins over the manifest's; before, a
+  manifest left the local file only its quota and secret files (met: a node whose disk takes
+  ~24 ms a synced write stalled a stage's databases in their setup, and only the project could
+  keep the stage off it). A `node_label` on the role key no longer names that key twice in the
+  job. *Consuming projects: nothing to change.*
 - **An older run can be found again, and a run cancelled while it waited is recorded.**
   `status` lists the runs whose pods still exist, a day; after that only `benchmark`'s last 15
   runs named any, so an older run's id, and with it its kept log, was out of a client's reach

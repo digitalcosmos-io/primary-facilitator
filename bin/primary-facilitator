@@ -169,6 +169,11 @@ def read_conf(path):
         return {}
 
 
+def is_placement(line):
+    key = line.split("=")[0].strip()
+    return key.startswith("stage.") and key.endswith(".node_label")
+
+
 def conf_lines(path, skip=()):
     try:
         with open(path) as handle:
@@ -208,7 +213,9 @@ class Project:
             self.name, self.source = values.get("name"), "manifest"
             self.enabled = values.get("enabled", "1") != "0"
             lines = [f"checkout = {self.checkout}"]
-            lines += [line for line in conf_lines(overlay) if line.split("=")[0].strip() in LOCAL_KEYS[1:] or line.startswith(("secret_file.", "pipeline_secret_file."))] if overlay else []
+            # Where a stage runs depends on this lab's machines, not on the project: an overlay's
+            # stage.<name>.node_label comes first, so it wins over the manifest's.
+            lines += [line for line in conf_lines(overlay) if line.split("=")[0].strip() in LOCAL_KEYS[1:] or line.startswith(("secret_file.", "pipeline_secret_file.")) or is_placement(line)] if overlay else []
             lines += conf_lines(manifest, skip=LOCAL_KEYS)
             # One file per content, never rewritten. A single file per project was written again by
             # every command from every worktree: a run that read it while another command was

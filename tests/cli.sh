@@ -57,6 +57,17 @@ DIR=$WT expect 0 "PRIMARY_FACILITATOR_REF, value: \"$(git -C "$WT" rev-parse HEA
 echo change >"$WT/uncommitted-file"
 DIR=$WT expect 0 'uncommitted changes; the run tests commit' 'a run from a tree with uncommitted changes says it tests the commit' in_project run unit --dry-run
 rm "$WT/uncommitted-file"
+# Where a stage runs belongs to the lab: the local overlay's node_label wins over the manifest's.
+mkdir -p "$PRIMARY_FACILITATOR_LOCAL_DIR/projects"
+OV=$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf
+printf 'checkout = %s\nstage.unit.node_label = primary-facilitator/role=test\n' "$CO" >"$OV"
+echo 'stage.unit.node_label = disk=fast' >>"$M"
+in_project run unit --dry-run >"$OUT" 2>&1 || true
+grep -q 'primary-facilitator/role: "test"' "$OUT" || fail "the overlay's stage.unit.node_label does not place the job"
+! grep -q 'disk: "fast"' "$OUT" || fail "the manifest's node_label wins over the overlay's"
+[ "$(grep -c 'primary-facilitator/role:' "$OUT")" -le 1 ] || fail "the job's nodeSelector names the role key twice"
+ok "the local overlay's stage node_label places the job, over the manifest's, the role key once"
+sed -i.bak '/^stage.unit.node_label/d' "$M"; rm -f "$OV" "$M.bak"
 [ "$(DIR=$WT in_project discover --field project.dirty)" = false ] || fail "discover does not report a clean tree"
 ok 'discover reports whether the tree has uncommitted changes'
 expect 0 '"stages"' 'capacity --json answers' in_project capacity --json
