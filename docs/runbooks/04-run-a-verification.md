@@ -65,6 +65,10 @@ size while another run of any project waits for a node, and prints one line sayi
 none waits it takes the largest that fits. More runs at once, each slower. `--size` (SIZE=)
 still decides.
 
+A size larger than every node the run may use offers when idle is refused before anything is
+submitted (`… fits no node this run may use, even an idle one: …`), instead of waiting in the
+queue for ever. A size that fits an idle node but no node now is accepted and waits.
+
 `verdict_reuse = off` in `config/local/cluster.conf` turns it off for every project. **A run that
 is still going is joined.** Asking for a stage of a commit while a run of it, with the same
 runner image and stage, is still going prints `[<run>] joined: …`, starts nothing and follows

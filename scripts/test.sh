@@ -32,9 +32,27 @@ DOCKER_NEST='own=$(sed -n s/^0:://p /proc/self/cgroup); own=${own%/}; parent=; i
 NODE_CACHE_DIR=/var/lib/primary-facilitator/cache
 RUN=${RUN:-}
 
-# pick_size STAGE — "label cpus memory": the SIZE= asked for, else (size_policy) the largest size that fits a
-# node's free capacity now, else the smallest (the run then queues).
+# pick_size STAGE — choose_size, refused when the size it gives is more than any node the run may
+# use offers even with nothing running on it: such a run would wait in the queue for ever (met: a
+# run asking 8 CPU / 16Gi of nodes of 7 and 5 CPUs waited 150 hours). Not checked on the primary,
+# nor without a cluster to ask.
 pick_size() {
+  local picked nodes label cpus mem
+  picked=$(choose_size "$1") || return 1
+  if [ "${ON_PRIMARY:-0}" != 1 ]; then
+    primary_takes "$1" || PRIMARY_FACILITATOR_TEST_NODES_ONLY=1
+    nodes=$(nodes_for_run)
+    read -r label cpus mem <<<"$picked"
+    if [ -n "$nodes" ] && [ "$(printf '%s\n' "$nodes" | FITS_SLOTS=0 fits 2 3 "$cpus" "$mem")" = 0 ]; then
+      die "stage $1 at size $label ($cpus CPU / $mem) fits no node this run may use, even an idle one: $(printf '%s\n' "$nodes" | awk '{ printf "%s%s %g CPU / %.1fGi", (NR > 1 ? ", " : ""), $1, $2 / 1000, $3 / 1024 }'). Give the stage a smaller size in the profile, or a larger node to the cluster"
+    fi
+  fi
+  printf '%s\n' "$picked"
+}
+
+# choose_size STAGE — "label cpus memory": the SIZE= asked for, else (size_policy) the largest size that fits a
+# node's free capacity now, else the smallest (the run then queues).
+choose_size() {
   local sizes nodes label cpus mem policy chosen=''
   sizes=$(stage_sizes "$1")
   if [ -n "${SIZE:-}" ]; then

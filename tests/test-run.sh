@@ -28,6 +28,13 @@ ok 'stages that do not need each other share a wave; a stage comes after what it
 ok 'stages are ordered by their needs'
 grep -q 'stage integration .* size large = 6 CPU / 10Gi' "$OUT" || fail "the largest size that fits was not chosen"
 ok 'the largest size that fits a free node is chosen'
+# A size no node offers even when idle is refused before anything is submitted; one that fits an
+# idle node but none now is still accepted, and waits in the queue.
+printf 'lab-host-a 4000 8000 4000 8000\nlab-host-b 3500 6000 3500 6000\n' >"$NODES"
+expect fail 'fits no node this run may use, even an idle one: lab-host-a 4 CPU / 7.8Gi' 'test-run refuses a size larger than every node' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
+printf 'lab-host-a 7000 13000 0 0\nlab-host-b 3500 6000 0 0\n' >"$NODES"
+expect 0 'size large = 6 CPU / 10Gi' 'test-run accepts a size that fits a busy node, to wait for it' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 3500 6000\n' >"$NODES"
 grep -q 'image: registry.primary-facilitator.internal/primary-facilitator/example-project-runner:abc123' "$OUT" || fail "wrong image"
 grep -q 'name: PRIMARY_FACILITATOR_SIZE, value: "large"' "$OUT" || fail "the size is not handed to the job"
 grep -q 'priorityClassName: primary-facilitator-new' "$OUT" || fail "wrong default priority"
@@ -94,14 +101,14 @@ expect 0 'stage unit of' 'a stage of one job has no group' make -s test-run DRY_
 ok 'a stage of one job carries no group and no anti-affinity'
 sed -i.bak '/^stage.lint.shards/d' "$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf"
 expect 0 'stage integration .* size small' 'with nothing free the run is submitted at the smallest size' make -s test-run DRY_RUN=1 STAGE=integration
-expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
+expect 0 'size large' 'SIZE= overrides the choice' make -s test-run DRY_RUN=1 STAGE=integration STAGE=integration SIZE=large
 expect fail "no size 'huge'" 'an unknown SIZE is refused' make -s test-run DRY_RUN=1 STAGE=integration SIZE=huge
 printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 3500 6000\n' >"$NODES"
 expect 0 'stage integration .* size large' 'size_policy throughput with nobody waiting takes the largest size that fits' env SIZE_POLICY=throughput PRIMARY_FACILITATOR_WAITING=0 make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'stage integration .* size small' 'size_policy throughput takes the smallest size while another run waits' env SIZE_POLICY=throughput PRIMARY_FACILITATOR_WAITING=2 make -s test-run DRY_RUN=1 STAGE=integration
 grep -q 'another run waits for a node' "$OUT" || fail "the smaller size is not explained"
 expect 0 'stage integration .* size large' 'size_policy speed ignores runs that wait' env SIZE_POLICY=speed PRIMARY_FACILITATOR_WAITING=2 make -s test-run DRY_RUN=1 STAGE=integration
-expect 0 'size large' 'SIZE= overrides size_policy throughput' env SIZE_POLICY=throughput PRIMARY_FACILITATOR_WAITING=2 make -s test-run DRY_RUN=1 STAGE=integration SIZE=large
+expect 0 'size large' 'SIZE= overrides size_policy throughput' env SIZE_POLICY=throughput PRIMARY_FACILITATOR_WAITING=2 make -s test-run DRY_RUN=1 STAGE=integration STAGE=integration SIZE=large
 expect fail 'size_policy must be speed or throughput' 'an unknown size_policy is refused' env SIZE_POLICY=fastest make -s test-run DRY_RUN=1 STAGE=integration
 expect 0 'wave 1 of 1, run lint-' 'STAGES= runs just the stages named' make -s test-run DRY_RUN=1 STAGES="integration lint"
 grep -q 'wave 1 of 1, run integration-' "$OUT" && ! grep -q 'run unit-' "$OUT" || fail "a stage that was not named ran, or a needed stage outside the set was waited for"

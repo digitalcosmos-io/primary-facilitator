@@ -9,6 +9,10 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **A run too big for every node is refused, not queued for ever.** A size more than any node
+  the run may use offers even when idle stops `test-run` (and a stack) with the nodes and what
+  they offer; before, the job was created and waited (met: 150 hours). A size that fits an idle
+  node still waits for one.
 - **The lab decides where a stage may not run.** `stage.<name>.node_label` in the primary's
   `config/local/projects/<name>.conf` now applies, and wins over the manifest's; before, a
   manifest left the local file only its quota and secret files (met: a node whose disk takes
