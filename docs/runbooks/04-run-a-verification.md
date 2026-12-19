@@ -70,6 +70,11 @@ A size larger than every node the run may use offers when idle is refused before
 submitted (`… fits no node this run may use, even an idle one: …`), instead of waiting in the
 queue for ever. A size that fits an idle node but no node now is accepted and waits.
 
+A run already waiting that no node of the cluster can ever take (nodes out of scheduling or off
+count as able) is marked `can never start: …` in `make test-queue`, and its follower cancels it
+(93). `max_queue_minutes = <n>` in `config/local/cluster.conf` cancels any run that waited `n`
+minutes for a node (93); 0, the default, sets no limit.
+
 `verdict_reuse = off` in `config/local/cluster.conf` turns it off for every project. **A run that
 is still going is joined.** Asking for a stage of a commit while a run of it, with the same
 runner image and stage, is still going prints `[<run>] joined: …`, starts nothing and follows

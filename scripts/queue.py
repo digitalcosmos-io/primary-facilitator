@@ -171,12 +171,18 @@ def minutes(seconds):
 
 def estimate(nodes_doc, pods_doc, state, now):
     nodes = {}
+    # Every node that takes runs, off or out of scheduling included: a run that none of them can
+    # ever take is impossible; one that only a node off for maintenance could take is not.
+    every = {}
     for n in nodes_doc["items"]:
         labels = n["metadata"].get("labels", {})
-        ready = any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"].get("conditions", []))
-        if labels.get(f"{LABEL}/role") not in ("test", "primary") or not ready or n["spec"].get("unschedulable"):
+        if labels.get(f"{LABEL}/role") not in ("test", "primary"):
             continue
         a = n["status"]["allocatable"]
+        every[n["metadata"]["name"]] = (n, (cpu_m(a["cpu"]), mem_mi(a["memory"])))
+        ready = any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"].get("conditions", []))
+        if not ready or n["spec"].get("unschedulable"):
+            continue
         nodes[n["metadata"]["name"]] = {"doc": n, "alloc": (cpu_m(a["cpu"]), mem_mi(a["memory"]), count(a[SLOTS]) if SLOTS in a else INF),
                                         "occupants": []}
 
@@ -221,7 +227,8 @@ def estimate(nodes_doc, pods_doc, state, now):
         usual = usual_seconds(state, w["project"], w["stage"]) if w["part"] == "run" else None
         answer = {"run": w["run"], "project": w["project"], "stage": w["stage"], "position": place, "of": len(waiting),
                   "waiting_s": int(now - w["created"]), "cpu_m": w["need"][0], "memory_mb": w["need"][1],
-                  "never_on": never, "behind": [], "expected_node": None, "expected_in_s": None}
+                  "never_on": never, "behind": [], "expected_node": None, "expected_in_s": None,
+                  "impossible": bool(every) and all(never_reason(w["pod"], d, w["need"], al) for d, al in every.values())}
         if best:
             t, name = best
             answer["expected_node"], answer["expected_in_s"] = name, int(t - now)
@@ -252,6 +259,8 @@ def words(a, project=None):
     """One waiting run in plain words."""
     other = lambda b: b["run"] if not project or b["project"] == project else f"a run of another project ({b['stage']})"
     parts = [f"place {a['position']} of {a['of']}"]
+    if a.get("impossible"):
+        parts = ["can never start: no node of the cluster can ever take it (cancel it, or give the stage a smaller size)"] + parts
     if a["expected_node"] is None:
         held = ", ".join(f"{other(b)} on {b['node']}" for b in a["behind"]) or "nothing the cluster reports"
         parts.append(f"no node it may use is expected to have room; they hold: {held}")
