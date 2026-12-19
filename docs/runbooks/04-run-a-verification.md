@@ -158,6 +158,12 @@ meant to relieve. `wait`, `logs`, `status` and `cancel` work whether the lab is 
 next size up, by itself, unless you named the size or there is none larger; the log shows both
 runs. Only then does it end as 93.
 
+**A run lost with its node is started once more.** A pod evicted by a drain (`node-reboot`,
+`cluster-upgrade`, `cluster-leave`) or lost with its node is replaced by the job, once, and the
+follower says `lost with its node (…): started once more as <pod>` and follows the new pod; the
+log goes on in the same file. Lost a second time, it ends as 93. A stage that exits non-zero is
+never retried.
+
 **90 to 99 are never about the code.** Do not change code because of them.
 
 **The first lines of a log are not a fault.** `waiting for the source to let this job in (first

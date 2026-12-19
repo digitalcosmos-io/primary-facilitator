@@ -9,6 +9,10 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **A run lost with its node is started once more.** A test job now has `backoffLimit: 1` with a
+  `podFailurePolicy`: a pod evicted or lost with its node (`DisruptionTarget`) counts as the one
+  retry, and any non-zero exit fails the job at once as before. The follower moves on to the
+  new pod and keeps the log in the same file; before, a reboot or a drain ended the run as 93.
 - **A run too big for every node is refused, not queued for ever.** A size more than any node
   the run may use offers even when idle stops `test-run` (and a stack) with the nodes and what
   they offer; before, the job was created and waited (met: 150 hours). A size that fits an idle
