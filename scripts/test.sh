@@ -429,7 +429,11 @@ queue_words() {
 
 follow_run() {
   ENDED=''
-  local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 words
+  local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 words cap began=$SECONDS
+  # The longest a run may wait for a node (max_queue_minutes; 0: no limit), counted from when
+  # this follower began to wait for it.
+  cap=$(setting MAX_QUEUE_MINUTES max_queue_minutes 0)
+  [[ $cap =~ ^[0-9]+$ ]] || die "max_queue_minutes must be a number of minutes: $cap"
   while :; do
     pod=$(pod_of "$id")
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -445,9 +449,24 @@ follow_run() {
         case $reason in
           *Insufficient* | *"didn't match"*)
             words=$(queue_words "$id")
-            [ -z "$words" ] || say "[$id] in the queue: $words" ;;
+            [ -z "$words" ] || say "[$id] in the queue: $words"
+            # No node of the cluster can ever take it, off or out of scheduling included: it
+            # would wait for ever (met: 150 hours). No verdict on the code.
+            case $words in
+              "can never start"*)
+                ENDED='impossible'
+                say "[$id] no node of the cluster can ever take this run; cancelling"
+                kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
+                return 93 ;;
+            esac ;;
         esac
         last=$reason told=$SECONDS
+      fi
+      if [ "$cap" -gt 0 ] && [ $((SECONDS - began)) -ge $((cap * 60)) ]; then
+        ENDED='waited-too-long'
+        say "[$id] waited $cap minutes for a node (max_queue_minutes); cancelling"
+        kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
+        return 93
       fi
       # An image that cannot be pulled never becomes a verdict: stop after two minutes of it.
       case $reason in

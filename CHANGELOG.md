@@ -9,6 +9,10 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **A waiting run that can never start is marked and cancelled; the wait can be capped.**
+  `make test-queue` (and `queue.py --json`, `impossible`) marks a run no node of the cluster can
+  ever take, nodes out of scheduling counted as able; its follower cancels it with 93. New
+  setting `max_queue_minutes` (default 0, no limit) cancels a run that waited longer.
 - **`size_policy = throughput` counts only runs waiting for room.** A pending run counts when the
   scheduler left it for want of CPU, memory or run slots; one placed and pulling its image, or
   one no node's labels allow, no longer keeps every later run at its smallest size.

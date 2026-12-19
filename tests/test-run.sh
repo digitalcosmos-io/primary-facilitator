@@ -522,6 +522,36 @@ grep -q 'place 2 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30
 ok 'the second waits behind the first, in the order the scheduler takes them'
 expect 0 '"expected_node": "lab-host-b"' 'the queue as a list for a program' queue --json
 expect 0 'place 1 of 2' 'one line for one run, for a follower to say' queue --run unit-run-2 --line
+! grep -q 'can never start' "$OUT" || fail "a run that a node can take was called impossible"
+ok 'a run that one node can take is not marked as never starting'
+# The one node that could take the runs is out of scheduling (maintenance): not impossible. It
+# is too small for them: impossible, and the queue says so first.
+cp "$Q/nodes.json" "$Q/nodes.saved"
+python3 - "$Q" <<'PY'
+import json, sys
+q = sys.argv[1]
+nodes = json.load(open(q + "/nodes.json"))
+for n in nodes["items"]:
+    if n["metadata"]["name"] == "lab-host-b":
+        n["spec"]["unschedulable"] = True
+json.dump(nodes, open(q + "/nodes.json", "w"))
+PY
+queue --run unit-run-2 --line >"$OUT" 2>&1
+! grep -q 'can never start' "$OUT" || fail "a run that a node out of scheduling can take was called impossible"
+ok 'a run that only a node out of scheduling can take is not marked as never starting'
+python3 - "$Q" <<'PY'
+import json, sys
+q = sys.argv[1]
+nodes = json.load(open(q + "/nodes.json"))
+for n in nodes["items"]:
+    if n["metadata"]["name"] == "lab-host-b":
+        n["spec"] = {}
+        n["status"]["allocatable"] = {"cpu": "3", "memory": "8Gi"}
+json.dump(nodes, open(q + "/nodes.json", "w"))
+PY
+expect 0 '^can never start: no node of the cluster can ever take it' 'a run no node can ever take is marked first in its line' queue --run unit-run-2 --line
+expect 0 '"impossible": true' 'and in the list for a program' queue --json
+mv "$Q/nodes.saved" "$Q/nodes.json"
 # A node with room in CPUs and memory, and one run with its own Docker daemon allowed at once:
 # the second waits for the first, and the queue says that the limit is why.
 python3 - "$Q" <<'PY'
