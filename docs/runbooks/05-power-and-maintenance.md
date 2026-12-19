@@ -36,6 +36,9 @@ no runs until `node-wake` or `node-resume` has put it back.
 make node-reboot                # or NODE=<name>; waits for each to come back, then resumes it
 ```
 
+A run on a node drained for the reboot is started once more on another node or when this one
+is back (runbook 4); a second loss ends it as 93.
+
 ## The primary was restarted or was off
 
 k3s starts with the machine. While it was off, running jobs continued and nothing new could

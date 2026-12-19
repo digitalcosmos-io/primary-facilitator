@@ -130,7 +130,7 @@ case "\$*" in
   *"apply -f -"*) cat >>"$L/applied" ;;
   *"create secret generic"*) printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: made-by-the-test\n' ;;
   *"rollout status"*) [ ! -f "$L/hang" ] || sleep 300 ;;
-  *"items[0].metadata.name"*) echo pod-1 ;;
+  *"items[0].metadata.name"* | *"items[-1:].metadata.name"*) echo pod-1 ;;
   *exitCode*) cat "$L/stage-exit" ;;
   *".status.phase"*) echo Succeeded ;;
   *"spec.nodeName"*) echo lab-host-a ;;

@@ -225,7 +225,16 @@ metadata:
   labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label", $LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}"$([ -z "${GROUP:-}" ] || printf ', %s/group: "%s"' "$LABEL" "$GROUP")$([ -z "${PRIMARY_FACILITATOR_PIPELINE_RUN:-}" ] || printf ', %s/pipeline-run: "%s"' "$LABEL" "$PRIMARY_FACILITATOR_PIPELINE_RUN")}
   annotations: {$LABEL/ref: "$ref", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
 spec:
-  backoffLimit: 0
+  # A run lost with its node (evicted by a drain or a reboot, the node gone: the pod carries
+  # DisruptionTarget) is started once more; any other end, an exit code of a container
+  # included, ends the job at once, as a verdict on the code or the size.
+  backoffLimit: 1
+  podFailurePolicy:
+    rules:
+    - action: Count
+      onPodConditions: [{type: DisruptionTarget}]
+    - action: FailJob
+      onExitCodes: {operator: NotIn, values: [0]}
   ttlSecondsAfterFinished: $((ttl * 3600))
   template:
     metadata:
@@ -345,8 +354,24 @@ $(i=0; for path in $caches; do i=$((i + 1)); printf '        - {name: cache-%s, 
 YAML
 }
 
-# pod_of RUN — the name of the run's pod, or nothing yet.
-pod_of() { kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true; }
+# pod_of RUN — the name of the run's newest pod (a run lost with its node has a second), or nothing yet.
+pod_of() { kc -n "primary-facilitator-$PROJECT" get pods -l "$LABEL/run=$1" --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}' 2>/dev/null || true; }
+
+# retry_pod RUN POD — the run's new pod when POD was lost with its node and the job starts the run
+# again (podFailurePolicy in the manifest); nothing otherwise. Waits up to a minute for it. An
+# evicted pod can be gone already when its follower looks (a drain deletes it): one that is
+# gone while its job stands and has another pod is taken as lost too.
+retry_pod() {
+  local ns=primary-facilitator-$PROJECT i next
+  [ "$(pod_state "$ns" "$2")" = gone ] ||
+    [ "$(kc -n "$ns" get pod "$2" -o jsonpath='{.status.conditions[?(@.type=="DisruptionTarget")].status}' 2>/dev/null || true)" = True ] || return 0
+  for i in $(seq 1 20); do
+    [ "$(kc -n "$ns" get job "$1" -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || true)" != True ] || return 0
+    next=$(pod_of "$1")
+    [ -z "$next" ] || [ "$next" = "$2" ] || { printf '%s\n' "$next"; return 0; }
+    sleep 3
+  done
+}
 
 # follow RUN — wait for the run, streaming its log; returns the stage's exit code
 # (or 93 when the run ended without one: evicted, deadline, deleted).
@@ -404,7 +429,7 @@ queue_words() {
 
 follow_run() {
   ENDED=''
-  local id=$1 ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 words
+  local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 words
   while :; do
     pod=$(pod_of "$id")
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
@@ -441,7 +466,8 @@ follow_run() {
   done
   say "[$id] on $(kc -n "$ns" get pod "$pod" -o jsonpath='{.spec.nodeName}')"
   mkdir -p "$STATE/runs/$PROJECT"
-  kc -n "$ns" logs -f "$pod" -c runner 2>/dev/null | tee "$STATE/runs/$PROJECT/$id.log" || true
+  if [ "$retried" = 1 ]; then kc -n "$ns" logs -f "$pod" -c runner 2>/dev/null | tee -a "$STATE/runs/$PROJECT/$id.log" || true
+  else kc -n "$ns" logs -f "$pod" -c runner 2>/dev/null | tee "$STATE/runs/$PROJECT/$id.log" || true; fi
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   # The log ends when the stage ends, or when the connection to the cluster drops. While the
   # cluster does not answer the run is waited for, up to half an hour; a stage still running
@@ -465,6 +491,17 @@ follow_run() {
         sleep 2 ;;
     esac
   done
+  # Lost with its node: the job starts the run once more, and that run is followed instead; the
+  # log goes on in the same file.
+  if [ "$retried" = 0 ]; then
+    local next
+    next=$(retry_pod "$id" "$pod")
+    if [ -n "$next" ]; then
+      say "[$id] lost with its node (pod $pod evicted or gone): started once more as $next"
+      follow_run "$id" 1
+      return
+    fi
+  fi
   code=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.containerStatuses[?(@.name=="runner")].state.terminated.exitCode}' 2>/dev/null || true)
   FACTS=$(kc -n "$ns" get pod "$pod" -o go-template='{{.spec.nodeName}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{range .spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.cpu}}+{{end}}{{end}}{{range .spec.containers}}{{.resources.requests.cpu}}+{{end}}|{{range .spec.initContainers}}{{if .restartPolicy}}{{.resources.requests.memory}}+{{end}}{{end}}{{range .spec.containers}}{{.resources.requests.memory}}+{{end}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.startedAt}}|{{.state.terminated.finishedAt}}{{end}}{{end}}{{end}}' 2>/dev/null || true)
   why=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.containerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].state.terminated.reason} {.status.initContainerStatuses[*].lastState.terminated.reason}' 2>/dev/null || true)

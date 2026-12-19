@@ -135,5 +135,6 @@ came out of it:
 - Inner image pulls go to the public registry on every job; a pull-through cache on the cluster
   would remove both the time and the rate limit. (Since built as an option, `image_cache_port`;
   not yet measured on a real job.)
-- No retry of a run lost with its node, no `exclusive` stages yet, and `test-run` waits for
+- (Since built: a run lost with its node is started once more, through the job's
+  `podFailurePolicy`; not yet seen on a real drain.) No `exclusive` stages yet, and `test-run` waits for
   stages one after another rather than running independent ones side by side.

@@ -39,6 +39,9 @@ grep -q 'image: registry.primary-facilitator.internal/primary-facilitator/exampl
 grep -q 'name: PRIMARY_FACILITATOR_SIZE, value: "large"' "$OUT" || fail "the size is not handed to the job"
 grep -q 'priorityClassName: primary-facilitator-new' "$OUT" || fail "wrong default priority"
 ok 'the job names the image, the size and the default priority'
+grep -q 'backoffLimit: 1' "$OUT" && grep -q 'type: DisruptionTarget' <<<"$(grep -A2 -- '- action: Count' "$OUT")" &&
+  grep -q 'operator: NotIn, values: \[0\]' <<<"$(grep -A1 -- '- action: FailJob' "$OUT")" || fail "a run lost with its node is not started once more, or an exit code is retried"
+ok 'a run lost with its node is started once more; an exit code ends the job at once'
 [ "$(grep -c 'privileged: true' "$OUT")" = 1 ] || fail "exactly the stage with inner_docker must get a Docker daemon"
 # The daemon's share of the size (6 CPUs / 10Gi less the runner's fifth), told to that job only.
 grep -q 'name: PRIMARY_FACILITATOR_DOCKER_CPUS, value: "4.8"' "$OUT" && grep -q 'name: PRIMARY_FACILITATOR_DOCKER_MEMORY_MB, value: "8192"' "$OUT" || fail "the job is not told what its Docker daemon has"
