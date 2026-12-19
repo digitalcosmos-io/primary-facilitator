@@ -61,7 +61,8 @@ primary-facilitator run <stage> --fresh            # a new run although one pass
 **The size a run takes.** With no size named on the call, a run takes the largest size of the
 stage that fits a node now (`size_policy = speed`, the default). With several clients sharing the
 cluster, `size_policy = throughput` in `config/local/cluster.conf` makes a run take its smallest
-size while another run of any project waits for a node, and prints one line saying so; when
+size while another run of any project waits for a node to have room (the scheduler left it for
+want of CPU, memory or run slots; a run still pulling its image does not count), and prints one line saying so; when
 none waits it takes the largest that fits. More runs at once, each slower. `--size` (SIZE=)
 still decides.
 
