@@ -192,12 +192,19 @@ node_capacity() {
 # sees only that pipeline's nodes: its test jobs are kept to them. Any other run sees the nodes
 # of a pipeline that is in use as having nothing free: they are closed to it until the pipeline
 # is given back.
-# runs_waiting — how many test runs of any project wait for a node now (pods of a run that are
-# Pending). PRIMARY_FACILITATOR_WAITING replaces the cluster with a number, for tests.
+# runs_waiting — how many test runs of any project wait for a node to have room now: pods of a
+# run the scheduler left unplaced for want of CPU, memory or docker-run slots (PodScheduled False,
+# "Insufficient …"). A pod placed and still pulling its image, or one no node's labels allow,
+# does not count: they do not wait for room, and counted they kept every later run at its
+# smallest size under size_policy throughput. PRIMARY_FACILITATOR_WAITING replaces the cluster
+# with a number, and PRIMARY_FACILITATOR_PENDING_PODS with lines "<status>|<message>", for tests.
 runs_waiting() {
   if [ -n "${PRIMARY_FACILITATOR_WAITING:-}" ]; then printf '%s\n' "$PRIMARY_FACILITATOR_WAITING"; return; fi
-  [ -f "$KUBECONFIG_FILE" ] || { echo 0; return; }
-  kc --request-timeout=5s get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Pending -o name 2>/dev/null | wc -l || echo 0
+  { if [ -n "${PRIMARY_FACILITATOR_PENDING_PODS:-}" ]; then printf '%s\n' "$PRIMARY_FACILITATOR_PENDING_PODS"
+    elif [ -f "$KUBECONFIG_FILE" ]; then
+      kc --request-timeout=5s get pods -A -l "$LABEL/part=run" --field-selector=status.phase=Pending \
+        -o jsonpath='{range .items[*]}{.status.conditions[?(@.type=="PodScheduled")].status}|{.status.conditions[?(@.type=="PodScheduled")].message}{"\n"}{end}' 2>/dev/null || true
+    fi; } | awk -F'|' '$1 == "False" && $2 ~ /Insufficient/ { n++ } END { print n + 0 }'
 }
 
 nodes_for_run() {

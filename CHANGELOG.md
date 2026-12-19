@@ -9,6 +9,9 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **`size_policy = throughput` counts only runs waiting for room.** A pending run counts when the
+  scheduler left it for want of CPU, memory or run slots; one placed and pulling its image, or
+  one no node's labels allow, no longer keeps every later run at its smallest size.
 - **A run lost with its node is started once more.** A test job now has `backoffLimit: 1` with a
   `podFailurePolicy`: a pod evicted or lost with its node (`DisruptionTarget`) counts as the one
   retry, and any non-zero exit fails the job at once as before. The follower moves on to the
