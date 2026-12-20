@@ -159,33 +159,10 @@ stage_never_on() {
 node_capacity() {
   if [ -n "${PRIMARY_FACILITATOR_NODES_FILE:-}" ]; then cat "$PRIMARY_FACILITATOR_NODES_FILE"; return; fi
   [ -f "$KUBECONFIG_FILE" ] || return 0
-  kc describe nodes -l "$(job_roles)" 2>/dev/null | awk '
-    function mcpu(v) { return (v ~ /m$/) ? v + 0 : v * 1000 }
-    function mi(v) { n = v + 0; if (v ~ /Ki$/) return n / 1024; if (v ~ /Gi$/) return n * 1024; if (v ~ /Mi$/) return n; return n / 1048576 }
-    function cnt(v) { return (v ~ /k$/) ? v * 1000 : v + 0 }
-    # One line per node once its block is read: the slots are listed after memory.
-    function out() {
-      if (name != "" && seen && !closed) {
-        printf "%s %d %d %d %d", name, ac, am, ac - rc, am - rm
-        if (as != "") printf " %d %d", as, as - rs
-        printf "\n"
-      }
-    }
-    # A primary still closed to test jobs (CriticalAddonsOnly: the setting changed and make
-    # cluster-init was not run again) has nothing to offer them.
-    /^Name:/ { out(); name = $2; closed = 0; seen = 0; as = ""; rs = 0 }
-    /^Taints:/ { taints = 1 } /^[A-Z]/ && !/^Taints:/ { taints = 0 }
-    taints && /CriticalAddonsOnly/ { closed = 1 }
-    /^Allocatable:/ { sec = "a"; next }
-    /^Allocated resources:/ { sec = "r"; next }
-    /^[A-Z]/ { sec = "" }
-    sec == "a" && $1 == "cpu:" { ac = mcpu($2) }
-    sec == "a" && $1 == "memory:" { am = mi($2) }
-    sec == "a" && $1 == "primary-facilitator/docker-runs:" { as = cnt($2) }
-    sec == "r" && $1 == "cpu" { rc = mcpu($2) }
-    sec == "r" && $1 == "memory" { rm = mi($2); seen = 1 }
-    sec == "r" && $1 == "primary-facilitator/docker-runs" { rs = cnt($2) }
-    END { out() }'
+  # Read as JSON by scripts/queue.py: the text of `kubectl describe` was parsed here before,
+  # and its layout and units are not an interface.
+  python3 "$ROOT/scripts/queue.py" --kubeconfig "$KUBECONFIG_FILE" \
+    --capacity "$(case $(job_roles) in *primary*) echo test,primary ;; *) echo test ;; esac)" 2>/dev/null || true
 }
 
 # nodes_for_run — node_capacity as a run sees it. A run of a pipeline (PRIMARY_FACILITATOR_PIPELINE)
