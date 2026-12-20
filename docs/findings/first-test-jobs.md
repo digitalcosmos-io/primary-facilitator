@@ -136,5 +136,5 @@ came out of it:
   would remove both the time and the rate limit. (Since built as an option, `image_cache_port`;
   not yet measured on a real job.)
 - (Since built: a run lost with its node is started once more, through the job's
-  `podFailurePolicy`; not yet seen on a real drain.) No `exclusive` stages yet, and `test-run` waits for
+  `podFailurePolicy`; seen on a real, drained reboot: `run-lost-with-its-node.md`.) No `exclusive` stages yet, and `test-run` waits for
   stages one after another rather than running independent ones side by side.
