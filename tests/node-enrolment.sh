@@ -129,6 +129,7 @@ docker exec primary-facilitator-test-a rm -rf /tmp/hwmon
 expect 0 'read-only' 'cluster-usage DRY_RUN contacts nothing' make -s cluster-usage DRY_RUN=1
 expect 0 'lab-host-b: sudo -n systemctl poweroff' 'node-poweroff DRY_RUN plans every cluster node' make -s node-poweroff DRY_RUN=1
 expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reboot' make -s node-reboot DRY_RUN=1 NODE=lab-host-a
+expect 0 'kubectl drain lab-host-a' 'node-reboot drains the node before the machine goes down' make -s node-reboot DRY_RUN=1 NODE=lab-host-a
 ! grep -q 'lab-host-b' "$OUT" || fail 'NODE= did not limit the reboot'
 ok 'NODE= limits the reboot to one machine'
 expect fail 'cancelled\|no terminal\|tty' 'node-poweroff does nothing without a confirmation' make -s node-poweroff

@@ -36,8 +36,11 @@ no runs until `node-wake` or `node-resume` has put it back.
 make node-reboot                # or NODE=<name>; waits for each to come back, then resumes it
 ```
 
-A run on a node drained for the reboot is started once more on another node or when this one
-is back (runbook 4); a second loss ends it as 93.
+`node-reboot` and `node-poweroff` drain each node first (2 minutes at most). A run still on it
+(only with `FORCE=1`) is evicted and started once more on another node or when this one is back
+(runbook 4); a second loss ends it as 93. Without the drain a run dies with the machine, exit
+255, which reads as a failure of the code. A power cut or a crash cannot be drained: that run
+ends as 255 too (no retry; see `docs/findings/run-lost-with-its-node.md`).
 
 ## The primary was restarted or was off
 

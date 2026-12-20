@@ -9,6 +9,10 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **`node-reboot` and `node-poweroff` drain the node first.** A run on a machine that went down
+  under it ended as exit 255, a failure of the code, and the retry of a run lost with its node
+  never fired (met on a real reboot); now the node is drained, the run is evicted and started
+  once more, and passed.
 - **Node capacity is read as JSON.** `node_capacity` (what sizes are chosen from) asks
   `scripts/queue.py --capacity`, which reads nodes and pods as JSON, instead of parsing the text
   of `kubectl describe nodes`; the size choice and the queue now read the cluster the same way.

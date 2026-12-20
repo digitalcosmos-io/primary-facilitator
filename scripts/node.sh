@@ -267,15 +267,17 @@ POWER_NOTE=primary-facilitator/power
 # The cluster nodes to act on: role agent only (the primary is never in the list), or NODE=.
 power_targets() { nodes_selected | awk '$4 == "agent" { print $1 }'; }
 
-# power ACTION WHY — cordon each target so nothing new lands on it, then ask it to power off or
-# reboot a second later (so the SSH command returns cleanly).
+# power ACTION WHY — cordon each target so nothing new lands on it, drain it (a run still on it,
+# when FORCE=1 allows that, is evicted and started again by its job; a machine that goes down under
+# it kills the run with exit 255, which reads as a failure of the code: met), then ask it to power
+# off or reboot a second later (so the SSH command returns cleanly).
 power() {
   local action=$1 targets name
   targets=$(power_targets)
   [ -n "$targets" ] || die "no cluster node selected"
   if dry; then
     for name in $targets; do
-      plan @local "kubectl cordon $name; kubectl annotate node $name $POWER_NOTE=$action"
+      plan @local "kubectl cordon $name; kubectl annotate node $name $POWER_NOTE=$action; kubectl drain $name --ignore-daemonsets --delete-emptydir-data"
       plan "$name" "sudo -n systemctl $action"
     done
     return 0
@@ -287,6 +289,8 @@ power() {
     if have_cluster && kc get "node/$name" >/dev/null 2>&1; then
       kc cordon "$name" >/dev/null
       kc annotate --overwrite "node/$name" "$POWER_NOTE=$action" >/dev/null
+      kc drain "$name" --ignore-daemonsets --delete-emptydir-data --timeout=120s >/dev/null 2>&1 ||
+        warn "$name: not drained within 2 minutes; what still runs on it ends with the machine"
     fi
     BOOT_IDS="$BOOT_IDS$name=$(node_ssh "$name" 'cat /proc/sys/kernel/random/boot_id' </dev/null 2>/dev/null) "
     node_ssh "$name" "sudo -n sh -c '(sleep 1; systemctl $action) >/dev/null 2>&1 &'" </dev/null
