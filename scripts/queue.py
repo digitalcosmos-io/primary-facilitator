@@ -3,6 +3,11 @@
 never go to and why, what it waits behind, and the node and time it is expected to start at.
 
   queue.py --state DIR [--kubeconfig FILE] [--project P] [--run R] [--json] [--line]
+  queue.py --capacity ROLES [--kubeconfig FILE]
+
+--capacity prints, per node with one of ROLES (comma-separated) that is open to test jobs, the
+line node_capacity in scripts/lib/project.sh gives: name, allocatable millicpu and MiB, free
+millicpu and MiB, and when the node counts docker-runs, those allocatable and free.
 
 Read-only: it reads the nodes and pods of the cluster and the runs the primary recorded
 (DIR/benchmarks/<project>/runs.tsv), and changes nothing. --line prints one line for --run, for
@@ -98,6 +103,44 @@ def requests(pod):
         mem += mem_mi(req.get("memory", 0))
         slots += count(req.get(SLOTS, lim.get(SLOTS, 0)))  # an extended resource may be named in limits alone
     return cpu, mem, slots
+
+
+def effective(pod):
+    """What the scheduler counts a pod as holding: what runs beside each other, or the largest
+    init container that runs alone before them, whichever is more."""
+    run = requests(pod)
+    for c in pod["spec"].get("initContainers", []):
+        if c.get("restartPolicy") == "Always":
+            continue
+        req = c.get("resources", {}).get("requests", {})
+        run = (max(run[0], cpu_m(req.get("cpu", 0))), max(run[1], mem_mi(req.get("memory", 0))), run[2])
+    return run
+
+
+def capacity(nodes_doc, pods_doc, roles):
+    """Lines of node_capacity: the nodes with one of ROLES, less a primary still closed to test
+    jobs (CriticalAddonsOnly), with what running pods of every namespace have requested."""
+    held = {}
+    for p in pods_doc["items"]:
+        node = p["spec"].get("nodeName")
+        if not node or p["status"].get("phase") in ("Succeeded", "Failed"):
+            continue
+        h, e = held.get(node, (0, 0, 0)), effective(p)
+        held[node] = tuple(h[i] + e[i] for i in range(3))
+    lines = []
+    for n in sorted(nodes_doc["items"], key=lambda n: n["metadata"]["name"]):
+        name = n["metadata"]["name"]
+        if n["metadata"].get("labels", {}).get(f"{LABEL}/role") not in roles:
+            continue
+        if any(t.get("key") == "CriticalAddonsOnly" for t in n["spec"].get("taints") or []):
+            continue
+        a, h = n["status"]["allocatable"], held.get(name, (0, 0, 0))
+        ac, am = cpu_m(a["cpu"]), mem_mi(a["memory"])
+        line = f"{name} {ac} {am} {ac - h[0]} {am - h[1]}"
+        if SLOTS in a:
+            line += f" {count(a[SLOTS])} {count(a[SLOTS]) - h[2]}"
+        lines.append(line)
+    return lines
 
 
 def usual_seconds(state, project, stage, cache={}):
@@ -286,13 +329,23 @@ def words(a, project=None):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--state", required=True)
+    ap.add_argument("--state")
+    ap.add_argument("--capacity", metavar="ROLES")
     ap.add_argument("--kubeconfig")
     ap.add_argument("--project")
     ap.add_argument("--run")
     ap.add_argument("--json", action="store_true")
     ap.add_argument("--line", action="store_true")
     o = ap.parse_args()
+    if o.capacity:
+        nodes = load("PRIMARY_FACILITATOR_NODES_JSON", o.kubeconfig, "get", "nodes")
+        pods = load("PRIMARY_FACILITATOR_PODS_JSON", o.kubeconfig, "get", "pods", "-A",
+                    "--field-selector=status.phase!=Succeeded,status.phase!=Failed")
+        for line in capacity(nodes, pods, o.capacity.split(",")):
+            print(line)
+        return 0
+    if not o.state:
+        ap.error("--state is needed, except with --capacity")
     now = float(os.environ.get("PRIMARY_FACILITATOR_NOW") or datetime.datetime.now(datetime.timezone.utc).timestamp())
     nodes = load("PRIMARY_FACILITATOR_NODES_JSON", o.kubeconfig, "get", "nodes")
     pods = load("PRIMARY_FACILITATOR_PODS_JSON", o.kubeconfig, "get", "pods", "-A")

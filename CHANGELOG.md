@@ -9,6 +9,9 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **Node capacity is read as JSON.** `node_capacity` (what sizes are chosen from) asks
+  `scripts/queue.py --capacity`, which reads nodes and pods as JSON, instead of parsing the text
+  of `kubectl describe nodes`; the size choice and the queue now read the cluster the same way.
 - **A waiting run that can never start is marked and cancelled; the wait can be capped.**
   `make test-queue` (and `queue.py --json`, `impossible`) marks a run no node of the cluster can
   ever take, nodes out of scheduling counted as able; its follower cancels it with 93. New

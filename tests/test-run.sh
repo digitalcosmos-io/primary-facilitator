@@ -521,6 +521,12 @@ ok 'and the nodes it can never go to, with why'
 grep -q 'place 2 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left), unit-run-2 (waiting ahead of it); expected on lab-host-b in about 1.5 h' "$OUT" || fail "the second run waiting was not put behind the first: $(cat "$OUT")"
 ok 'the second waits behind the first, in the order the scheduler takes them'
 expect 0 '"expected_node": "lab-host-b"' 'the queue as a list for a program' queue --json
+# node_capacity reads the same JSON: allocatable, and free after what running pods requested.
+cap() { PRIMARY_FACILITATOR_NODES_JSON=$Q/nodes.json PRIMARY_FACILITATOR_PODS_JSON=$Q/pods.json python3 scripts/queue.py --capacity "$1"; }
+[ "$(cap test)" = "$(printf 'lab-host-b 7000 13312 3000 3072\nlab-host-c 5000 6144 5000 6144')" ] || fail "node capacity is wrong: $(cap test)"
+ok 'node capacity: what each test node offers, and what is free of it after running pods'
+[ "$(cap test,primary | head -n 1)" = 'lab-host-a 10000 26624 10000 26624' ] || fail "the primary is not counted when it takes runs: $(cap test,primary)"
+ok 'node capacity counts the primary when it takes runs'
 expect 0 'place 1 of 2' 'one line for one run, for a follower to say' queue --run unit-run-2 --line
 ! grep -q 'can never start' "$OUT" || fail "a run that a node can take was called impossible"
 ok 'a run that one node can take is not marked as never starting'
