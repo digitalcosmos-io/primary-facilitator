@@ -296,7 +296,7 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   the graph gate refuses a loop that does not say what stops it.
 - **Cluster**: `primary-*`, `node-*` and `cluster-*` commands take a list of machines from
   password SSH to a k3s cluster with an image registry and priority classes. Power off, reboot
-  and resume of the nodes. Removing a node or the cluster is written and not yet run for real.
+  and resume of the nodes. Removing the whole cluster is written and not yet run for real.
 - **Usage**: `make cluster-usage` shows per machine what jobs reserved next to real load, memory,
   swap, temperature and fan speed. `node-forget` also removes what was recorded about the machine.
 - **Jobs, from a first consumer's runs**: `status --json`; the image a run used is in its log and in
@@ -309,7 +309,7 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   `client_max_runs`); `run --changed` works from a client, the listing running where the tree is;
   `run --stages A,B`; `client-remove` stops keeping what the client sent; a cluster command on a
   client says it belongs on the primary. Tested over a real SSH connection to a disposable host
-  (`tests/client-ssh.sh`), not yet run between two machines of a lab.
+  (`tests/client-ssh.sh`); clients have since run between two machines of a lab.
 - **Secrets for a pipeline's stack**: a run creates `primary-facilitator-env` (from `pipeline.env`) and
   `primary-facilitator-files` (from `pipeline_secret_file.<id>.source`) in the pipeline's namespace before
   the stack and removes them with it; names in plans and logs, contents never. Tested as a plan.
@@ -332,14 +332,14 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   no pipeline runs on the code host.
 
 - **Image cache and a moved primary**: `image_cache_port` runs an optional cache of the public
-  image registry on the primary for jobs and nodes (not yet used by a real job). When the primary
+  image registry on the primary for jobs and nodes. When the primary
   loses the address the cluster was formed on, every command says so and names the address.
 
 - **Pipelines**: for a test stack larger than one machine, `pipeline-plan` divides the project's
   declared services among unequal nodes in a dialog with the operator, `pipeline-apply` creates
   the standing part with Terraform, and `pipeline-run` takes one commit through: its images,
   its stack on those nodes, the test stages against it, one verdict, the stack removed. A stage
-  can be cut into shards (`stage.<name>.shards`). None of this has run on a lab yet.
+  can be cut into shards (`stage.<name>.shards`). Run on a lab with a demonstration stack.
 - **A pipeline is claimed while it is used**: the claim is taken in one step and says who asked,
   for which commit, since when and at which step. A run belongs to the primary and outlives the
   terminal that asked for it; it has a time limit (`pipeline_run_minutes`), a kept log and a
@@ -408,6 +408,6 @@ it down until far more space was free; a repeated `cluster-init` did not restart
 setting was never applied; a network policy refuses a pod in its first seconds, so a job's fetch
 is retried; `primary-facilitator` did not notice a changed runner image.
 
-Known gaps: a project's full local stack inside a job; retry of a lost run; storage limits on
-jobs; a password on the registry; an automated test that forms a real cluster; removing a node
-or the cluster has never been run for real.
+Known gaps: a stack of a project's own images through a pipeline; storage limits on jobs; a
+password on the registry; an automated test that forms a real cluster; removing the whole
+cluster has never been run for real.

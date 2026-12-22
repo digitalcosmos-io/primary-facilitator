@@ -138,7 +138,7 @@ useReveal();
 const parts = [
   {
     title: 'The primary',
-    text: 'The machine you sit at. The agents work here, and it runs the control plane, the image registry and a read-only source of your repository. It keeps test jobs away from itself.',
+    text: 'The machine you sit at. The agents work here, and it runs the control plane, the image registry and a read-only source of your repository. It keeps test jobs away from itself unless you let it take them, after the lab machines and with a reserve for the cluster.',
   },
   {
     title: 'The lab machines',
@@ -165,6 +165,10 @@ const parts = [
     text: 'Any machine you work at, macOS included, can be a client: one restricted SSH key to the primary. Its commit travels with the request, so nothing has to be on a code host first.',
   },
   {
+    title: 'A stack to work against',
+    text: "A project's stack can also be kept on the cluster for a person or an agent: start it, open its ports on localhost, run commands in it, read its logs. It ranks below every test run and is removed when left unused.",
+  },
+  {
     title: 'A primary that can move',
     text: 'The primary can be a dedicated machine nobody sits at. Its configuration is backed up and restored elsewhere, and the cluster is formed again around the new address.',
   },
@@ -184,6 +188,14 @@ const parts = [
     title: 'A priority',
     text: 'A run that lands a change goes ahead of a fix, and a fix ahead of new work. What does not fit waits in the queue instead of slowing the rest.',
   },
+  {
+    title: 'A queue that explains itself',
+    text: 'A waiting run says what it waits behind, which machines it can never go to and why, and where and when it is expected. A run too big for every machine is refused instead of waiting for ever.',
+  },
+  {
+    title: 'Maintenance without false failures',
+    text: 'A machine is drained before it is rebooted, powered off or upgraded. A run evicted or lost with its machine is started once more.',
+  },
 ];
 
 const rules = [
@@ -199,7 +211,9 @@ const exitCodes = [
   { code: '92', meaning: 'The stage needs a Docker daemon and none came up.' },
   { code: '93', meaning: 'The run ended without a verdict: evicted, past its deadline, removed.' },
   { code: '94', meaning: 'No usable facilitator here.' },
+  { code: '95', meaning: 'The command was used wrongly.' },
   { code: '96', meaning: 'The run could not be prepared.' },
+  { code: '130', meaning: 'The run was cancelled: recorded as that, never as a failing test.' },
 ];
 
 const safety = [
@@ -214,6 +228,10 @@ const safety = [
   {
     title: 'Sudo only when asked',
     text: 'The rule that lets the tool act on a lab machine without a password is installed only on request, and removed with the machine.',
+  },
+  {
+    title: 'A privileged daemon for containers',
+    text: 'A stage that starts containers gets its own Docker daemon, which is privileged. Run only code you would run on that machine anyway.',
   },
   {
     title: 'A trusted network is assumed',
