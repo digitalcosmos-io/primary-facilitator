@@ -522,7 +522,7 @@ grep -q 'place 2 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30
 ok 'the second waits behind the first, in the order the scheduler takes them'
 expect 0 '"expected_node": "lab-host-b"' 'the queue as a list for a program' queue --json
 # node_capacity reads the same JSON: allocatable, and free after what running pods requested.
-cap() { PRIMARY_FACILITATOR_NODES_JSON=$Q/nodes.json PRIMARY_FACILITATOR_PODS_JSON=$Q/pods.json python3 scripts/queue.py --capacity "$1"; }
+cap() { PRIMARY_FACILITATOR_NODES_JSON=$Q/nodes.json PRIMARY_FACILITATOR_PODS_JSON=$Q/pods.json python3 scripts/queue.py --capacity "$@"; }
 [ "$(cap test)" = "$(printf 'lab-host-b 7000 13312 3000 3072\nlab-host-c 5000 6144 5000 6144')" ] || fail "node capacity is wrong: $(cap test)"
 ok 'node capacity: what each test node offers, and what is free of it after running pods'
 [ "$(cap test,primary | head -n 1)" = 'lab-host-a 10000 26624 10000 26624' ] || fail "the primary is not counted when it takes runs: $(cap test,primary)"
@@ -545,6 +545,39 @@ PY
 queue --run unit-run-2 --line >"$OUT" 2>&1
 ! grep -q 'can never start' "$OUT" || fail "a run that a node out of scheduling can take was called impossible"
 ok 'a run that only a node out of scheduling can take is not marked as never starting'
+grep -q 'no node in service can take it; lab-host-b (out of scheduling) could take it: on the primary, make node-resume' "$OUT" || fail "the queue did not name the node held back: $(cat "$OUT")"
+ok 'the queue names the node that is held back, and the command that resumes it'
+expect 0 '"held_back"' 'and in the list for a program' queue --json
+[ "$(cap test)" = "$(printf 'lab-host-b 7000 13312 0 0\nlab-host-c 5000 6144 5000 6144')" ] || fail "a node out of scheduling is counted as free: $(cap test)"
+ok 'node capacity: a node out of scheduling has nothing free, and still says what it offers'
+[ "$(cap test --reserved | head -n 1)" = 'lab-host-b 7000 13312 3000 3072' ] || fail "--reserved lost what the pods of a held node reserve: $(cap test --reserved)"
+ok 'node capacity --reserved still says what its pods reserve'
+python3 - "$Q" <<'PY'
+import json, sys
+q = sys.argv[1]
+nodes = json.load(open(q + "/nodes.json"))
+for n in nodes["items"]:
+    if n["metadata"]["name"] == "lab-host-b":
+        n["spec"] = {}
+        n["status"]["conditions"][0]["status"] = "Unknown"
+json.dump(nodes, open(q + "/nodes.json", "w"))
+PY
+expect 0 'lab-host-b (not ready) could take it' 'the queue names a node that is off' queue --run unit-run-2 --line
+[ "$(cap test | head -n 1)" = 'lab-host-b 7000 13312 0 0' ] || fail "a node that is off is counted as free: $(cap test)"
+ok 'node capacity: a node that is off has nothing free'
+# The primary takes such runs, and the stage's own node_label keeps this one off it.
+cp "$Q/pods.json" "$Q/pods.saved"
+python3 - "$Q" <<'PY'
+import json, sys
+q = sys.argv[1]
+pods = json.load(open(q + "/pods.json"))
+for p in pods["items"]:
+    p["spec"]["affinity"] = {"nodeAffinity": {"requiredDuringSchedulingIgnoredDuringExecution": {"nodeSelectorTerms": [
+        {"matchExpressions": [{"key": "primary-facilitator/role", "operator": "In", "values": ["test", "primary"]}]}]}}}
+json.dump(pods, open(q + "/pods.json", "w"))
+PY
+expect 0 "never on lab-host-a: the stage's node_label keeps it to primary-facilitator/role=test" 'a run its node_label keeps off the primary is not blamed on the setting of the primary' queue --run unit-run-2 --line
+mv "$Q/pods.saved" "$Q/pods.json"
 python3 - "$Q" <<'PY'
 import json, sys
 q = sys.argv[1]

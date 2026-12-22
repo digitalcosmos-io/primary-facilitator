@@ -447,7 +447,7 @@ follow_run() {
       if [ "$reason" != "$last" ] || [ $((SECONDS - told)) -ge 600 ]; then
         [ "$reason" = "$last" ] || say "[$id] waiting: ${reason:-starting}"
         case $reason in
-          *Insufficient* | *"didn't match"*)
+          *Insufficient* | *"didn't match"* | *unschedulable*)
             words=$(queue_words "$id")
             [ -z "$words" ] || say "[$id] in the queue: $words"
             # No node of the cluster can ever take it, off or out of scheduling included: it
