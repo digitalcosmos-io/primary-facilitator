@@ -1,7 +1,7 @@
 # The project's website
 
 Static files, no build step: open `index.html` in a browser, or serve the folder
-(`python3 -m http.server -d site 8000`). Published at https://primaryfacilitator.com/ (the canonical address in the page's head).
+(`python3 -m http.server -d site 8000`). The published site is `website/`; this page is kept as the earlier version.
 
 - **Content rule**: everything on the page must be true of the repository today. The "Status"
   section is copied from `README.md`; change both together.

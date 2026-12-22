@@ -93,7 +93,9 @@ primary-facilitator run --changed    <span class="dc-code__mute"># only the stag
 primary-facilitator run unit --fresh <span class="dc-code__mute"># again, although it passed for this commit</span>
 primary-facilitator project kit      <span class="dc-code__mute"># put the helper into the project, or update it</span>
 primary-facilitator project audit    <span class="dc-code__mute"># what still keeps its work off the cluster</span>
-primary-facilitator benchmark        <span class="dc-code__mute"># what runs reserved against what they used</span></pre>
+primary-facilitator benchmark        <span class="dc-code__mute"># what runs reserved against what they used</span>
+primary-facilitator queue            <span class="dc-code__mute"># why a run waits, and until when</span>
+primary-facilitator stack up         <span class="dc-code__mute"># a stack to work against, if the project declares one</span></pre>
         </div>
       </div>
     </section>
@@ -120,12 +122,13 @@ primary-facilitator benchmark        <span class="dc-code__mute"># what runs res
             </div>
           </div>
 
-          <pre class="dc-code dc-reveal" aria-label="Day-to-day commands">make node-poweroff                   <span class="dc-code__mute"># every lab machine, not the primary</span>
+          <pre class="dc-code dc-reveal" aria-label="Day-to-day commands">make node-poweroff                   <span class="dc-code__mute"># drain, then every lab machine, not the primary</span>
 make node-wake
 make node-resume
 
 make node-add NAME=lab-host-e ADDR=192.0.2.15 SSH_USER=agent
 make cluster-leave NODE=lab-host-b
+make cluster-upgrade                 <span class="dc-code__mute"># newer k3s, one machine at a time</span>
 
 make node-prepare                    <span class="dc-code__mute"># measuring tools, fan driver, governor</span>
 make node-benchmark                  <span class="dc-code__mute"># how fast is each machine</span>

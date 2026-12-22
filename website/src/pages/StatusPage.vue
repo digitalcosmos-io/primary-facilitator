@@ -83,7 +83,7 @@ const parts = [
   {
     part: 'Forming the cluster, the image registry, priorities',
     state: 'proven',
-    note: 'Removing a machine or the whole cluster is written, not yet run for real.',
+    note: 'Taking a machine out is proven. Removing the whole cluster is written, not yet run for real.',
   },
   {
     part: 'Registering a project and checking it against the contract',
@@ -103,7 +103,7 @@ const parts = [
   {
     part: 'The command a project uses: discovery, capacity, runs',
     state: 'proven',
-    note: "From a real project's directory.",
+    note: "From a real project's directory and from operator machines. It says what a waiting run waits behind, and what a finished one used beside what it reserved.",
   },
   {
     part: 'A record per project of what runs reserved against what they used',
@@ -152,8 +152,8 @@ const parts = [
   },
   {
     part: 'A first project running its full verification on the cluster',
-    state: 'written',
-    note: 'Its gates run on the cluster by themselves, several commits side by side on different machines. Its suites that start containers and its full test stack do not run there yet.',
+    state: 'proven',
+    note: 'Its gates, a sharded suite and the suites that start their own containers run there, from two operator machines, several commits side by side. Its largest suite fits one machine at a time and is being cut into shards; its stack divided among machines does not run yet.',
   },
   {
     part: "A project's stack kept on the cluster to work against",
