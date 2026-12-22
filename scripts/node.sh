@@ -262,8 +262,6 @@ cmd_node_reserve() {
 
 # ---------------------------------------------------------------- node-poweroff / node-reboot / node-resume
 
-POWER_NOTE=primary-facilitator/power
-
 # The cluster nodes to act on: role agent only (the primary is never in the list), or NODE=.
 power_targets() { nodes_selected | awk '$4 == "agent" { print $1 }'; }
 
@@ -288,7 +286,8 @@ power() {
     if ! node_ssh "$name" true </dev/null 2>/dev/null; then say "$name: not reachable (already off?)"; continue; fi
     if have_cluster && kc get "node/$name" >/dev/null 2>&1; then
       kc cordon "$name" >/dev/null
-      kc annotate --overwrite "node/$name" "$POWER_NOTE=$action" >/dev/null
+      kc annotate --overwrite "node/$name" "$POWER_NOTE=$action" \
+        "$POWER_BOOT=$(kc get "node/$name" -o jsonpath='{.status.nodeInfo.bootID}' 2>/dev/null)" >/dev/null
       kc drain "$name" --ignore-daemonsets --delete-emptydir-data --timeout=120s >/dev/null 2>&1 ||
         warn "$name: not drained within 2 minutes; what still runs on it ends with the machine"
     fi
@@ -301,7 +300,7 @@ power() {
 cmd_node_poweroff() {
   BOOT_IDS=''
   power poweroff
-  dry || say "Powered-off machines stay out of scheduling. To switch them on and resume them: make node-wake (or by hand, then make node-resume)"
+  dry || say "To switch them on: make node-wake, or by hand; one switched on by hand is back in scheduling at the next run (auto_resume), or at once with make node-resume"
 }
 
 # resume_one NAME — once the node is Ready again, let the scheduler use it.
@@ -313,7 +312,7 @@ resume_one() {
     [ "$i" -lt 30 ] || { warn "$name: not Ready in the cluster yet; run make node-resume later"; return 1; }
   done
   kc uncordon "$name" >/dev/null
-  kc annotate "node/$name" "$POWER_NOTE-" >/dev/null
+  kc annotate "node/$name" "$POWER_NOTE-" "$POWER_BOOT-" >/dev/null
   say "$name: Ready and schedulable"
 }
 
@@ -661,6 +660,7 @@ case ${1:-} in
   survey) cmd_node_survey ;;
   reboot) cmd_node_reboot ;;
   resume) cmd_node_resume ;;
+  returned) resume_returned ;;  # asked by primary-facilitator discover when no node is ready
   reserve) cmd_node_reserve ;;
   wake) cmd_node_wake ;;
   *) die "usage: $0 add|benchmark|enroll|fan|check|list|forget|poweroff|prepare|reboot|reserve|resume|survey|wake" ;;

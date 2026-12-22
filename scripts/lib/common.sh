@@ -248,6 +248,28 @@ write_ssh_config() {
 
 have_cluster() { [ -f "$KUBECONFIG_FILE" ] && kc get nodes >/dev/null 2>&1; }
 
+# What node-poweroff and node-reboot leave on a node they take out of scheduling: that it was
+# them, and which boot of the machine they ended.
+POWER_NOTE=$LABEL/power
+POWER_BOOT=$LABEL/power-boot
+
+# resume_returned — put back into scheduling each machine that node-poweroff or node-reboot took
+# out and that has started again since: Ready, and on another boot than the one that was ended.
+# One still going down is on the old boot, and one an operator holds back by hand carries no note:
+# both are left alone (met: two machines switched on again, not resumed, and a run that waited 72
+# minutes for them). auto_resume = 0 leaves it to node-resume. Never fails its caller.
+resume_returned() {
+  local name
+  ! dry && [ -f "$KUBECONFIG_FILE" ] && [ "$(setting AUTO_RESUME auto_resume 1)" = 1 ] || return 0
+  { kc --request-timeout=5s get nodes -o jsonpath='{range .items[*]}{.metadata.name}|{.spec.unschedulable}|{.metadata.annotations.primary-facilitator/power-boot}|{.status.nodeInfo.bootID}|{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}' 2>/dev/null || true; } |
+    awk -F'|' 'NF == 5 && $2 == "true" && $3 != "" && $4 != "" && $3 != $4 && $5 == "True" { print $1 }' |
+    while read -r name; do
+      kc uncordon "$name" </dev/null >/dev/null 2>&1 || continue
+      kc annotate "node/$name" "$POWER_NOTE-" "$POWER_BOOT-" </dev/null >/dev/null 2>&1 || true
+      say "$name: switched on again; back in scheduling (auto_resume)" >&2
+    done
+}
+
 # Refuses while test runs are executing on a target, unless FORCE=1: powering a machine off
 # under a run loses it.
 refuse_running_runs() { # TARGETS

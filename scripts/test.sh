@@ -433,7 +433,7 @@ queue_words() {
 
 follow_run() {
   ENDED=''
-  local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 words cap began=$SECONDS
+  local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 looked=$SECONDS words cap began=$SECONDS
   # The longest a run may wait for a node (max_queue_minutes; 0: no limit), counted from when
   # this follower began to wait for it.
   cap=$(setting MAX_QUEUE_MINUTES max_queue_minutes 0)
@@ -444,6 +444,8 @@ follow_run() {
     case $phase in
       Running | Succeeded | Failed) break ;;
     esac
+    # A machine switched on while the run waits may be all it waits for.
+    if [ $((SECONDS - looked)) -ge 60 ]; then resume_returned; looked=$SECONDS; fi
     if [ -n "$pod" ]; then
       reason=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.conditions[?(@.type=="PodScheduled")].message}{.status.containerStatuses[*].state.waiting.reason}' 2>/dev/null || true)
       # The scheduler's reason, and for a run that waits for room the queue in plain words: its
@@ -748,7 +750,7 @@ cmd_test_run() {
     verdict_reuse || exit 97
     for stage in $(printf '%s\n' "$order" | cut -d' ' -f2); do verdict_known "$stage" "$sha" >/dev/null || exit 97; done
   elif [ "${WAIT:-1}" = 1 ]; then fans_for_work; trap fans_after_work EXIT; fi
-  [ "${ANSWER_ONLY:-0}" = 1 ] || ensure_docker_runs
+  [ "${ANSWER_ONLY:-0}" = 1 ] || { resume_returned; ensure_docker_runs; }
   waves=$(printf '%s\n' "$order" | tail -n 1 | cut -d' ' -f1)
   for wave in $(seq 1 "$waves"); do
     # Submit every stage of the wave, so they run side by side; then follow each to its verdict.
@@ -1238,6 +1240,7 @@ cmd_stack_up() {
   ref=${REF:-HEAD}
   sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
   dry || cmd_stack_prune >/dev/null 2>&1 || true
+  resume_returned
   if ! dry && kc -n "$(stack_ns)" get job "$STACK" >/dev/null 2>&1; then
     stack_touch "$STACK"
     say "[$STACK] already up (one stack per client and project): primary-facilitator stack status, or stack down first"

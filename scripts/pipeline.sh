@@ -296,6 +296,7 @@ open_nodes() {
 # else says which is not and why.
 nodes_ready() {
   local seen n line bad=0
+  resume_returned
   seen=$(kc get nodes -l "$LABEL/pipeline.$NAME=$PROJECT" -o jsonpath='{range .items[*]}{.metadata.name} {.spec.unschedulable} {range .status.conditions[?(@.type=="Ready")]}{.status}{end}{"\n"}{end}' 2>/dev/null || true)
   for n in $(pipeline_nodes); do
     line=$(printf '%s\n' "$seen" | awk -v n="$n" '$1 == n')

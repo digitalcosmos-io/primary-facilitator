@@ -367,9 +367,11 @@ def unreachable_reason(lost):
     return "the cluster does not answer"
 
 
-def cluster():
+def cluster(resume=True):
     """State of the cluster as a consumer needs it: ready when at least one node that takes test jobs
-    is Ready: a test node, or the primary when primary_schedulable = 1."""
+    is Ready: a test node, or the primary when primary_schedulable = 1. With none ready, machines
+    that were switched on again since node-poweroff are first put back (auto_resume): a project
+    told "not usable" runs locally and submits nothing that would do it."""
     fake = os.environ.get("PRIMARY_FACILITATOR_NODES_FILE")
     if fake:  # a test stands in for the cluster with a file of node capacities
         count = sum(1 for line in open(fake) if line.strip())
@@ -385,6 +387,10 @@ def cluster():
         return {"state": "unreachable", "nodes": 0, "nodes_ready": 0, "address_lost": address_lost()}
     items = json.loads(done.stdout).get("items", [])
     ready, peers = ready_nodes(items)
+    if not ready and resume and any(n["spec"].get("unschedulable") for n in items):
+        subprocess.run([os.path.join(ROOT, "scripts", "node.sh"), "returned"], stdin=subprocess.DEVNULL,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return cluster(resume=False)
     return {"state": "ready" if ready else "no-nodes", "nodes": len(items), "nodes_ready": ready, "peers_ready": peers}
 
 

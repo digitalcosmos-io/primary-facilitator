@@ -69,7 +69,8 @@ Nothing has to be rebuilt: the stored images are still on disk.
   nothing is free at that size; it starts when something finishes, or run it with `--size`
   smaller.
 - `node(s) were unschedulable`, or `… (out of scheduling) could take it` in the queue: the
-  machines were powered off and are on again, or held back by hand — `make node-resume`.
+  machines were powered off and are on again, or held back by hand — `make node-resume`
+  (`auto_resume = 1` does it within a minute for those `node-poweroff` took out, runbook 5).
   `(not ready)`: switch the machine on first (`make node-wake`). Until then `capacity` and
   `test-queue` show them with nothing free.
 - `ErrImagePull` / `ImagePullBackOff`: the run is cancelled by itself after two minutes
