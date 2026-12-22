@@ -607,6 +607,17 @@ PY
 expect 0 'place 1 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left); expected on lab-host-b in about 30 min; the node takes 1 run(s) with their own Docker daemon at once' 'with room in CPUs and memory, a run waits for the node'"'"'s limit on Docker daemons, and the queue says so' queue
 rm -rf "$Q"
 
+# A stage kept to some nodes by its node_label takes its size from those alone, and is refused
+# when no node carries the label.
+cp "$P" "$P.label"
+echo 'stage.integration.node_label = disk=fast' >>"$P"
+printf 'lab-host-a 7000 13000 7000 13000\nlab-host-b 3500 6000 3500 6000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/label-nodes"
+labelled() { env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/label-nodes" PRIMARY_FACILITATOR_LABELLED_NODES="$1" make -s test-run DRY_RUN=1 STAGE=integration; }
+expect 0 'stage integration .* at size large' 'the large size is taken when the node with the label has room for it' labelled 'lab-host-a '
+expect 0 'stage integration .* at size small' 'and not when only a node without the label has' labelled 'lab-host-b '
+expect fail 'no node this run may use carries that label' 'a stage whose node_label no node carries is refused' labelled ''
+mv "$P.label" "$P"
+
 # The primary keeps every run it submits: a detached follower of its own records the verdict and
 # the logs, so a client whose connection drops does not take them with it. setsid is a script
 # here that writes down what it was asked to start, and starts nothing.

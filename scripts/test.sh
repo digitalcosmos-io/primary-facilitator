@@ -42,6 +42,10 @@ pick_size() {
   if [ "${ON_PRIMARY:-0}" != 1 ]; then
     primary_takes "$1" || PRIMARY_FACILITATOR_TEST_NODES_ONLY=1
     nodes=$(nodes_for_run)
+    if [ -n "$nodes" ]; then
+      nodes=$(stage_labelled "$1" "$nodes")
+      [ -n "$nodes" ] || die "stage $1 runs only on nodes labelled $(pget "stage.$1.node_label") (its node_label), and no node this run may use carries that label"
+    fi
     read -r label cpus mem <<<"$picked"
     if [ -n "$nodes" ] && [ "$(printf '%s\n' "$nodes" | FITS_SLOTS=0 fits 2 3 "$cpus" "$mem")" = 0 ]; then
       die "stage $1 at size $label ($cpus CPU / $mem) fits no node this run may use, even an idle one: $(printf '%s\n' "$nodes" | awk '{ printf "%s%s %g CPU / %.1fGi", (NR > 1 ? ", " : ""), $1, $2 / 1000, $3 / 1024 }'). Give the stage a smaller size in the profile, or a larger node to the cluster"
@@ -76,9 +80,9 @@ choose_size() {
       fi ;;
     *) die "size_policy must be speed or throughput, not '$policy'" ;;
   esac
-  # The primary's room counts only for a job that may run there.
+  # The primary's room counts only for a job that may run there, as any node's does (node_label).
   primary_takes "$1" || PRIMARY_FACILITATOR_TEST_NODES_ONLY=1
-  nodes=$(nodes_for_run)
+  nodes=$(stage_labelled "$1" "$(nodes_for_run)")
   while read -r label cpus mem; do
     [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && chosen="$label $cpus $mem" || true
   done <<<"$sizes"

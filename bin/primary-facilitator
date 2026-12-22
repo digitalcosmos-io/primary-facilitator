@@ -522,6 +522,8 @@ def never_on_lines(capacity):
             node = offers.get(never["node"])
             if never["why"] == "primary":
                 why = "it starts containers, and the primary takes such a stage only with primary_privileged_jobs = 1"
+            elif never["why"] == "label":
+                why = "it lacks the label the stage is kept to (its node_label, in the project's profile here or its manifest)"
             else:
                 has = f" ({node['cpu_m']['allocatable'] / 1000:g} CPU / {node['memory_mb']['allocatable'] / 1024:.1f}Gi)" if node else ""
                 why = (f"its smallest size ({small['label']}, {small['cpu_m'] / 1000:g} CPU / {small['memory_mb'] / 1024:g}Gi) "
