@@ -156,13 +156,15 @@ stage_never_on() {
 # and the primary too when primary_schedulable = 1: its allocatable is then what is left after
 # the reserve kept for the cluster itself. PRIMARY_FACILITATOR_NODES_FILE replaces the cluster
 # with a file of such lines, for tests.
+# A node out of scheduling or not Ready has nothing free; with --reserved, what its pods leave.
+# shellcheck disable=SC2120  # the argument is passed by scripts/cluster.sh
 node_capacity() {
   if [ -n "${PRIMARY_FACILITATOR_NODES_FILE:-}" ]; then cat "$PRIMARY_FACILITATOR_NODES_FILE"; return; fi
   [ -f "$KUBECONFIG_FILE" ] || return 0
   # Read as JSON by scripts/queue.py: the text of `kubectl describe` was parsed here before,
   # and its layout and units are not an interface.
   python3 "$ROOT/scripts/queue.py" --kubeconfig "$KUBECONFIG_FILE" \
-    --capacity "$(case $(job_roles) in *primary*) echo test,primary ;; *) echo test ;; esac)" 2>/dev/null || true
+    --capacity "$(case $(job_roles) in *primary*) echo test,primary ;; *) echo test ;; esac)" "$@" 2>/dev/null || true
 }
 
 # nodes_for_run — node_capacity as a run sees it. A run of a pipeline (PRIMARY_FACILITATOR_PIPELINE)

@@ -9,6 +9,14 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **The queue names machines held back, and they no longer count as free.** With both test nodes
+  switched on again and not yet resumed, a run waited 72 minutes and `queue` said only that they
+  hold `nothing the cluster reports`; it now names each node that could take the run and is out
+  of scheduling or not ready, with `make node-resume` (`held_back` in `--json`), and a follower
+  says so too. `capacity`, `test-queue` and the choice of a run's size counted such a node as
+  free; it now has nothing free. A run its stage's `node_label` keeps off the primary was
+  explained with `primary_privileged_jobs = 0` whatever the setting; it now names the label.
+  *Consuming projects: nothing to change.*
 - **`node-reboot` and `node-poweroff` drain the node first.** A run on a machine that went down
   under it ended as exit 255, a failure of the code, and the retry of a run lost with its node
   never fired (met on a real reboot); now the node is drained, the run is evicted and started

@@ -3,11 +3,13 @@
 never go to and why, what it waits behind, and the node and time it is expected to start at.
 
   queue.py --state DIR [--kubeconfig FILE] [--project P] [--run R] [--json] [--line]
-  queue.py --capacity ROLES [--kubeconfig FILE]
+  queue.py --capacity ROLES [--reserved] [--kubeconfig FILE]
 
 --capacity prints, per node with one of ROLES (comma-separated) that is open to test jobs, the
 line node_capacity in scripts/lib/project.sh gives: name, allocatable millicpu and MiB, free
-millicpu and MiB, and when the node counts docker-runs, those allocatable and free.
+millicpu and MiB, and when the node counts docker-runs, those allocatable and free. A node out of
+scheduling or not Ready has nothing free: no run can go there now. With --reserved it keeps what
+its pods leave free, for a table of what is reserved.
 
 Read-only: it reads the nodes and pods of the cluster and the runs the primary recorded
 (DIR/benchmarks/<project>/runs.tsv), and changes nothing. --line prints one line for --run, for
@@ -117,7 +119,14 @@ def effective(pod):
     return run
 
 
-def capacity(nodes_doc, pods_doc, roles):
+def out_of_service(node):
+    """Why the scheduler gives the node nothing now (off, or held back), or None."""
+    if not any(c["type"] == "Ready" and c["status"] == "True" for c in node["status"].get("conditions", [])):
+        return "not ready"
+    return "out of scheduling" if node["spec"].get("unschedulable") else None
+
+
+def capacity(nodes_doc, pods_doc, roles, reserved=False):
     """Lines of node_capacity: the nodes with one of ROLES, less a primary still closed to test
     jobs (CriticalAddonsOnly), with what running pods of every namespace have requested."""
     held = {}
@@ -135,10 +144,11 @@ def capacity(nodes_doc, pods_doc, roles):
         if any(t.get("key") == "CriticalAddonsOnly" for t in n["spec"].get("taints") or []):
             continue
         a, h = n["status"]["allocatable"], held.get(name, (0, 0, 0))
-        ac, am = cpu_m(a["cpu"]), mem_mi(a["memory"])
-        line = f"{name} {ac} {am} {ac - h[0]} {am - h[1]}"
+        total = (cpu_m(a["cpu"]), mem_mi(a["memory"]), count(a[SLOTS]) if SLOTS in a else 0)
+        free = [0, 0, 0] if out_of_service(n) and not reserved else [total[i] - h[i] for i in range(3)]
+        line = f"{name} {total[0]} {total[1]} {free[0]} {free[1]}"
         if SLOTS in a:
-            line += f" {count(a[SLOTS])} {count(a[SLOTS]) - h[2]}"
+            line += f" {total[2]} {free[2]}"
         lines.append(line)
     return lines
 
@@ -162,13 +172,25 @@ def usual_seconds(state, project, stage, cache={}):
 
 def matches(pod, node):
     """None when the pod may go to the node, else why not (its selector or its required affinity)."""
+    return selector_refuses(pod, node) or affinity_refuses(pod, node)
+
+
+def selector_refuses(pod, node):
     labels = node["metadata"].get("labels", {})
     for key, value in (pod["spec"].get("nodeSelector") or {}).items():
         if labels.get(key) != value:
             return key, value
+    return None
+
+
+def required_terms(pod):
     required = (((pod["spec"].get("affinity") or {}).get("nodeAffinity") or {})
                 .get("requiredDuringSchedulingIgnoredDuringExecution") or {})
-    terms = required.get("nodeSelectorTerms") or []
+    return required.get("nodeSelectorTerms") or []
+
+
+def affinity_refuses(pod, node):
+    labels, terms = node["metadata"].get("labels", {}), required_terms(pod)
     if terms and not any(all(holds(e, labels) for e in t.get("matchExpressions", [])) for t in terms):
         e = next((e for e in terms[0].get("matchExpressions", []) if not holds(e, labels)), {"key": "?", "values": []})
         return e["key"], ("not " if e.get("operator") == "NotIn" else "") + ",".join(e.get("values", []))
@@ -192,6 +214,11 @@ def holds(expression, labels):
 def never_reason(pod, node, need, alloc):
     if matches(pod, node):
         role = node["metadata"].get("labels", {}).get(f"{LABEL}/role")
+        if role == "primary" and required_terms(pod) and not affinity_refuses(pod, node):
+            # The job was made with the primary among its nodes (test.sh, affinity), so the primary
+            # is open to it: what keeps it off is the stage's own label, not the operator's setting.
+            key, value = selector_refuses(pod, node)
+            return f"the stage's node_label keeps it to {key}={value}"
         if role == "primary":
             own_docker = any((c.get("securityContext") or {}).get("privileged") for c in running_containers(pod))
             if own_docker:
@@ -223,8 +250,7 @@ def estimate(nodes_doc, pods_doc, state, now):
             continue
         a = n["status"]["allocatable"]
         every[n["metadata"]["name"]] = (n, (cpu_m(a["cpu"]), mem_mi(a["memory"])))
-        ready = any(c["type"] == "Ready" and c["status"] == "True" for c in n["status"].get("conditions", []))
-        if not ready or n["spec"].get("unschedulable"):
+        if out_of_service(n):
             continue
         nodes[n["metadata"]["name"]] = {"doc": n, "alloc": (cpu_m(a["cpu"]), mem_mi(a["memory"]), count(a[SLOTS]) if SLOTS in a else INF),
                                         "occupants": []}
@@ -267,10 +293,13 @@ def estimate(nodes_doc, pods_doc, state, now):
                     if best is None or t < best[0]:
                         best = (t, name)
                     break
+        # Nodes that could take it and are off or out of scheduling: often all that it waits for.
+        held_back = [{"node": name, "why": out_of_service(d)} for name, (d, al) in sorted(every.items())
+                     if out_of_service(d) and not never_reason(w["pod"], d, w["need"], al)]
         usual = usual_seconds(state, w["project"], w["stage"]) if w["part"] == "run" else None
         answer = {"run": w["run"], "project": w["project"], "stage": w["stage"], "position": place, "of": len(waiting),
                   "waiting_s": int(now - w["created"]), "cpu_m": w["need"][0], "memory_mb": w["need"][1],
-                  "never_on": never, "behind": [], "expected_node": None, "expected_in_s": None,
+                  "never_on": never, "held_back": held_back, "behind": [], "expected_node": None, "expected_in_s": None,
                   "impossible": bool(every) and all(never_reason(w["pod"], d, w["need"], al) for d, al in every.values())}
         if best:
             t, name = best
@@ -304,7 +333,9 @@ def words(a, project=None):
     parts = [f"place {a['position']} of {a['of']}"]
     if a.get("impossible"):
         parts = ["can never start: no node of the cluster can ever take it (cancel it, or give the stage a smaller size)"] + parts
-    if a["expected_node"] is None:
+    if a["expected_node"] is None and not a["behind"] and a["held_back"]:
+        parts.append("no node in service can take it")
+    elif a["expected_node"] is None:
         held = ", ".join(f"{other(b)} on {b['node']}" for b in a["behind"]) or "nothing the cluster reports"
         parts.append(f"no node it may use is expected to have room; they hold: {held}")
     elif a["expected_in_s"] == 0:
@@ -322,6 +353,9 @@ def words(a, project=None):
         parts.append(f"expected on {a['expected_node']} in about {minutes(a['expected_in_s'])}")
         if a.get("held_by"):
             parts.append(a["held_by"])
+    if a["held_back"]:
+        parts.append(", ".join(f"{n['node']} ({n['why']})" for n in a["held_back"])
+                     + " could take it: on the primary, make node-resume once the machine is on")
     if a["never_on"]:
         parts.append("never on " + "; ".join(f"{n['node']}: {n['why']}" for n in a["never_on"]))
     return "; ".join(parts)
@@ -331,6 +365,7 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--state")
     ap.add_argument("--capacity", metavar="ROLES")
+    ap.add_argument("--reserved", action="store_true")
     ap.add_argument("--kubeconfig")
     ap.add_argument("--project")
     ap.add_argument("--run")
@@ -341,7 +376,7 @@ def main():
         nodes = load("PRIMARY_FACILITATOR_NODES_JSON", o.kubeconfig, "get", "nodes")
         pods = load("PRIMARY_FACILITATOR_PODS_JSON", o.kubeconfig, "get", "pods", "-A",
                     "--field-selector=status.phase!=Succeeded,status.phase!=Failed")
-        for line in capacity(nodes, pods, o.capacity.split(",")):
+        for line in capacity(nodes, pods, o.capacity.split(","), o.reserved):
             print(line)
         return 0
     if not o.state:

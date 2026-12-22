@@ -342,7 +342,7 @@ cmd_cluster_usage() {
   local fan_dir=${PRIMARY_FACILITATOR_FAN_DIR:-/sys/devices/platform/applesmc.768} hwmon=${PRIMARY_FACILITATOR_HWMON_DIR:-/sys/class/hwmon} probe cap name _addr _rest got
   probe=${USAGE_PROBE//FAN_DIR/$fan_dir}
   probe=${probe//HWMON_DIR/$hwmon}
-  cap=$(node_capacity || true)
+  cap=$(node_capacity --reserved || true)
   {
     while read -r name _addr _rest; do
       got=$(node_ssh "$name" "$probe" </dev/null 2>/dev/null) || got=''
