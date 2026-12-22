@@ -27,8 +27,13 @@ hand, then:
 make node-resume                # waits for Ready, puts each back into scheduling
 ```
 
-**Do not skip the resume**: a machine that was powered off stays `SchedulingDisabled` and gets
-no runs until `node-wake` or `node-resume` has put it back.
+A machine switched on by hand and not resumed is put back by itself (`auto_resume = 1`, the
+default) when a run is submitted, once a minute while one waits, and when `discover` finds no node
+ready: once it is Ready on another boot than the one `node-poweroff` ended (written, tested
+against a scripted cluster, not yet through a real power-off). Until then it is
+`SchedulingDisabled` and gets no runs. With `auto_resume = 0`, or for a machine powered off by a
+version before this one, only `node-wake` or `node-resume` puts it back. To keep a machine out,
+hold it by hand: `primary-facilitator kubectl cordon <node>` after it was resumed.
 
 ## Restart every machine — written, not yet run for real
 

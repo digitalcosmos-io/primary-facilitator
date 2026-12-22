@@ -607,6 +607,27 @@ PY
 expect 0 'place 1 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left); expected on lab-host-b in about 30 min; the node takes 1 run(s) with their own Docker daemon at once' 'with room in CPUs and memory, a run waits for the node'"'"'s limit on Docker daemons, and the queue says so' queue
 rm -rf "$Q"
 
+# Machines that node-poweroff took out of scheduling are put back once they have started again,
+# and only those: not one still on the boot that was ended, not one that is off, not one held back
+# by hand. The cluster here is a script that lists them and writes down what it is asked.
+R=$PRIMARY_FACILITATOR_LOCAL_DIR/returned
+mkdir -p "$R"
+printf '#!/bin/sh\ncase "$*" in *"get nodes"*) printf "%%s\\n" "back|true|boot-1|boot-2|True" "going-down|true|boot-1|boot-1|True" "off|true|boot-1|boot-2|Unknown" "by-hand|true||boot-2|True" "working||boot-1|boot-2|True" ;; *) echo "$*" >>"%s/calls" ;; esac\n' "$R" >"$R/kubectl"
+chmod +x "$R/kubectl"
+KUBE=$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig
+HAD_KUBE=1; [ -e "$KUBE" ] || { HAD_KUBE=0; mkdir -p "${KUBE%/*}"; : >"$KUBE"; }
+expect 0 'back: switched on again; back in scheduling' 'a machine that has started again is put back into scheduling' env PATH="$R:$PATH" scripts/node.sh returned
+[ "$(grep -c uncordon "$R/calls")" = 1 ] && grep -q 'uncordon back$' "$R/calls" || fail "the wrong machines were put back: $(cat "$R/calls")"
+ok 'and no other: not one going down, off, held back by hand, or working'
+grep -q 'annotate node/back primary-facilitator/power- primary-facilitator/power-boot-' "$R/calls" || fail "the note was left on the machine: $(cat "$R/calls")"
+ok 'its note is removed'
+rm "$R/calls"
+env AUTO_RESUME=0 PATH="$R:$PATH" scripts/node.sh returned && env DRY_RUN=1 PATH="$R:$PATH" scripts/node.sh returned
+[ ! -e "$R/calls" ] || fail "auto_resume = 0 or DRY_RUN changed the cluster: $(cat "$R/calls")"
+ok 'auto_resume = 0 and DRY_RUN change nothing'
+[ "$HAD_KUBE" = 1 ] || rm -f "$KUBE"
+rm -rf "$R"
+
 # A stage kept to some nodes by its node_label takes its size from those alone, and is refused
 # when no node carries the label.
 cp "$P" "$P.label"

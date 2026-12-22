@@ -9,6 +9,12 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **A machine switched on again is put back into scheduling by itself.** After `node-poweroff` a
+  machine stayed out until someone ran `node-resume` (met: a run waited 72 minutes for two that
+  were on). `node-poweroff` and `node-reboot` now note which boot they ended; a machine that is
+  Ready on another boot is put back when a run is submitted, once a minute while one waits, and
+  when `discover` finds no node ready. One held back by hand is left alone. New setting
+  `auto_resume` (default 1; 0: as before). *Consuming projects: nothing to change.*
 - **A stage's size is chosen from the nodes its `node_label` allows.** Only the job knew of the
   label: the choice of a size, and `capacity`, counted the room of nodes the stage never runs on,
   so a run could take a size that waits while a smaller one had room. `capacity` now names such a
