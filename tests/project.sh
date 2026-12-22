@@ -77,6 +77,19 @@ expect 0 'integration .* large .* 1/2 ' 'a primary that is not among the nodes (
   env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" PRIMARY_SCHEDULABLE=1 PRIMARY_FACILITATOR_PRIMARY_NODE=lab-host-c make -s project-capacity
 ! grep -q 'never runs on' "$OUT" || fail "a primary that offers nothing is named: $(grep 'never runs on' "$OUT")"
 ok 'and closes no node to any stage'
+# A stage kept to some nodes by its node_label: the room of the others is not its room.
+cp "$P" "$P.label"
+echo 'stage.integration.node_label = disk=fast' >>"$P"
+expect 0 'integration never runs on lab-host-a: ' 'project-capacity names a node that lacks the node_label of a stage' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" PRIMARY_FACILITATOR_LABELLED_NODES='lab-host-b ' make -s project-capacity
+grep -q 'integration .* small .* 1/1 .*gets this' "$OUT" || fail "the room of a node without the label is counted: $(grep '^integration' "$OUT")"
+ok 'and chooses the size from the nodes that carry it'
+grep -q 'unit .*/2 ' "$OUT" || fail "a stage without a node_label lost a node"
+ok 'a stage without a node_label keeps every node'
+echo 'stage.elsewhere.node_label = disk=fast' >>"$P"
+expect 0 'elsewhere .*no size in this profile' 'a stage the profile only adds a node_label to does not end project-capacity' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" PRIMARY_FACILITATOR_LABELLED_NODES='lab-host-b ' make -s project-capacity
+mv "$P.label" "$P"
 printf 'lab-host-a 1000 2000 1000 2000\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/nodes"
 expect fail 'fits on no node' 'project-check fails a stage no node can ever hold' \
   env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/nodes" make -s project-check

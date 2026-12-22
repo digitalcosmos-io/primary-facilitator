@@ -9,6 +9,13 @@ First usable shape, exercised on labs of a primary and two to four machines. The
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **A stage's size is chosen from the nodes its `node_label` allows.** Only the job knew of the
+  label: the choice of a size, and `capacity`, counted the room of nodes the stage never runs on,
+  so a run could take a size that waits while a smaller one had room. `capacity` now names such a
+  node (`never_on`, why `label`), and a stage whose label no node carries is refused at once.
+  `make project-capacity` no longer ends in a division by zero when the local profile only adds a
+  `node_label` to a stage of the manifest.
+  *Consuming projects: nothing to change; a program that reads `never_on` may meet the new word.*
 - **The queue names machines held back, and they no longer count as free.** With both test nodes
   switched on again and not yet resumed, a run waited 72 minutes and `queue` said only that they
   hold `nothing the cluster reports`; it now names each node that could take the run and is out

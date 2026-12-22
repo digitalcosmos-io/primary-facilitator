@@ -206,6 +206,8 @@ cmd_project_capacity() {
   printf '%-16s %-9s %6s %8s %9s %9s  %s\n' STAGE SIZE CPUS MEMORY FITS_NOW AT_ONCE NOTE
   for s in $(stages); do
     sizes=$(stage_sizes "$s")
+    # A stage this profile only adds to (a node_label), its command and sizes in the manifest.
+    sized "$sizes" || { printf '%-16s %s\n' "$s" "no size in this profile: it is declared in the project's manifest (primary-facilitator capacity, in the project)"; continue; }
     nodes=$(stage_nodes "$s" "$all" "$primary")  # a stage kept off the primary does not count its room
     chosen=$(printf '%s\n' "$sizes" | while read -r label cpus mem; do
       [ "$(printf '%s\n' "$nodes" | fits 4 5 "$cpus" "$mem")" -gt 0 ] && echo "$label" || true
@@ -224,10 +226,12 @@ cmd_project_capacity() {
   done
   # The part of the cluster a stage leaves idle whatever is free: say it, with what would change it.
   for s in $(stages); do
+    sized "$(stage_sizes "$s")" || continue
     read -r label cpus mem <<<"$(stage_sizes "$s" | head -n 1)"
     stage_never_on "$s" "$all" "$primary" | while read -r node why; do
       case $why in
         primary) say "$s never runs on $node: it starts containers, and the primary takes such a stage only with primary_privileged_jobs = 1" ;;
+        label) say "$s never runs on $node: it lacks the label the stage is kept to ($(pget "stage.$s.node_label"))" ;;
         *) say "$s never runs on $node: its smallest size ($label, $cpus CPU / $mem) is more than the node offers ($(printf '%s\n' "$all" | awk -v n="$node" '$1 == n { printf "%g CPU / %.1fGi", $2 / 1000, $3 / 1024 }'))" ;;
       esac
     done
@@ -238,7 +242,7 @@ cmd_project_capacity() {
 #   node  <name> <alloc_millicpu> <alloc_Mi> <free_millicpu> <free_Mi>
 #   primary <name>                              the node that is the primary, when it takes test jobs
 #   size  <stage> <label> <millicpu> <Mi> <fits_now> <fits_ever> <runs_at_once> <chosen 0|1>
-#   never <stage> <node> <primary|size>         a node no run of the stage can ever go to (stage_never_on)
+#   never <stage> <node> <primary|label|size>        a node no run of the stage can ever go to (stage_never_on)
 cmd_project_capacity_raw() {
   local all nodes primary s sizes label cpus mem chosen first FITS_SLOTS
   need_project
@@ -248,6 +252,7 @@ cmd_project_capacity_raw() {
   [ -z "$primary" ] || printf 'primary\t%s\n' "$primary"
   for s in $(stages); do
     sizes=$(stage_sizes "$s")
+    sized "$sizes" || continue
     nodes=$(stage_nodes "$s" "$all" "$primary")
     # A stage with its own Docker daemon also needs a free docker-runs where a node carries them.
     FITS_SLOTS=0

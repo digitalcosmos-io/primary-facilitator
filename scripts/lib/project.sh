@@ -127,25 +127,52 @@ primary_among() {
   [ -z "$p" ] || printf '%s\n' "$1" | awk -v p="$p" '$1 == p { print p; exit }'
 }
 
+# sized SIZES — whether every line of SIZES (stage_sizes) has CPUs and memory to count with.
+sized() { printf '%s\n' "$1" | awk 'NF < 3 || $2 + 0 <= 0 || $3 + 0 <= 0 { bad = 1 } END { exit bad }'; }
+
 # stage_nodes STAGE NODES PRIMARY — NODES (lines of node_capacity) as a run of the stage sees
-# them: without the node PRIMARY when the stage may not run there (primary_takes).
+# them: without the node PRIMARY when the stage may not run there (primary_takes), and without
+# the nodes its node_label keeps it off (stage_labelled).
 stage_nodes() {
-  if [ -z "$3" ] || primary_takes "$1"; then printf '%s\n' "$2"; else printf '%s\n' "$2" | awk -v p="$3" '$1 != p'; fi
+  if [ -z "$3" ] || primary_takes "$1"; then stage_labelled "$1" "$2"
+  else stage_labelled "$1" "$(printf '%s\n' "$2" | awk -v p="$3" '$1 != p')"; fi
+}
+
+# nodes_with KEY=VALUE — the names of the nodes that carry the label, on one line; fails when the
+# cluster cannot say. PRIMARY_FACILITATOR_LABELLED_NODES stands in for the cluster, for tests.
+nodes_with() {
+  if [ -n "${PRIMARY_FACILITATOR_LABELLED_NODES+set}" ]; then printf '%s' "$PRIMARY_FACILITATOR_LABELLED_NODES"; return; fi
+  [ -z "${PRIMARY_FACILITATOR_NODES_FILE:-}" ] && [ -f "$KUBECONFIG_FILE" ] || return 1
+  kc --request-timeout=5s get nodes -l "$1" -o jsonpath='{range .items[*]}{.metadata.name} {end}' 2>/dev/null
+}
+
+# stage_labelled STAGE NODES — NODES without those that lack the stage's node_label: its jobs are
+# never placed there, so their room is not the stage's. Counted, a run took a size only such a
+# node had room for, and waited while a smaller one could have started. All of NODES without a
+# node_label, or when the cluster does not say which nodes carry it.
+stage_labelled() {
+  local label names
+  label=$(pget "stage.$1.node_label")
+  if [ -n "$label" ] && names=$(nodes_with "$label"); then
+    printf '%s\n' "$2" | awk -v w=" $names " 'NF && index(w, " " $1 " ")'
+  else printf '%s\n' "$2"; fi
 }
 
 # stage_never_on STAGE NODES PRIMARY — one line per node of NODES that no run of the stage can
-# ever go to, and why: "<node> primary" (the primary is closed to this stage) or "<node> size"
-# (the stage's smallest size is more than the node offers when nothing runs on it). Capacity
+# ever go to, and why: "<node> primary" (the primary is closed to this stage), "<node> label"
+# (it lacks the stage's node_label) or "<node> size" (the stage's smallest size is more than the node offers when nothing runs on it). Capacity
 # that stands idle while runs of the stage wait is one of these.
 stage_never_on() {
-  local sizes closed=$3 label cpus mem
+  local sizes closed=$3 label cpus mem open
   ! primary_takes "$1" || closed=''
+  open=$(stage_labelled "$1" "$2" | awk '{ printf "%s ", $1 }')
   # "millicpu:Mi" per size, on one line: not every awk takes a newline in a -v value.
   sizes=$(stage_sizes "$1" | while read -r label cpus mem; do printf '%s:%s ' "$(to_millicpu "$cpus")" "$(to_mi "$mem")"; done)
-  printf '%s\n' "$2" | awk -v closed="$closed" -v sizes="$sizes" '
+  printf '%s\n' "$2" | awk -v closed="$closed" -v open=" $open" -v sizes="$sizes" '
     BEGIN { n = split(sizes, s, " ") }
     NF == 0 { next }
     $1 == closed { print $1, "primary"; next }
+    !index(open, " " $1 " ") { print $1, "label"; next }
     { ok = 0; for (i = 1; i <= n; i++) { split(s[i], f, ":"); if ($2 >= f[1] + 0 && $3 >= f[2] + 0) ok = 1 } if (!ok) print $1, "size" }'
 }
 

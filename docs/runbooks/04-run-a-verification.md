@@ -223,6 +223,7 @@ Read it before changing a stage's size or cutting a stage in parts:
   its setup): in this primary's `config/local/projects/<name>.conf`, the lab's own file,
   `stage.<name>.node_label = primary-facilitator/role=test` keeps it off the primary, or any
   `key=value` a node carries (`kubectl label node …`). The local file's wins over the manifest's.
+  A run's size is then chosen from those nodes alone, and `capacity` names the others.
   Measure the disk with `dd if=/dev/zero of=/var/tmp/f bs=8k count=500 oflag=dsync`: a few
   milliseconds a write is ordinary for an SSD, tens is slow.
 
