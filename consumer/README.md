@@ -128,6 +128,7 @@ copied suite. Every version speaks contract 1.
 
 | Kit | Since | What changed for a project |
 |---|---|---|
+| 0.2.6 | 2026-12-23 | `status` asks the installation once, and not at all when the stage stays local (0.2.5 added a second `discover`, seconds on a client, at level off too); the newer-kit line shows only when `status` asks, and never for an older kit |
 | 0.2.5 | 2026-12-11 | `status` says when the installed facilitator ships a newer kit |
 | 0.2.4 | 2026-12-10 | `stage.<name>.offload = only`: the cluster or nothing for that stage, no local fallback where a facilitator is installed (exit 94 when it cannot be used) |
 | 0.2.3 | 2026-12-06 | a hang-up of the caller ends the run's follower, as a stop does |

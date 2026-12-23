@@ -29,9 +29,9 @@ stub() {
 #!/bin/sh
 case "\$1" in
   discover)
-    # The kit the installation ships, when asked for it (STUB_KIT; none: an older installation).
-    case "\$*" in *kit.shipped*) printf '%s\n' "\${STUB_KIT:-}"; exit 0 ;; esac
-    printf '%s\n%s\n%s\n' '$1' '$2' '$3'; [ '$2' = true ] || exit 94 ;;
+    echo discover >>"$BIN/discovers"
+    # The kit the installation ships is the fourth field (STUB_KIT; none: an older installation).
+    printf '%s\n%s\n%s\n%s\n' '$1' '$2' '$3' "\${STUB_KIT:-}"; [ '$2' = true ] || exit 94 ;;
   run) [ '$4' = 0 ] || exit $4; echo unit-abc1234-0f0f0f ;;
   wait) sleep ${6:-0}; echo "stub followed run \$2 on the cluster"; exit $5 ;;
   policy) cat "$BIN/machine-level" 2>/dev/null; exit 0 ;;
@@ -286,5 +286,16 @@ expect 0 "this copy of the kit is $mine; the installed primary-facilitator ships
 if [ "$rc" = 0 ] && ! grep -q 'copy of the kit' "$OUT"; then ok 'and nothing when it ships this one'; else bad 'status spoke of the kit when it is current'; fi
 (cd "$TREE" && env PATH="$PATHS" bash "$HELPER" status) >"$OUT" 2>&1; rc=$?
 if [ "$rc" = 0 ] && ! grep -q 'copy of the kit' "$OUT"; then ok 'nor when the installation names no kit'; else bad 'status spoke of the kit of an installation that names none'; fi
+(cd "$TREE" && env PATH="$PATHS" STUB_KIT=0.0.9 bash "$HELPER" status) >"$OUT" 2>&1; rc=$?
+if [ "$rc" = 0 ] && ! grep -q 'copy of the kit' "$OUT"; then ok 'nor when the installation ships an older one: no downgrade is advised'; else bad 'status advised a downgrade of the kit'; fi
+# discover may cross the network: status asks once, and at level off, or for a stage that stays
+# here, not at all.
+discovers() { rm -f "$BIN/discovers"; (cd "$TREE" && env PATH="$PATHS" STUB_KIT=9.9.9 bash "$HELPER" status "$@") >"$OUT" 2>&1; rc=$?; asked=$(cat "$BIN/discovers" 2>/dev/null | wc -l); }
+discovers unit
+[ "$rc" = 0 ] && [ "$asked" -eq 1 ] && ok 'status asks the installation once, the kit in the same call' || bad "status asked the installation $asked times, wanted 1"
+discovers --offload off unit
+[ "$rc" = 0 ] && [ "$asked" -eq 0 ] && ok 'at level off status never asks the installation' || bad "at level off status asked the installation $asked times"
+discovers --offload landing unit
+[ "$rc" = 0 ] && [ "$asked" -eq 0 ] && ok 'status asks nothing for a stage that stays local' || bad "status asked $asked times for a stage that stays local"
 
 if [ "$failed" = 0 ]; then printf 'all %d checks passed\n' "$passed"; else printf '%d of %d checks FAILED\n' "$failed" "$((passed + failed))"; exit 1; fi

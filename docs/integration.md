@@ -59,7 +59,7 @@ facilitator here?" in one cheap step, from any worktree, with no configuration.
    ```json
    {
      "contract": 1,
-     "version": "0.2.5",
+     "version": "0.2.6",
      "cluster": {"state": "ready", "nodes": 4, "nodes_ready": 4},
      "capabilities": ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request", "benchmark", "queue"],
      "registry": "registry.primary-facilitator.internal",
@@ -67,7 +67,7 @@ facilitator here?" in one cheap step, from any worktree, with no configuration.
      "project": {"name": "example-project", "known": true, "source": "manifest",
                  "enabled": true, "ready": true, "missing": [],
                  "commit": "<sha>", "dirty": false, "commits_from": "primary"},
-     "kit": {"shipped": "0.2.5", "project": "0.2.4", "path": "tools/primary-facilitator.sh", "current": false},
+     "kit": {"shipped": "0.2.6", "project": "0.2.4", "path": "tools/primary-facilitator.sh", "current": false},
      "usable": true,
      "reason": ""
    }

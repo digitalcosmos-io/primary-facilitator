@@ -3,12 +3,25 @@
 Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
-## 0.2.5 — unreleased (contract 1)
+## 0.2.6 — unreleased (contract 1)
 
 First usable shape, exercised on labs of a primary and two to four machines. The version (the
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **Sending a commit to the primary no longer runs the project's `pre-push` hook.** A client
+  pushes its commit to the primary with `discover`, `capacity`, `run`, `stack` and `pipeline
+  request`, and git ran the project's hook at each: in a project whose hook is its gate set,
+  `discover` took over 60 s and loaded the machine the cluster was to relieve (met), and a red
+  hook read as a primary that cannot be used. The hook still runs on the project's own pushes.
+  *Consuming projects: nothing to change; update the installation on each client.*
+- **The helper's `status` asks the installation once, and not when the answer is local (kit
+  0.2.6).** Kit 0.2.5 looked up the shipped kit with a `discover` of its own, before the level
+  was read: on a client each `status` waited seconds more, at level `off` too, where the helper
+  promises never to ask (met: 0.06 s became 7 to 15 s, in a project whose verify scripts call it).
+  The kit's version now comes with the one `discover` that decides; a shipped kit older than the
+  copy is no longer announced. *Consuming projects: skip 0.2.5; `primary-facilitator project
+  kit`, then the copied suite.*
 - **A machine switched on again is put back into scheduling by itself.** After `node-poweroff` a
   machine stayed out until someone ran `node-resume` (met: a run waited 72 minutes for two that
   were on). `node-poweroff` and `node-reboot` now note which boot they ended; a machine that is

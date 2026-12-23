@@ -42,7 +42,8 @@ The primary reads the project's manifest from that commit, builds the image if t
 changed, submits the job and streams the log and the exit code back. On the client the
 project's helper and `make` targets are unchanged: the same command, the same exit codes.
 
-The commit is pushed with `discover`, `capacity`, `run`, `stack` and `pipeline request`. A
+The commit is pushed with `discover`, `capacity`, `run`, `stack` and `pipeline request`. The
+project's own `pre-push` hook is not run for it. A
 question about runs (`status`, `queue`, `logs`, `wait`, `cancel`, `benchmark`, `pipeline status`) sends
 none: the primary answers it with the project as the commit this client last sent describes it,
 so a run can be followed or stopped after the checkout has moved to another commit.
@@ -206,4 +207,5 @@ SAME_MACHINE=1`.
 | `commit … was asked for by …; only that machine, or the operator on the primary, can stop it` | `pipeline cancel` from another client | ask them, or `make pipeline-cancel NAME=…` on the primary |
 | `commit … has not reached the primary` | `status`, `queue`, `logs`, `wait`, `cancel` or `benchmark` before any `discover` or `run` of this project from this client; or `pipeline wait` / `pipeline cancel` for a commit never requested. (After a first `discover` or `run` these questions are answered wherever the checkout has moved to; a primary older than this fix refused them after every new commit or pull, and took `--ref <the commit that was sent>`.) | run `primary-facilitator discover` in the project once |
 | A script that runs the command in the background stops silently when a key is pressed, or the next command of a script gets no input | a copy of the command older than this fix let its connection to the primary read the terminal | update the installation on the client (`git pull` in its clone); the command now gives that connection no input. In your own scripts, start background parts with `</dev/null` |
+| Every `discover`, or `status` of the project's helper, takes on a client as long as the project's checks | a copy of the command older than this fix ran the project's `pre-push` hook each time it sent a commit | update the installation on the client (`git pull` in its clone) |
 | The first run from a client takes long | the whole history of the project is pushed once | later pushes send only new commits |

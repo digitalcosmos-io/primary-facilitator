@@ -56,6 +56,16 @@ grep -q 'project: example-project (manifest)' "$OUT" || fail "the primary did no
 ok "the primary reads the project's manifest from the commit the client sent"
 [ "$(git -C "$T/state/sources/example-project" rev-parse refs/primary-facilitator/lab-client)" = "$REF" ] || fail "the commit did not reach the primary"
 ok 'the commit travels to the primary with the request; no code host is involved'
+# The project's own pre-push hook is for its code host: here it would run at every question.
+mkdir -p "$T/hooks"
+printf '#!/bin/sh\ntouch "%s"\nexit 1\n' "$T/hook-ran" >"$T/hooks/pre-push"
+chmod +x "$T/hooks/pre-push"
+git -C "$CO" config core.hooksPath "$T/hooks"
+git -C "$T/state/sources/example-project" update-ref -d refs/primary-facilitator/lab-client
+expect 0 '^usable$' "a project's pre-push hook does not stand between a client and its primary" as_client discover
+[ ! -e "$T/hook-ran" ] || fail "sending the commit to the primary ran the project's pre-push hook"
+ok 'nor is it run'
+git -C "$CO" config --unset core.hooksPath
 mkdir -p "$T/state/images"
 echo 'primary-facilitator/example-project-runner:abc123' >"$T/state/images/example-project"
 expect 0 'primary-facilitator/client: "lab-client"' 'a run from a client is submitted by the primary and carries the client name' as_client run unit --dry-run

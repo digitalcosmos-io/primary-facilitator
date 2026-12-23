@@ -74,20 +74,37 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.5
+KIT_VERSION=0.2.6
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
 say() { printf '[primary-facilitator] %s\n' "$*" >&2; }
 
+# newer A B — is version A later than B? Numbers compared part by part (0.2.10 after 0.2.9).
+newer() {
+  awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); if (m > n) n = m
+    for (i = 1; i <= n; i++) if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0)
+    exit 1 }'
+}
+
+# kit_note SHIPPED — one line when the installed primary-facilitator ships a later kit than this
+# copy: a copy is the project's own, and nothing else would tell it that a newer one exists. An
+# installation from before the kit was named in discover answers nothing, and so does this.
+kit_note() {
+  [ -n "$1" ] && newer "$1" "$KIT_VERSION" || return 0
+  say "this copy of the kit is $KIT_VERSION; the installed primary-facilitator ships $1: primary-facilitator project kit brings it up to date (its README, Kit versions, says what changed)"
+}
+
 # Prints nothing and returns 0 when a primary-facilitator is usable for this project; otherwise
-# prints the reason and returns 1. One call; nothing is parsed but three lines.
+# prints the reason and returns 1. One call, which may cross the network to a primary and take
+# seconds: whatever else the helper wants to know of the installation is asked in it. Nothing is
+# parsed but four lines. KIT_NOTE=1 (status) also says, on stderr, when the kit is behind.
 unusable_reason() {
-  local answer contract usable reason err
+  local answer contract usable reason shipped err
   command -v primary-facilitator >/dev/null 2>&1 || { echo "no primary-facilitator command on PATH"; return 1; }
   err=$(mktemp "${TMPDIR:-/tmp}/primary-facilitator.XXXXXX")
-  answer=$(primary-facilitator discover --field contract,usable,reason 2>"$err") || true
-  { IFS= read -r contract; IFS= read -r usable; IFS= read -r reason; } <<EOT || true
+  answer=$(primary-facilitator discover --field contract,usable,reason,kit.shipped 2>"$err") || true
+  { IFS= read -r contract; IFS= read -r usable; IFS= read -r reason; IFS= read -r shipped; } <<EOT || true
 $answer
 EOT
   # No answer at all is not a version mismatch: say what discover said instead (a primary that
@@ -99,6 +116,7 @@ EOT
     return 1
   fi
   rm -f "$err"
+  [ "${KIT_NOTE:-0}" = 0 ] || kit_note "$shipped"
   if [ "$contract" != "$CONTRACT" ]; then
     echo "the installed primary-facilitator speaks contract ${contract:-?}, this helper speaks $CONTRACT"
     return 1
@@ -217,20 +235,8 @@ options() {
   REST=("$@")
 }
 
-# kit_note — one line when the installed primary-facilitator ships another kit than this copy:
-# a copy is the project's own, and nothing else would tell it that a newer one exists. An
-# installation from before the kit was named in discover says nothing, and so does this.
-kit_note() {
-  local shipped
-  command -v primary-facilitator >/dev/null 2>&1 || return 0
-  shipped=$(primary-facilitator discover --field kit.shipped 2>/dev/null | sed -n 1p) || true
-  [ -z "$shipped" ] || [ "$shipped" = "$KIT_VERSION" ] ||
-    say "this copy of the kit is $KIT_VERSION; the installed primary-facilitator ships $shipped: primary-facilitator project kit brings it up to date (its README, Kit versions, says what changed)"
-}
-
 cmd_status() {
-  local reason
-  kit_note
+  local reason KIT_NOTE=1
   options "$@"
   level
   # The same decision the verb makes: a pipeline is heavy unless the manifest marks it otherwise.
