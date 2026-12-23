@@ -270,7 +270,7 @@ benchmark_summary() {
         n = ok = cs = cw = pk = oom = inner = meas = 0
       }
       # A run stopped on purpose says nothing about the stage: it is left out here, and listed below.
-      $14 == "cancelled" { next }
+      $14 == "cancelled" || $14 == "stopped" { next }
       { k = $1 FS $2 FS $3; if (k != last) { flush(); last = k; st = $1; sz = $2; nd = $3 }
         s[++n] = $4; rc = $10; rm = $11; if ($14 == "passed") ok++
         # No less memory is suggested for a size that has run out of it.
@@ -303,7 +303,7 @@ benchmark_summary() {
 record_run() {
   local id=$1 rc=$2 dir=$STATE/benchmarks/$PROJECT log=$STATE/runs/$PROJECT/$1.log node stage size cpu mem created started finished used iused cs peak secs queued result tries=0 part held='' header total_cpu=0 total_mem=0 parts=0 inner
   # A cancelled run whose pod was gone before its follower could read it: what cancel read of it.
-  if [ -z "${FACTS:-}" ] && [ "$rc:${ENDED:-}" = 130:cancelled ]; then
+  if [ -z "${FACTS:-}" ] && { [ "$rc:${ENDED:-}" = 130:cancelled ] || [ "$rc:${ENDED:-}" = 97:stopped ]; }; then
     FACTS=$(sed -n 's/^facts //p' "$STATE/cancelled/$PROJECT/$id" 2>/dev/null | head -n 1)
   fi
   [ -n "${FACTS:-}" ] || return 0
@@ -332,7 +332,7 @@ record_run() {
     [ -z "$part" ] || held=$(( ${held:-0} + part ))
     inner='inner-measured'
   fi
-  case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 130:cancelled) result=cancelled ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
+  case "$rc:${ENDED:-}" in 0:*) result=passed ;; *:out-of-memory) result=out-of-memory ;; 130:cancelled) result=cancelled ;; 97:stopped) result=stopped ;; 93:*) result=no-verdict ;; *) result="exit-$rc" ;; esac
   mkdir -p "$dir"
   # One at a time, so two followers cannot both find the run absent. flock, whose lock goes
   # with the process: one that is killed leaves nothing behind. A directory as the lock was not

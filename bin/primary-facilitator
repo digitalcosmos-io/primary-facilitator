@@ -24,6 +24,12 @@ scripts under scripts/, which this command calls.
   primary-facilitator queue [--json]          each run of this project that waits: its place, the nodes it can never go to
                                               and why, what it waits behind, the node and time it is expected at (read only)
   primary-facilitator logs RUN | cancel RUN
+  primary-facilitator stop RUN [--reason TEXT] [--requeue [--size S]] [--dry-run] [--json]
+                                              stop a run this session started, waiting or running; anyone
+                                              else's is refused (cancel is the operator's and asks nothing).
+                                              --requeue: submit it again, and whoever follows it follows that
+  primary-facilitator stop --mine [--state pending|running] [--older-than MINUTES] [--reason TEXT] [--dry-run] [--json]
+                                              every run this session started that matches
   primary-facilitator pipeline request [--ref R] [--detach] [--dry-run] [--json]
                                               this commit through whichever pipeline of the project is
                                               free first: waits its turn, joins a run or a request of the
@@ -65,7 +71,8 @@ one per line (a dotted name reaches into the answer: project.name).
 Exit codes. `run` and `wait` exit with the stage's own code. 90-99 are never a verdict on the
 code under test: 90 the commit could not be fetched, 91 bad job input, 92 the job's Docker daemon
 did not start, 93 the run ended without a verdict (for a pipeline run also: its time limit), 94 no usable facilitator here (the reason is
-printed), 95 this command was used wrongly, 96 the project could not be prepared on the cluster.
+printed), 95 this command was used wrongly, 96 the project could not be prepared on the cluster,
+97 the run was stopped by the session that started it, or because nobody followed it any more.
 
 The project is the git repository of the current directory (a worktree counts as its
 repository). It is described by .primary-facilitator/project.conf in that tree, or, failing that, by a
@@ -93,7 +100,7 @@ STATE = os.path.join(LOCAL, "state")
 MANIFEST = os.path.join(".primary-facilitator", "project.conf")
 # Keys that describe one machine, not the project: taken from the local overlay only.
 LOCAL_KEYS = ("checkout", "quota_cpus", "quota_memory")
-CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request", "benchmark", "queue"]
+CAPABILITIES = ["run", "sizes", "priorities", "inner-docker", "source-primary", "source-pushed-ref", "pipeline-request", "benchmark", "queue", "stop"]
 # 90-99 are reserved for what is not a verdict on the code: 90-93 come from a job (the commit could
 # not be fetched, bad input, no Docker daemon, no verdict); 94-96 are this command's own.
 # An operator machine that is not the primary is a client: its endpoint file names the primary,
@@ -102,9 +109,9 @@ ENDPOINT = os.environ.get("PRIMARY_FACILITATOR_ENDPOINT") or os.path.join(
     os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"), "primary-facilitator", "endpoint.json")
 SOURCES = os.path.join(STATE, "sources")
 SERVED = os.environ.get("PRIMARY_FACILITATOR_SERVED") == "1"
-SERVED_COMMANDS = ("discover", "capacity", "run", "status", "queue", "logs", "cancel", "wait", "pipeline", "benchmark", "stack")
+SERVED_COMMANDS = ("discover", "capacity", "run", "status", "queue", "logs", "cancel", "wait", "pipeline", "benchmark", "stack", "stop")
 # The served commands that ask about runs, whatever commit the client's checkout is at.
-RUN_QUESTIONS = ("status", "queue", "logs", "cancel", "wait", "benchmark")
+RUN_QUESTIONS = ("status", "queue", "logs", "cancel", "wait", "benchmark", "stop")
 # What a client may ask of its stack: prune is the primary's, connect carries one connection of stack open.
 SERVED_STACK_ACTIONS = ("up", "down", "status", "logs", "exec", "open", "connect")
 PIPELINE_ACTIONS = ("request", "status", "wait", "cancel")
@@ -113,6 +120,8 @@ STAGE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*$")
 NOT_USABLE = 94
 USAGE = 95
 NOT_PREPARED = 96
+STOPPED = 97
+NO_ANSWER = 98  # between this command and scripts/test.sh only: no earlier verdict answers the request
 INFRASTRUCTURE = {90: "the commit could not be fetched", 91: "bad job input", 92: "the job's Docker daemon did not start",
                   93: "the run ended without a verdict"}
 
@@ -648,6 +657,20 @@ def ensure(project, quiet):
         handle.write(wanted + "\n")
 
 
+def caller(flags):
+    """The session and the branch a request comes from, for scripts/test.sh to record with a run and to
+    compare when one is stopped. A client's arrive with its request; here they are this process's own."""
+    if SERVED:
+        session, branch = option(flags, "--session", ""), option(flags, "--branch", "")
+    else:
+        session, branch = own_session(), git("symbolic-ref", "-q", "--short", "HEAD")
+    return {"PRIMARY_FACILITATOR_SESSION": session, "PRIMARY_FACILITATOR_BRANCH": branch}
+
+
+def own_session():
+    return os.environ.get("PRIMARY_FACILITATOR_RUNNER_ID") or os.environ.get("CLAUDE_CODE_SESSION_ID") or ""
+
+
 def option(flags, name, default=None):
     return flags[flags.index(name) + 1] if name in flags and flags.index(name) + 1 < len(flags) else default
 
@@ -677,7 +700,7 @@ def named_stages(value):
 
 
 def cmd_run(project, flags):
-    stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority", "--field", "--stages"))), None)
+    stage = next((f for i, f in enumerate(flags) if not f.startswith("--") and (i == 0 or flags[i - 1] not in ("--ref", "--size", "--priority", "--field", "--stages", "--session", "--branch"))), None)
     chosen = None
     if "--changed" in flags:
         chosen = changed_stages(read_conf(project.profile).get("changed_stages") if project.profile else None, project.name, flags)
@@ -701,7 +724,7 @@ def cmd_run(project, flags):
     # A run tests a commit. What is not committed in this tree is not part of it.
     if "--ref" not in flags and git("status", "--porcelain"):
         print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {ref[:12]}, not the working tree", file=sys.stderr)
-    env = project.env()
+    env = {**project.env(), **caller(flags)}
     if chosen:
         env["STAGES"] = stage
     env.update({"STAGE": "" if chosen else stage, "REF": ref, "PRIORITY": option(flags, "--priority", "new"), "WAIT": "0" if "--detach" in flags else "1"})
@@ -721,11 +744,11 @@ def cmd_run(project, flags):
             return done, (results.read().strip().split("\n")[-1].split("\t") + [""] * 10)[:10]
 
     # Every stage asked for has passed for this commit: that is the answer, and the commit and
-    # the project need not be put on the cluster for it. 97: not so, go on as usual.
+    # the project need not be put on the cluster for it. NO_ANSWER: not so, go on as usual.
     done = None
     if not dry and "--fresh" not in flags:
         done, fields = run_stages({"ANSWER_ONLY": "1"})
-        if done.returncode == 97:
+        if done.returncode == NO_ANSWER:
             done = None
     if done is None:
         if not dry:
@@ -742,6 +765,8 @@ def cmd_run(project, flags):
             verdict = "passed"
         elif code == 130:
             verdict = "cancelled"
+        elif code == STOPPED:
+            verdict = "stopped"
         else:
             verdict = "infrastructure" if code in INFRASTRUCTURE else "failed"
         emit({"contract": CONTRACT, "project": project.name, "run": fields[0] or None, "stage": stage, "commit": ref,
@@ -1057,11 +1082,13 @@ def cmd_status(project, flags):
     if done.returncode:
         sys.stderr.write(done.stderr)
         return done.returncode
-    names = ("run", "stage", "size", "state", "node", "seconds", "image", "from", "detail")
+    names = ("run", "stage", "size", "state", "node", "seconds", "image", "from", "priority", "branch", "session", "detail")
     used = recorded_use(project.name)
     runs = []
     for line in done.stdout.splitlines()[1:]:
         row = dict(zip(names, line.split(None, len(names) - 1) + [""]))
+        for key in ("priority", "branch", "session"):
+            row[key] = None if row.get(key) in (None, "-") else row[key]
         row["seconds"] = int(row["seconds"]) if row["seconds"].isdigit() else None
         row["state"] = row["state"].lower()
         row["waiting"], row["waiting_on"] = waiting(row)
@@ -1069,6 +1096,49 @@ def cmd_status(project, flags):
         runs.append(row)
     emit({"contract": CONTRACT, "runs": runs}, flags)
     return 0
+
+
+def cmd_stop(project, flags):
+    """Stop runs this session started. Whose a run is, is decided on the primary (scripts/test.sh stop)."""
+    usage = ("usage: primary-facilitator stop RUN [--reason TEXT] [--requeue [--size S]] [--dry-run] [--json]"
+             " | stop --mine [--state pending|running] [--older-than MINUTES] [--reason TEXT] [--dry-run] [--json]")
+    valued = ("--reason", "--size", "--state", "--older-than", "--field", "--session", "--branch")
+    names, i = [], 0
+    while i < len(flags):
+        if flags[i] in valued:
+            if i + 1 >= len(flags):
+                fail(f"{flags[i]} needs a value; {usage}")
+            i += 1
+        elif flags[i].startswith("-"):
+            if flags[i] not in ("--mine", "--requeue", "--dry-run", "--json"):
+                fail(f"stop knows no {flags[i]}; {usage}")
+        else:
+            names.append(flags[i])
+        i += 1
+    mine, requeue = "--mine" in flags, "--requeue" in flags
+    if len(names) != (0 if mine else 1) or mine and requeue or "--size" in flags and not requeue \
+            or not mine and ("--state" in flags or "--older-than" in flags):
+        fail(usage)
+    if names and not NAME_RE.match(names[0]):
+        fail(f"'{names[0]}' is not a run's id")
+    state, older = option(flags, "--state", ""), option(flags, "--older-than", "0")
+    if state not in ("", "pending", "running") or not re.match(r"^[0-9]{1,6}$", older):
+        fail(usage)
+    need_cluster(project)
+    env = {**project.env(), **caller(flags), "RUN": names[0] if names else "", "MINE": "1" if mine else "0", "STOP_STATE": state,
+           "OLDER_THAN": str(int(older)), "REASON": option(flags, "--reason", ""), "REQUEUE": "1" if requeue else "0",
+           "SIZE": option(flags, "--size", "")}
+    dry = "--dry-run" in flags
+    env["DRY_RUN"] = "1" if dry else "0"
+    with tempfile.NamedTemporaryFile("r", suffix=".tsv") as results:
+        done = subprocess.run([os.path.join(ROOT, "scripts", "test.sh"), "stop"], env={**env, "PRIMARY_FACILITATOR_RESULT_FILE": results.name},
+                              stdout=sys.stderr if structured(flags) else None)
+        rows = [line.split("\t") for line in results.read().splitlines()]
+    if structured(flags):
+        emit({"contract": CONTRACT, "project": project.name, "dry_run": dry,
+              "stopped": [{"run": r[0], "stage": r[1], "was": r[2], "replaced_by": r[3] or None} for r in rows if not r[4]],
+              "refused": [{"run": r[0], "why": r[4]} for r in rows if r[4]]}, flags)
+    return done.returncode
 
 
 def cmd_queue(project, flags):
@@ -1618,6 +1688,12 @@ def cmd_remote(remote, command, flags):
             skip = flag == "--ref"
             continue
         rest.append(flag)
+    if command in ("run", "stop"):
+        if "--session" in rest or "--branch" in rest:
+            fail("--session and --branch are said by the command itself, from the session it runs in")
+        # Whose run it is: recorded with it, and compared when it is to be stopped.
+        branch = git("symbolic-ref", "-q", "--short", "HEAD")
+        rest += (["--session", own_session()] if own_session() else []) + (["--branch", branch] if branch else [])
     if command == "stack" and flags[:1] == ["open"]:
         return client_stack_open(remote, base, name, commit, manifest)
     if command == "stack" and flags[:1] == ["exec"]:
@@ -1842,6 +1918,8 @@ def main(argv):
         return script("project.sh", "benchmark", env={**project.env(), **narrow}).returncode
     if command == "status":
         return cmd_status(project, flags)
+    if command == "stop":
+        return cmd_stop(project, flags)
     if command == "queue":
         return cmd_queue(project, flags)
     if command == "pipeline":
@@ -1874,5 +1952,5 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         # Interrupting only stops following: a job already on the cluster runs to its verdict.
         print("\nprimary-facilitator: stopped following; a run already submitted continues on the cluster. "
-              "Its id is on the first [primary-facilitator] or [<id>] line: primary-facilitator wait <id> (or cancel <id>)", file=sys.stderr)
+              "Its id is on the first [primary-facilitator] or [<id>] line: primary-facilitator wait <id> (or stop <id>)", file=sys.stderr)
         sys.exit(130)

@@ -92,7 +92,15 @@ Nothing has to be rebuilt: the stored images are still on disk.
   both clients and runs on the primary. Update the primary's clone; the next run prepares the
   project once more, then no more until the manifest or the image changes.
 - Ctrl-C on `primary-facilitator run` stops following, not the run: `primary-facilitator wait
-  <id>` picks it up, `cancel <id>` stops it.
+  <id>` picks it up, `stop <id>` stops it.
+- `refused: <run>: …` from `primary-facilitator stop` — the run belongs to another session (named
+  in the line), or none was recorded with it: it was submitted before 0.2.7, or from a client whose
+  own installation is older and sends no session (`git pull` in its clone). `make test-cancel
+  RUN=<id>` on the primary stops it whoever started it.
+- `[<id>] stopped by primary … followed by nobody` (exit 97) — the run still waited for a node and
+  the command that asked for it had been gone for `abandoned_minutes` (`config/local/cluster.conf`,
+  60; 0 turns it off). Nothing had run. The primary's own follower of the run does this, so after a
+  restart of the primary the runs submitted before it are not collected.
 
 ## Exit 93 — no verdict
 

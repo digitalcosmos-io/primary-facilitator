@@ -36,6 +36,19 @@ Commands you may call, which only read:
 `primary-facilitator policy` also only reads: it says which level holds on this machine and where
 it comes from.
 
+One command stops things, and only what you started: `primary-facilitator stop <id>`.
+
+- Use it for a run **your own session** started that is no longer wanted (its commit is replaced)
+  or that waits for a node its size rarely gets: `queue` says so. Then `primary-facilitator stop <id>
+  --requeue --size small --reason '…'` submits it again smaller; a verify command that is following
+  the run follows the new one, so do not start it again.
+- `primary-facilitator stop --mine --state pending --dry-run` lists what you left waiting; without
+  `--dry-run` it stops them.
+- **Never use it to get past a red**, or to make room by stopping a run whose verdict is needed.
+- `refused` is an answer: the run is another session's, or nobody's on record. Do not look for a
+  way round it, and do not set another session's name; tell the operator.
+- A stopped run ends with exit 97. It is not a verdict on the code.
+
 Commands you must not call: `primary-facilitator run`, `primary-facilitator wait` and
 `primary-facilitator cancel` (the verify command starts and follows runs, under this project's
 rules), `primary-facilitator policy set` (where stages run on a machine is its operator's

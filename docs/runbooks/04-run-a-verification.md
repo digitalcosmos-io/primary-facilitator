@@ -158,7 +158,13 @@ meant to relieve. `wait`, `logs`, `status` and `cancel` work whether the lab is 
 | 94 | — | No usable facilitator | `primary-facilitator discover` gives the reason |
 | 95 | — | The command was used wrongly | The message says how |
 | 96 | — | The project could not be prepared on the cluster (image, namespace) | The message names the step; runbook 6 |
+| 97 | `stopped` | Stopped by the session that started it, or because it still waited and nobody followed it any more (`stopped by <who> at <when> (<why>)`): no verdict on the code | Run it again if it is still wanted |
 | 130 | `cancelled` | Stopped by `cancel` (`cancelled by <who> at <when>`): no verdict on the code | Run it again if it is still wanted |
+
+**Stopping a run.** `make test-cancel RUN=<id>` is yours and stops any run. An agent's session
+has `primary-facilitator stop <id>`, which stops only what that session started; with
+`--requeue --size small` a run that waits for a node its size rarely gets is submitted again at a
+size more nodes can take, and whoever follows it follows the new one.
 
 **Out of memory is retried once.** A stage that is killed for memory is submitted again at its
 next size up, by itself, unless you named the size or there is none larger; the log shows both

@@ -1359,6 +1359,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdTestStop",
+   "@type": "okf:Entity",
+   "label": "make test-stop",
+   "kind": "command",
+   "group": "test",
+   "status": "done",
+   "description": "Stop a run this session started, as an agent may: RUN=<id> [REASON=… REQUEUE=1 SIZE=…] | MINE=1 [STOP_STATE=pending|running OLDER_THAN=<min>] [PROJECT=…]",
+   "path": "make/test.mk",
+   "subsystem": "primary-facilitator:TestJobs",
+   "source": "make/test.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptTest"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdTestWait",
    "@type": "okf:Entity",
    "label": "make test-wait",

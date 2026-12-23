@@ -263,6 +263,10 @@ def estimate(nodes_doc, pods_doc, state, now):
         labels = p["metadata"].get("labels", {})
         info = {"run": labels.get(f"{LABEL}/run") or p["metadata"]["name"], "project": labels.get(f"{LABEL}/project", ""),
                 "stage": labels.get(f"{LABEL}/stage", ""), "part": labels.get(f"{LABEL}/part", ""),
+                "from": (p["metadata"].get("annotations") or {}).get(f"{LABEL}/client") or None,
+                "session": (p["metadata"].get("annotations") or {}).get(f"{LABEL}/session") or None,
+                "branch": (p["metadata"].get("annotations") or {}).get(f"{LABEL}/branch") or None,
+                "class": (p["spec"].get("priorityClassName") or "").replace(f"{LABEL}-", "") or None,
                 "need": requests(p), "pod": p, "priority": p["spec"].get("priority") or 0,
                 "created": when(p["metadata"]["creationTimestamp"])}
         node = p["spec"].get("nodeName")
@@ -297,7 +301,8 @@ def estimate(nodes_doc, pods_doc, state, now):
         held_back = [{"node": name, "why": out_of_service(d)} for name, (d, al) in sorted(every.items())
                      if out_of_service(d) and not never_reason(w["pod"], d, w["need"], al)]
         usual = usual_seconds(state, w["project"], w["stage"]) if w["part"] == "run" else None
-        answer = {"run": w["run"], "project": w["project"], "stage": w["stage"], "position": place, "of": len(waiting),
+        answer = {"run": w["run"], "project": w["project"], "stage": w["stage"], "from": w["from"], "session": w["session"],
+                  "branch": w["branch"], "priority": w["class"], "position": place, "of": len(waiting),
                   "waiting_s": int(now - w["created"]), "cpu_m": w["need"][0], "memory_mb": w["need"][1],
                   "never_on": never, "held_back": held_back, "behind": [], "expected_node": None, "expected_in_s": None,
                   "impossible": bool(every) and all(never_reason(w["pod"], d, w["need"], al) for d, al in every.values())}
@@ -325,6 +330,12 @@ def estimate(nodes_doc, pods_doc, state, now):
                                 for o in n["occupants"] if o["part"] in ("run", "stack")]
         answers.append(answer)
     return answers
+
+
+def starter(a):
+    """Who started a waiting run, as far as it was recorded."""
+    said = [f"{name} {a[key]}" for name, key in (("from", "from"), ("branch", "branch"), ("session", "session"), ("priority", "priority")) if a.get(key)]
+    return "; " + ", ".join(said) if said else ""
 
 
 def words(a, project=None):
@@ -402,7 +413,7 @@ def main():
         print(f"no run of {o.project} waits" if o.project else "no run waits", f"({total} waiting in all)")
         return 0
     for a in answers:
-        print(f"{a['run']}  {a['stage']}  {a['cpu_m'] / 1000:g} CPU / {a['memory_mb'] / 1024:.1f}Gi, waiting {minutes(a['waiting_s'])}")
+        print(f"{a['run']}  {a['stage']}  {a['cpu_m'] / 1000:g} CPU / {a['memory_mb'] / 1024:.1f}Gi, waiting {minutes(a['waiting_s'])}{starter(a)}")
         print(f"  {words(a, o.project)}")
     return 0
 

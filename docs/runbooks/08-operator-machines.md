@@ -36,7 +36,7 @@ thing there: start `primary-facilitator serve`. No shell, no forwarding. Through
 
 1. pushes the commit under test into a repository the primary keeps per project
    (`config/local/state/sources/<project>`), so the commit need not be on a code host;
-2. asks one of: `discover`, `capacity`, `run`, `status`, `queue`, `logs`, `cancel`, `wait`, `pipeline`, `benchmark`, `stack`.
+2. asks one of: `discover`, `capacity`, `run`, `status`, `queue`, `logs`, `cancel`, `wait`, `pipeline`, `benchmark`, `stack`, `stop`.
 
 The primary reads the project's manifest from that commit, builds the image if the manifest
 changed, submits the job and streams the log and the exit code back. On the client the
@@ -44,7 +44,7 @@ project's helper and `make` targets are unchanged: the same command, the same ex
 
 The commit is pushed with `discover`, `capacity`, `run`, `stack` and `pipeline request`. The
 project's own `pre-push` hook is not run for it. A
-question about runs (`status`, `queue`, `logs`, `wait`, `cancel`, `benchmark`, `pipeline status`) sends
+question about runs (`status`, `queue`, `logs`, `wait`, `cancel`, `stop`, `benchmark`, `pipeline status`) sends
 none: the primary answers it with the project as the commit this client last sent describes it,
 so a run can be followed or stopped after the checkout has moved to another commit.
 

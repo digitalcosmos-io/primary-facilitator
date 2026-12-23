@@ -3,12 +3,27 @@
 Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
-## 0.2.6 — unreleased (contract 1)
+## 0.2.7 — unreleased (contract 1)
 
 First usable shape, exercised on labs of a primary and two to four machines. The version (the
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in
 `consumer/README.md`, Kit versions.
 
+- **A session can stop the runs it started, and only those (kit 0.2.7).** `primary-facilitator stop
+  RUN` takes a waiting run out of the queue or stops a running one; `--requeue [--size S]` submits
+  it again and moves whoever follows it to the new run; `stop --mine` clears what a session left
+  behind. A run now records the session, the branch and the priority it was started with, shown by
+  `status` and `queue`; `stop` compares machine and session and refuses everything else, with no
+  flag to override it. `cancel` stays the operator's. (Met: a run at a size only one node could
+  take waited over 90 minutes while smaller runs took that node each time it freed, and the
+  session that wanted it resubmitted could do nothing.) A stopped run ends with the new code 97,
+  never as failed, and answers no later request. The contract stays 1: nothing that existed
+  changes meaning. *Consuming projects: update the installation on each client, or its runs carry
+  no session and cannot be stopped this way; `primary-facilitator project kit`; allow `stop` in a
+  hook that refuses `cancel`.*
+- **A waiting run nobody follows any more is stopped by the primary.** `abandoned_minutes` (60; 0:
+  never): only a run that was followed once, still waits, and whose last follower is gone.
+- **A request made in the seconds after a `cancel` no longer joins the run that is ending.**
 - **Sending a commit to the primary no longer runs the project's `pre-push` hook.** A client
   pushes its commit to the primary with `discover`, `capacity`, `run`, `stack` and `pipeline
   request`, and git ran the project's hook at each: in a project whose hook is its gate set,

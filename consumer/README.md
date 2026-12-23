@@ -92,7 +92,14 @@ Each line is a case in `test-primary-facilitator.sh`.
   A local run names what decided it.
 - **A stopped helper does not stop the run.** The run id is on the first line it prints; when it
   is interrupted it says the run continues and names `primary-facilitator wait`, `logs` and
-  `cancel` for it. It does not cancel: a time limit on the caller should not waste the run.
+  `stop` for it. It does not stop it: a time limit on the caller should not waste the run. (A run
+  that still waits for a node an hour after its last follower went is stopped by the primary.)
+- **A stopped run is not run elsewhere.** Exit 97, a run stopped by the session that started it,
+  is returned at every level with one line saying so: nothing runs locally in its place.
+- **`stop` is passed on as it stands**: `primary-facilitator.sh stop <run> [--reason TEXT]
+  [--requeue [--size S]] [--dry-run]`, or `stop --mine [--state pending|running] [--older-than
+  MIN]`. The primary compares the session (`PRIMARY_FACILITATOR_RUNNER_ID`, else
+  `CLAUDE_CODE_SESSION_ID`) and the machine with those that started the run, and refuses any other.
 - **Several stages are several helpers.** `run-all` starts one `run` per stage side by side,
   each decided and fallen back on its own, prints `<stage>: passed` or `<stage>: failed (exit N)`
   for each, and exits with the first failing stage's code in the order named. Stages that fall
@@ -113,7 +120,9 @@ Each line is a case in `test-primary-facilitator.sh`.
   on the cluster would hold the lock while using none of the machine.
 - **Do not let a stage exit with 90 to 99.** They are reserved.
 - **Let agents read, not run.** `discover`, `capacity`, `status`, `queue`, `logs`, `benchmark`, `project audit` and `project suggest` only read; `project init` and `project kit` write into the project. `run`,
-  `wait` and `cancel` belong to the verify command.
+  `wait` and `cancel` belong to the verify command. `stop` may be allowed to an agent: it reaches
+  only the runs its own session started. A hook that lets it through has to let through
+  `primary-facilitator stop`, and still refuse `cancel`.
 - **macOS.** The helper and its suite are written for bash 3.2 and use nothing beyond POSIX
   `sed`/`grep`. The helper is in use on a macOS client; run the suite there before relying on it.
 
@@ -128,6 +137,7 @@ copied suite. Every version speaks contract 1.
 
 | Kit | Since | What changed for a project |
 |---|---|---|
+| 0.2.7 | 2026-12-23 | `stop`: an agent's session stops the runs it started, and no other; exit 97 (a stopped run) is never followed by a local run |
 | 0.2.6 | 2026-12-23 | `status` asks the installation once, and not at all when the stage stays local (0.2.5 added a second `discover`, seconds on a client, at level off too); the newer-kit line shows only when `status` asks, and never for an older kit |
 | 0.2.5 | 2026-12-11 | `status` says when the installed facilitator ships a newer kit |
 | 0.2.4 | 2026-12-10 | `stage.<name>.offload = only`: the cluster or nothing for that stage, no local fallback where a facilitator is installed (exit 94 when it cannot be used) |

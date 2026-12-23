@@ -63,7 +63,7 @@ setting() {
 export -n NAME ADDR SSH_USER ROLE RESERVE_CPU RESERVE_MEM NODE DRY_RUN SUDO_RULE PRIMARY_ADDR \
   PRIMARY_SCHEDULABLE K3S_VERSION K3S_CHANNEL CLUSTER_CIDR SERVICE_CIDR CONFIRM AGENT_CLI CODE_HOST_CLI \
   REGISTRY_PORT IMAGE_CACHE_PORT PRIMARY_MIN_FREE_DISK BIN_DIR TO ON_PRIMARY STAGES IMAGE AS NODES ACCEPT KEEP SHOW LEVEL FAN_WORK_PERCENT FAN_AUTO UNDO NODE_TOOLS NODE_CPU_GOVERNOR PROJECT CHECKOUT REPOSITORY FORCE REF STAGE SIZE PRIORITY \
-  FRESH VERDICT_REUSE WAIT RUN RUN_TTL_HOURS CLIENT_KEY MAX_RUNS REQUEST PRIMARY PORT FROM SAME_MACHINE PROMPT DIR 2>/dev/null || true
+  FRESH VERDICT_REUSE WAIT RUN RUN_TTL_HOURS CLIENT_KEY MAX_RUNS REQUEST PRIMARY PORT FROM SAME_MACHINE PROMPT DIR MINE REASON REQUEUE STOP_STATE OLDER_THAN 2>/dev/null || true
 
 DRY_RUN=${DRY_RUN:-0}
 NODE=${NODE:-}
@@ -132,7 +132,7 @@ kc() {
     # An operator machine holds no cluster credentials: work for the cluster goes to the primary.
     local served_by
     served_by=$(client_of)
-    [ -z "$served_by" ] || die "this machine is a client of the primary at $served_by and holds no cluster of its own: run this command on the primary; from a project here use primary-facilitator discover | capacity | run | status | queue | logs | cancel | wait | pipeline | benchmark | stack, which are passed to it"
+    [ -z "$served_by" ] || die "this machine is a client of the primary at $served_by and holds no cluster of its own: run this command on the primary; from a project here use primary-facilitator discover | capacity | run | status | queue | logs | cancel | stop | wait | pipeline | benchmark | stack, which are passed to it"
     die "no kubeconfig at $KUBECONFIG_FILE; run make cluster-init"
   fi
   if command -v kubectl >/dev/null; then kubectl --kubeconfig "$KUBECONFIG_FILE" "$@"

@@ -80,6 +80,10 @@ stub 1 true '' 96 0
 verify; expect 0 'the cluster failed (exit 96)' 'a cluster failure at submission falls back to a local run'
 stub 1 true '' 0 90
 LOCAL_EXIT=5 verify; expect 5 'local-run' "the fallback's verdict is the local command's"
+stub 1 true '' 0 97
+verify; expect 97 'was stopped by the session that started it' 'a run stopped on purpose is returned as 97'
+ran_locally && { : >"$OUT"; bad 'and nothing runs locally in its place'; } || ok 'and nothing runs locally in its place'
+stub 1 true '' 0 90
 verify cluster; expect 90 'not a verdict on the code' 'cluster mode returns the cluster failure and runs nothing locally'
 stub 1 false 'no test node is ready' 0 0
 verify cluster; expect 94 'not run — no test node is ready' 'cluster mode exits 94 when nothing is usable'
