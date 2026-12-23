@@ -497,6 +497,20 @@
     "primary-facilitator:ScriptCluster"
    ],
    "source": "docs/runbooks/02-machines.md"
+  },
+  {
+   "@id": "primary-facilitator:AskingCostsOneCall",
+   "@type": "okf:Invariant",
+   "label": "Asking the primary costs one call, and runs nothing of the project on the machine that asks",
+   "rule": "The helper a project copies asks the installation once per decision, with everything it wants to know in that one discover, and not at all when the level or the stage's mark already keeps the stage local. A commit is sent to the primary with --no-verify: the project's pre-push hook is for its own pushes to a code host.",
+   "rationale": "On a client a question crosses the network, and a project's verify scripts ask many times. A second discover in status and a gate set run as a pre-push hook made each question take over a minute and loaded the machine the cluster was to relieve.",
+   "mechanism": "test + code",
+   "enforcedBy": [
+    "primary-facilitator:ConsumerHelperSuite",
+    "primary-facilitator:TestClient",
+    "primary-facilitator:CliPf"
+   ],
+   "source": "docs/runbooks/08-operator-machines.md"
   }
  ]
 }

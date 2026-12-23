@@ -274,7 +274,7 @@ class Project:
         with sources_lock(self.name):
             # Nothing is ever checked out there; a branch named like its HEAD may still be updated.
             subprocess.run(["git", "-C", repository, "config", "receive.denyCurrentBranch", "ignore"], check=True)
-            done = subprocess.run(["git", "-C", self.tree, "push", "-q", "--force", repository, f"{ref}:refs/primary-facilitator/primary",
+            done = subprocess.run(["git", "-C", self.tree, "push", "-q", "--no-verify", "--force", repository, f"{ref}:refs/primary-facilitator/primary",
                                    "+refs/heads/*:refs/heads/*", "+refs/remotes/origin/*:refs/remotes/origin/*"], capture_output=True, text=True)
         if done.returncode != 0:
             # git ends with a line that only says "failed to push some refs"; the cause is above it.
@@ -1605,7 +1605,9 @@ def cmd_remote(remote, command, flags):
         if (command in ("run", "pipeline") or flags[:1] == ["up"]) and "--ref" not in flags and git("status", "--porcelain"):
             print(f"primary-facilitator: this tree has uncommitted changes; the run tests commit {commit[:12]}, not the working tree", file=sys.stderr)
         # The commit travels to the primary over the same connection; it need not be on a code host.
-        pushed = subprocess.run(["git", "push", "-q", "--force", f"ssh://{where}/{name}", f"{commit}:refs/primary-facilitator/{remote.get('client', 'client')}"],
+        # --no-verify: this only carries the commit to the cluster that is to test it. The project's
+        # own pre-push hook belongs to its pushes to a code host, and would run at every question.
+        pushed = subprocess.run(["git", "push", "-q", "--no-verify", "--force", f"ssh://{where}/{name}", f"{commit}:refs/primary-facilitator/{remote.get('client', 'client')}"],
                                 env={**os.environ, "GIT_SSH_COMMAND": " ".join(shlex.quote(part) for part in base)}, capture_output=True, text=True,
                                 stdin=subprocess.DEVNULL)
         if pushed.returncode != 0:
