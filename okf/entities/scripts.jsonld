@@ -263,6 +263,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:TestStop",
+   "@type": "okf:Entity",
+   "label": "stop.sh",
+   "kind": "test",
+   "path": "tests/stop.sh",
+   "description": "Test of stop against a cluster kept as files: whose a run is and every refusal, exit 97 to each follower, a run submitted again and followed to its verdict, shards, --mine, the collector of abandoned runs, a client and the kit.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/stop.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptTest"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:TestClient",
    "@type": "okf:Entity",
    "label": "client.sh",

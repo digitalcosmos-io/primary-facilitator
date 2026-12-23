@@ -19,6 +19,8 @@
 #                                      otherwise; no pipeline on the cluster falls back as `run` does
 #   primary-facilitator.sh status [--offload LEVEL] [--priority P] [<stage>]
 #                                      one line: where a stage would run right now, and why
+#   primary-facilitator.sh stop …      primary-facilitator stop, as it stands: stops a run this
+#                                      session started, and no other (stop RUN [--requeue] | --mine)
 #   primary-facilitator.sh version     this helper's version and the contract it speaks
 #
 # HOW MUCH GOES TO THE CLUSTER is a level, from nothing to everything:
@@ -66,15 +68,18 @@
 #          changes; or a stage marked only at level off
 #   95     this helper was called wrongly
 #
+#   97     the run was stopped by the session that started it: never followed by a local run, at
+#          any level, since it was stopped on purpose
+#
 # INTERRUPTED. If this helper is stopped (Ctrl-C, a time limit) the run CONTINUES on the cluster.
 # Its id is on the first line this helper prints; `primary-facilitator wait <id>` follows it to
-# its verdict, `primary-facilitator logs <id>` reads it, `primary-facilitator cancel <id>` stops it.
+# its verdict, `primary-facilitator logs <id>` reads it, `primary-facilitator stop <id>` stops it.
 #
 # Needs bash 3.2 or later and git. It speaks contract 1 of the `primary-facilitator` command; an
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.6
+KIT_VERSION=0.2.7
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
@@ -291,13 +296,14 @@ cmd_run() {
     primary-facilitator wait "$id" </dev/null &
     follower=$!
     set +m
-    trap 'kill -TERM -- "-$follower" 2>/dev/null; say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | cancel $id"; exit 130' INT TERM HUP
+    trap 'kill -TERM -- "-$follower" 2>/dev/null; say "$stage: interrupted — run $id continues on the cluster: primary-facilitator wait $id | logs $id | stop $id"; exit 130' INT TERM HUP
     wait "$follower" || rc=$?
     trap - INT TERM HUP
   elif [ "$rc" = 0 ]; then
     rc=93
   fi
   case $rc in
+    97) say "$stage: run $id was stopped by the session that started it, or as abandoned; this is not a verdict on the code, and nothing runs locally instead"; exit 97 ;;
     9[0-9])
       if [ "$strict" = 1 ]; then say "$stage: the cluster failed (exit $rc); this is not a verdict on the code"; exit "$rc"; fi
       say "$stage: the cluster failed (exit $rc), not the stage — running locally instead"
@@ -384,6 +390,7 @@ cmd_run_all() {
     stage=$1; shift
     rc=0; wait "$pid" || rc=$?
     if [ "$rc" = 0 ]; then say "$stage: passed"
+    elif [ "$rc" = 97 ]; then say "$stage: stopped (exit 97), no verdict"; failed="$failed $stage"; [ "$first" != 0 ] || first=$rc
     else say "$stage: failed (exit $rc)"; failed="$failed $stage"; [ "$first" != 0 ] || first=$rc; fi
   done
   trap - INT TERM HUP
@@ -396,6 +403,10 @@ case ${1:-} in
   run-all) shift; cmd_run_all "$@" ;;
   pipeline) shift; cmd_pipeline "$@" ;;
   status) shift; cmd_status "$@" ;;
+  stop)
+    shift
+    command -v primary-facilitator >/dev/null 2>&1 || { say "no primary-facilitator command on PATH"; exit "$NOT_USABLE"; }
+    exec primary-facilitator stop "$@" ;;
   version) echo "primary-facilitator.sh $KIT_VERSION (contract $CONTRACT)" ;;
-  *) say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …> | run-all [--offload LEVEL] [--priority P] <stage> '<local command>' … | pipeline [--offload LEVEL] -- <local command …> | status [<stage>] | version"; exit "$USAGE" ;;
+  *) say "usage: primary-facilitator.sh run [--offload LEVEL] [--priority new|fix|land] <stage> -- <local command …> | run-all [--offload LEVEL] [--priority P] <stage> '<local command>' … | pipeline [--offload LEVEL] -- <local command …> | status [<stage>] | stop <run> | version"; exit "$USAGE" ;;
 esac

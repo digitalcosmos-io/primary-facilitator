@@ -511,6 +511,18 @@
     "primary-facilitator:CliPf"
    ],
    "source": "docs/runbooks/08-operator-machines.md"
+  },
+  {
+   "@id": "primary-facilitator:StopOnlyYourOwn",
+   "@type": "okf:Invariant",
+   "label": "A session stops only the runs it started, and a stopped run is no verdict",
+   "rule": "A run records the machine, the session and the branch it was started from. stop compares machine and session on the primary and refuses anything else: another session, another machine, a run with no recorded session, a pipeline's stage. No flag overrides it; cancel stays the operator's. A stopped run ends with 97 for every follower, is recorded as stopped and answers no later request. The primary stops by itself only a run that still waits, was followed once and has had no living follower for abandoned_minutes.",
+   "rationale": "An agent that can clear its own stuck runs needs no operator for it, and one that could reach others' runs could not be given the command at all.",
+   "mechanism": "test",
+   "enforcedBy": [
+    "primary-facilitator:TestStop"
+   ],
+   "source": "docs/integration.md"
   }
  ]
 }

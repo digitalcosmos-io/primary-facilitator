@@ -169,6 +169,14 @@ ensure_docker_runs() {
   done < <(kc get nodes -l "$(job_roles)" -o go-template='{{range .items}}{{.metadata.name}} {{index .status.capacity "primary-facilitator/docker-runs"}}{{"\n"}}{{end}}' 2>/dev/null || true)
 }
 
+# caller_session / caller_branch — the session and the branch a request comes from, recorded with the
+# run so that `stop` can tell whose it is. PRIMARY_FACILITATOR_SESSION (set by the command, empty for
+# a client that names none) is final; else this process's own session. A value that is not a plain
+# name is taken as none: it goes into a manifest, and a run nobody can claim is refused to everyone.
+plain_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127}$ ]] && printf '%s' "$1" || true; }
+caller_session() { plain_name "${PRIMARY_FACILITATOR_SESSION-${PRIMARY_FACILITATOR_RUNNER_ID:-${CLAUDE_CODE_SESSION_ID:-}}}"; }
+caller_branch() { plain_name "${PRIMARY_FACILITATOR_BRANCH:-}"; }
+
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
@@ -227,7 +235,7 @@ metadata:
   name: $id
   namespace: $ns
   labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/size: "$label", $LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}"$([ -z "${GROUP:-}" ] || printf ', %s/group: "%s"' "$LABEL" "$GROUP")$([ -z "${PRIMARY_FACILITATOR_PIPELINE_RUN:-}" ] || printf ', %s/pipeline-run: "%s"' "$LABEL" "$PRIMARY_FACILITATOR_PIPELINE_RUN")}
-  annotations: {$LABEL/ref: "$ref", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
+  annotations: {$LABEL/ref: "$ref", $LABEL/session: "$(caller_session)", $LABEL/branch: "$(caller_branch)", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
 spec:
   # A run lost with its node (evicted by a drain or a reboot, the node gone: the pod carries
   # DisruptionTarget) is started once more; any other end, an exit code of a container
@@ -243,7 +251,7 @@ spec:
   template:
     metadata:
       labels: {$LABEL/part: run, $LABEL/project: "$PROJECT", $LABEL/stage: "$stage", $LABEL/run: "$id", $LABEL/size: "$label"$([ -z "${GROUP:-}" ] || printf ', %s/group: "%s"' "$LABEL" "$GROUP")}
-      annotations: {$LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
+      annotations: {$LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}", $LABEL/session: "$(caller_session)", $LABEL/branch: "$(caller_branch)", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
     spec:
       restartPolicy: Never
       priorityClassName: primary-facilitator-${PRIORITY:-new}
@@ -386,16 +394,80 @@ FACTS=''
 # ran, its runner was killed (exit 137) or its pod was gone (93), and the record and every
 # follower called a run stopped on purpose a failure (met: a client cancelled the three stages of
 # one commit, and gates was recorded as exit-137).
+# A run that `stop` ended is stopped, 97, in the same way; when it was submitted again by the same
+# stop, its replacement is followed instead and gives the verdict. FOLLOWED is the run that did.
+FOLLOWED=''
 follow() {
-  local rc=0 by
-  FACTS=''
+  local rc=0 by next
+  FACTS='' FOLLOWED=$1
+  follower_register "$1"
   follow_run "$1" || rc=$?
   if [ "$rc" != 0 ] && by=$(cancelled_by "$1") && [ -n "$by" ]; then
-    say "[$1] cancelled by $by: not a verdict on the code"
-    ENDED=cancelled rc=130
+    if stopped_run "$1"; then
+      say "[$1] stopped by $by$(stop_reason "$1"): not a verdict on the code"
+      ENDED=stopped rc=97
+    else
+      say "[$1] cancelled by $by: not a verdict on the code"
+      ENDED=cancelled rc=130
+    fi
   fi
   record_run "$1" "$rc" || true
+  if [ "$rc" = 97 ] && next=$(mark_get "$1" next) && [ -n "$next" ]; then
+    say "[$1] submitted again as ${next%% *}: following that run"
+    rc=0
+    follow "${next%% *}" || rc=$?
+  fi
   return "$rc"
+}
+
+# mark_get RUN KEY — a value of the mark cancel or stop left: "how", "session", "reason", "next".
+mark_get() { sed -n "s/^$2 //p" "$(cancelled_file "$1")" 2>/dev/null | head -n 1 || true; }
+# stopped_run RUN — whether its mark is one of `stop` (or of the collector), not of `cancel`.
+stopped_run() { [ "$(mark_get "$1" how)" = stopped ]; }
+stop_reason() { local r; r=$(mark_get "$1" reason); [ -z "$r" ] || printf ' (%s)' "$r"; }
+# run_of JOB — the run a job belongs to: a shard's job is its run's id with -s<n>.
+run_of() { sed -E 's/-s[0-9]+$//' <<<"$1"; }
+
+# ---- runs nobody follows any more ----------------------------------------------------------------
+# Every follower but the primary's own (keep_run) leaves its process id with the run. A run that has
+# been followed, still waits for a node, and has had no living follower for abandoned_minutes is
+# stopped by the primary's own follower: whoever asked for it went away, and it holds a place in the
+# queue. A run that has started is never touched, nor one submitted and left (nobody ever followed it).
+followers_dir() { printf '%s/followers/%s/%s' "$STATE" "$PROJECT" "$(run_of "$1")"; }
+follower_register() {
+  local dir
+  [ "${PRIMARY_FACILITATOR_KEEPER:-0}" != 1 ] && [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 0
+  dir=$(followers_dir "$1")
+  mkdir -p "$dir" 2>/dev/null && : >"$dir/$$" || true
+}
+# followed_now RUN — whether one of its followers lives. The name is checked too: a process id is
+# given to another program sooner or later.
+followed_now() {
+  local f
+  for f in "$(followers_dir "$1")"/*; do
+    [ -e "$f" ] && [ -r "/proc/${f##*/}/cmdline" ] || continue
+    case $(tr '\0' ' ' 2>/dev/null <"/proc/${f##*/}/cmdline" || true) in *test.sh*) return 0 ;; esac
+  done
+  return 1
+}
+# collect_abandoned RUN — asked by the primary's own follower while the run waits; stops it when due.
+ALONE_SINCE=''
+collect_abandoned() {
+  local limit client priority branch
+  [ "${PRIMARY_FACILITATOR_KEEPER:-0}" = 1 ] && [ -d "$(followers_dir "$1")" ] || return 0
+  limit=$(setting ABANDONED_MINUTES abandoned_minutes 60)
+  [[ $limit =~ ^[0-9]+$ ]] || die "abandoned_minutes must be a number of minutes: $limit"
+  [ "$limit" -gt 0 ] || return 0
+  if followed_now "$1"; then ALONE_SINCE=''; return 0; fi
+  ALONE_SINCE=${ALONE_SINCE:-$SECONDS}
+  [ $((SECONDS - ALONE_SINCE)) -ge $((limit * ${ABANDONED_UNIT_SECONDS:-60})) ] || return 0
+  # Looked at once more, just before: a run that has started meanwhile is left to run.
+  [ "$(kc -n "primary-facilitator-$PROJECT" get pod "$(pod_of "$1")" -o jsonpath='{.status.phase}' 2>/dev/null || true)" = Pending ] || return 0
+  say "[$1] waits for a node and nobody has followed it for $limit minutes (abandoned_minutes): stopping it"
+  IFS='|' read -r _ _ client _ priority _ _ _ branch _ < <(project_runs 2>/dev/null | awk -F'|' -v j="$1" '$1 == j') || true
+  PRIMARY_FACILITATOR_CLIENT=primary stop_mark "$1" - "still waiting and followed by nobody for $limit minutes" '' "${client:--}" "${priority:--}" "${branch:--}"
+  going_drop "$(run_of "$1")"
+  kc -n "primary-facilitator-$PROJECT" delete job "$1" --wait=false >/dev/null 2>&1 || true
 }
 
 # cancelled_file RUN — the mark `cancel` leaves for a job before it deletes it: who asked, and when.
@@ -406,6 +478,7 @@ cancelled_by() { awk 'NR == 1 { print $1 " at " $2; exit }' "$(cancelled_file "$
 ended_line() {
   if [ "$2" = 0 ]; then say "[$1] PASSED${3:+ in $3}"
   elif [ "$2" = 130 ] && [ "$ENDED" = cancelled ]; then say "[$1] CANCELLED${3:+ after $3}"
+  elif [ "$2" = 97 ]; then say "[$1] STOPPED${3:+ after $3}"
   else say "[$1] FAILED with exit code $2${3:+ after $3}"; fi
 }
 
@@ -445,7 +518,7 @@ follow_run() {
       Running | Succeeded | Failed) break ;;
     esac
     # A machine switched on while the run waits may be all it waits for.
-    if [ $((SECONDS - looked)) -ge 60 ]; then resume_returned; looked=$SECONDS; fi
+    if [ $((SECONDS - looked)) -ge "${FOLLOW_LOOK_SECONDS:-60}" ]; then resume_returned; collect_abandoned "$id"; looked=$SECONDS; fi
     if [ -n "$pod" ]; then
       reason=$(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.conditions[?(@.type=="PodScheduled")].message}{.status.containerStatuses[*].state.waiting.reason}' 2>/dev/null || true)
       # The scheduler's reason, and for a run that waits for room the queue in plain words: its
@@ -683,6 +756,15 @@ going_sweep() {
     [ "$keep" = 1 ] || rm -f "$f"
   done
 }
+# going_drop RUN — a run stopped or cancelled answers no later request: its job may still be there for
+# the seconds its pod takes to end, and a request in them would have joined a run that is ending.
+going_drop() {
+  local f
+  for f in "$STATE/going/$PROJECT"/*/*; do
+    [ -f "$f" ] && [ "$(conf_get run "$f")" = "$1" ] || continue
+    rm -f "$f"
+  done
+}
 # going_known STAGE SHA — the run of this stage and commit whose jobs are all still going.
 going_known() {
   local f job state
@@ -724,6 +806,7 @@ keep_run() {
   # What each follower printed, for a run whose verdict is in doubt, and the profile it read;
   # kept a week.
   find "$dir" \( -name '*.log' -o -name '*.conf' \) -mtime +7 -delete 2>/dev/null || true
+  [ ! -d "$STATE/followers/$PROJECT" ] || find "$STATE/followers/$PROJECT" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
   # Its own copy of the profile, from the repository's root: a client's request is served from a
   # profile and a tree that are removed when the request ends, long before the run does.
   cp "$PROFILE" "$dir/$1.conf"
@@ -731,11 +814,11 @@ keep_run() {
   # otherwise keep this command's output open for as long as the run lasts, and a client's
   # connection ends only when that output closes (met: run --detach from a client printed
   # "submitted" and never returned).
-  ({ cd "$ROOT" && PROJECT=$PROJECT PRIMARY_FACILITATOR_PROFILE=$dir/$1.conf RUN=$1 exec setsid "$ROOT/scripts/test.sh" wait; } </dev/null >"$dir/$1.log" 2>&1 &)
+  ({ cd "$ROOT" && PROJECT=$PROJECT PRIMARY_FACILITATOR_PROFILE=$dir/$1.conf RUN=$1 PRIMARY_FACILITATOR_KEEPER=1 exec setsid "$ROOT/scripts/test.sh" wait; } </dev/null >"$dir/$1.log" 2>&1 8>&- &)
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves why failed=0 first_rc=0 submitted started larger shards base known sentinels group by f jobs
+  local ref dir sha stage label cpus mem id rc picked order wave waves why failed=0 first_rc=0 submitted started larger shards base known sentinels group by f jobs asked_size
   local -A passes=() passed_as=() passed_size=()
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
@@ -744,11 +827,11 @@ cmd_test_run() {
   sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
   order=$(ordered_stages) || exit 1
   # ANSWER_ONLY=1: answer only when every stage asked for has passed for this commit, and
-  # otherwise do nothing and say so with 97. It lets the command answer before it prepares the
+  # otherwise do nothing and say so with 98 (97 is a stopped run). It lets the command answer before it prepares the
   # project on the cluster, which a verdict that already exists does not need.
   if [ "${ANSWER_ONLY:-0}" = 1 ]; then
-    verdict_reuse || exit 97
-    for stage in $(printf '%s\n' "$order" | cut -d' ' -f2); do verdict_known "$stage" "$sha" >/dev/null || exit 97; done
+    verdict_reuse || exit 98
+    for stage in $(printf '%s\n' "$order" | cut -d' ' -f2); do verdict_known "$stage" "$sha" >/dev/null || exit 98; done
   elif [ "${WAIT:-1}" = 1 ]; then fans_for_work; trap fans_after_work EXIT; fi
   [ "${ANSWER_ONLY:-0}" = 1 ] || { resume_returned; ensure_docker_runs; }
   waves=$(printf '%s\n' "$order" | tail -n 1 | cut -d' ' -f1)
@@ -829,6 +912,12 @@ cmd_test_run() {
       [ -n "$id" ] || continue
       rc=0
       follow "$id" || rc=$?
+      # Stopped and submitted again: the rest is about the run that replaced it.
+      asked_size=${SIZE:-}
+      if [ "$FOLLOWED" != "$id" ]; then
+        read -r id label cpus mem <<<"$(replacement "$id")"
+        asked_size=$label
+      fi
       if [ "$rc" != 0 ] && by=$(stopped_by "$id" "${id%-s*}") && [ -n "$by" ]; then
         say "[$id] stopped: shard $by of the run failed"
         continue
@@ -852,7 +941,7 @@ cmd_test_run() {
       # the size was asked for by name or there is none larger.
       if [ "$ENDED" = out-of-memory ]; then
         larger=$(stage_sizes "$stage" | awk -v l="$label" 'found { print; exit } $1 == l { found = 1 }')
-        if [ -n "$larger" ] && [ -z "${SIZE:-}" ]; then
+        if [ -n "$larger" ] && [ -z "$asked_size" ]; then
           result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
           read -r label cpus mem <<<"$larger"
           id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
@@ -863,7 +952,7 @@ cmd_test_run() {
           rc=0
           follow "$id" || rc=$?
         else
-          say "[$id] no larger size to try${SIZE:+ (SIZE=$SIZE was asked for)}; raise the stage's memory in the profile"
+          say "[$id] no larger size to try${asked_size:+ (size $asked_size was asked for)}; raise the stage's memory in the profile"
         fi
       fi
       result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
@@ -912,8 +1001,15 @@ cmd_test_status() {
   need_project
   ns=primary-facilitator-$PROJECT
   if dry; then plan @local "kubectl get jobs,pods -n $ns"; return; fi
-  local run stage phase node created finished detail waiting size image end state from
-  printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %s\n' RUN STAGE SIZE STATE NODE SECONDS IMAGE FROM DETAIL
+  local run stage phase node created finished detail waiting size image end state from starters priority branch session
+  # Who started each run, in one question for the project: priority, branch, session.
+  starters=$(kc -n "$ns" get jobs -l "$LABEL/part=run" -o go-template='{{range .items}}{{.metadata.name}} {{or .spec.template.spec.priorityClassName "-"}} {{or (index .metadata.annotations "primary-facilitator/branch") "-"}} {{or (index .metadata.annotations "primary-facilitator/session") "-"}}
+{{end}}' 2>/dev/null) || starters=''
+  status_line() { # RUN STAGE SIZE STATE NODE SECONDS IMAGE FROM PRIORITY BRANCH SESSION DETAIL
+    printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %-8s  %-20s  %-36s  %s\n' "$@"
+  }
+  status_line RUN STAGE SIZE STATE NODE SECONDS IMAGE FROM PRIORITY BRANCH SESSION DETAIL
+  stopped_lines "$ns"
   kc -n "$ns" get pods -l "$LABEL/part=run" --sort-by=.metadata.creationTimestamp -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{.status.phase}}|{{or .spec.nodeName "-"}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.finishedAt}}|exit {{.state.terminated.exitCode}}{{end}}{{end}}{{end}}|{{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message ""}}{{end}}{{end}}
 {{end}}' | while IFS='|' read -r run stage phase node created finished detail waiting; do
     [ -n "$run" ] || continue
@@ -923,10 +1019,32 @@ cmd_test_status() {
     image=${image##*:}
     end=$( [ -n "$finished" ] && date -d "$finished" +%s 2>/dev/null || date +%s)
     case $phase in Succeeded) state=passed ;; Failed) state=FAILED ;; Pending) state=pending ;; *) state=running ;; esac
+    # Stopped, and its pod not gone yet: listed above.
+    [ "$state" = passed ] || ! stopped_run "$run" || continue
     # A run that ended: what it used beside what it reserved, as the primary recorded it.
     case $phase in Succeeded | Failed) detail="$detail$(used_of "$run")" ;; esac
-    printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %s\n' "$run" "$stage" "${size:--}" "$state" "$node" \
-      "$((end - $(date -d "$created" +%s)))" "${image:--}" "${from:-primary}" "${detail:-$waiting}"
+    read -r priority branch session < <(awk -v r="$run" '$1 == r { print $2, $3, $4; exit }' <<<"$starters") || true
+    priority=${priority:--}
+    status_line "$run" "$stage" "${size:--}" "$state" "$node" \
+      "$((end - $(date -d "$created" +%s)))" "${image:--}" "${from:-primary}" "${priority#primary-facilitator-}" "${branch:--}" "${session:--}" "${detail:-$waiting}"
+  done
+}
+
+# stopped_lines — the runs stopped in the last day, from their marks: their pods are gone with them.
+stopped_lines() {
+  local f run by at node stage size created finished rest next
+  for f in "$(dirname "$(cancelled_file x)")"/*; do
+    [ -f "$f" ] && [ -n "$(find "$f" -mtime -1 2>/dev/null)" ] || continue
+    run=${f##*/}
+    stopped_run "$run" || continue
+    read -r by at <"$f" || true
+    IFS='|' read -r node stage size rest <<<"$(mark_get "$run" facts)" || true
+    IFS='|' read -r _ _ created _ finished <<<"$rest" || true
+    next=$(mark_get "$run" next)
+    status_line "$run" "${stage:--}" "${size:--}" stopped "${node:--}" \
+      "$(($(date -d "${finished:-$at}" +%s) - $(date -d "${created:-$at}" +%s)))" - "$(mark_get "$run" from)" \
+      "$(mark_get "$run" priority)" "$(mark_get "$run" branch)" "$(mark_get "$run" session)" \
+      "stopped by $by at $at$(stop_reason "$run")${next:+; submitted again as ${next%% *}}"
   done
 }
 
@@ -1021,9 +1139,14 @@ verdict_of_wait() {
 }
 
 cmd_test_wait() {
-  local rc=0 m all first_rc=0 stage='' sentinel='' by
+  local rc=0 m all first_rc=0 stage='' sentinel='' by next last=''
   need_run
   if dry; then plan @local "follow run $RUN in primary-facilitator-$PROJECT and exit with its code"; return; fi
+  # Stopped and submitted again: the replacement is what is waited for.
+  while next=$(run_replaced "$RUN") && [ -n "$next" ]; do
+    say "[$RUN] stopped and submitted again as $next: following that run"
+    RUN=$next
+  done
   # A run cut into shards: follow every shard; the run passes when all of them pass.
   all=$(members "$RUN")
   if [ -n "$all" ]; then
@@ -1032,14 +1155,17 @@ cmd_test_wait() {
     for m in $all; do
       rc=0
       follow "$m" || rc=$?
-      if [ "$rc" != 0 ] && by=$(stopped_by "$m" "$RUN") && [ -n "$by" ]; then say "[$m] stopped: shard $by of the run failed"; continue; fi
+      m=$FOLLOWED last=$FOLLOWED
+      if [ "$rc" != 0 ] && by=$(stopped_by "$m" "$(run_of "$m")") && [ -n "$by" ]; then say "[$m] stopped: shard $by of the run failed"; continue; fi
       ended_line "$m" "$rc"
       [ "$rc" = 0 ] || [ "$first_rc" != 0 ] || first_rc=$rc
     done
     [ -z "$sentinel" ] || { kill "$sentinel" 2>/dev/null || true; wait "$sentinel" 2>/dev/null || true; }
+    # Replaced while it was followed: the verdict is the replacement's.
+    RUN=$(run_of "$last")
     if [ "$first_rc" = 0 ]; then
       say "[$RUN] PASSED, all $(printf '%s\n' "$all" | wc -l | tr -d ' ') shards"
-      verdict_of_wait "$RUN" "${all%%[[:space:]]*}" || true
+      verdict_of_wait "$RUN" "$last" || true
     else ENDED=$([ "$first_rc" = 130 ] && echo cancelled || true); ended_line "$RUN" "$first_rc"; fi
     exit "$first_rc"
   fi
@@ -1047,6 +1173,7 @@ cmd_test_wait() {
     gone_run "$RUN"
   fi
   follow "$RUN" || rc=$?
+  RUN=$FOLLOWED
   ended_line "$RUN" "$rc"
   [ "$rc" != 0 ] || verdict_of_wait "$RUN" "$RUN" || true
   exit "$rc"
@@ -1058,6 +1185,7 @@ cmd_test_wait() {
 gone_end() {
   local by line result code log=$STATE/runs/$PROJECT/$1.log
   by=$(cancelled_by "$1")
+  if [ -n "$by" ] && stopped_run "$1"; then printf '97 stopped by %s%s\n' "$by" "$(stop_reason "$1")"; return; fi
   if [ -n "$by" ]; then printf '130 cancelled by %s\n' "$by"; return; fi
   line=$(awk -F'\t' -v r="$1" '$2 == r { l = $1 " " $10 } END { print l }' "$STATE/benchmarks/$PROJECT/runs.tsv" 2>/dev/null || true)
   if [ -n "$line" ]; then
@@ -1066,6 +1194,7 @@ gone_end() {
     case $result in
       passed) code=0 ;;
       cancelled) code=130 ;;
+      stopped) code=97 ;;
       exit-[0-9]*) code=${result#exit-} ;;
       *) code=93 ;;
     esac
@@ -1089,7 +1218,7 @@ gone_run() {
   code=${end%% *} how=${end#* }
   if [ "$how" != unknown ]; then
     case $how in
-      cancelled*) say "[$1] $how: not a verdict on the code" ;;
+      cancelled* | "stopped by"*) say "[$1] $how: not a verdict on the code" ;;
       *) say "[$1] $how; the run itself is removed a day after it ends, its log stays: make test-logs RUN=$1" ;;
     esac
     ENDED=$([ "$code" = 130 ] && echo cancelled || true) ended_line "$1" "$code"
@@ -1106,7 +1235,7 @@ gone_run() {
       say "[$shard] $how"
       case $code in
         0) ;;
-        130) cancelled=${cancelled:-$code} ;;
+        130 | 97) cancelled=${cancelled:-$code} ;;
         9[0-9]) none=${none:-$code} ;;
         *) red=${red:-$code} ;;
       esac
@@ -1144,6 +1273,7 @@ cmd_test_cancel() {
   dir=$(dirname "$(cancelled_file x)")
   mkdir -p "$dir"
   find "$dir" -type f -mtime +7 -delete 2>/dev/null || true
+  going_drop "$RUN"
   for job in ${jobs:-$RUN}; do
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     printf '%s %s\n' "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$now" >"$(cancelled_file "$job")"
@@ -1154,6 +1284,176 @@ cmd_test_cancel() {
   done
   if [ -n "$jobs" ]; then kc -n "primary-facilitator-$PROJECT" delete job -l "$LABEL/group=$RUN" --wait=false; return; fi
   kc -n "primary-facilitator-$PROJECT" delete job "$RUN" --wait=false
+}
+
+# ---- stop: a session's own runs ------------------------------------------------------------------
+# `cancel` is the operator's: it stops any run. `stop` may be given to an agent, because it asks whose
+# the run is: only the machine and the session that started a run can stop it, and nothing overrides
+# that. The machine is what the client's key says; the session is what the caller says of itself, so
+# this keeps honest sessions apart and is no guard against one that lies.
+
+# stop_mark JOB SESSION REASON NEXT [FROM PRIORITY BRANCH] — the mark of a stopped job, whole before it is
+# seen. NEXT is "<job> <size> <cpus> <memory>" of the job that replaces it, or nothing.
+stop_mark() {
+  local f now
+  f=$(cancelled_file "$1") now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  mkdir -p "$(dirname "$f")"
+  {
+    printf '%s %s\nhow stopped\nsession %s\n' "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$now" "$2"
+    [ -z "$3" ] || printf 'reason %s\n' "$3"
+    [ -z "$4" ] || printf 'next %s\n' "$4"
+    printf 'from %s\npriority %s\nbranch %s\n' "${5:--}" "${6:--}" "${7:--}"
+    cancel_facts "$1" "$now"
+  } >"${f%/*}/.${f##*/}.$$" && mv -f "${f%/*}/.${f##*/}.$$" "$f"
+}
+# replacement JOB — "<job> <size> <cpus> <memory>" of the last job in its chain of replacements.
+replacement() {
+  local next=$1 found=''
+  while next=$(mark_get "${next%% *}" next) && [ -n "$next" ]; do found=$next; done
+  printf '%s\n' "$found"
+}
+# run_replaced RUN — the run a stopped one was submitted again as, or nothing.
+run_replaced() {
+  local next
+  next=$(mark_get "$1" next)
+  if [ -n "$next" ]; then printf '%s' "${next%% *}"; return; fi
+  next=$(mark_get "$1-s1" next)
+  [ -z "$next" ] || run_of "${next%% *}"
+}
+
+# project_runs — the project's jobs, one per line, "|" between: job, run, machine, session,
+# priority, stage, created, commit, branch, pipeline run, role it is kept to, ended (1), started (1).
+project_runs() {
+  local ns=primary-facilitator-$PROJECT jobs pods
+  jobs=$(kc -n "$ns" get jobs -l "$LABEL/part=run" -o go-template='{{range .items}}{{.metadata.name}}|{{or (index .metadata.labels "primary-facilitator/group") .metadata.name}}|{{or (index .metadata.labels "primary-facilitator/client") ""}}|{{or (index .metadata.annotations "primary-facilitator/session") ""}}|{{.spec.template.spec.priorityClassName}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{.metadata.creationTimestamp}}|{{index .metadata.annotations "primary-facilitator/ref"}}|{{or (index .metadata.annotations "primary-facilitator/branch") ""}}|{{or (index .metadata.labels "primary-facilitator/pipeline-run") ""}}|{{with .spec.template.spec.nodeSelector}}{{or (index . "primary-facilitator/role") ""}}{{end}}|{{if .metadata.deletionTimestamp}}1{{else}}{{range .status.conditions}}{{if and (eq .status "True") (or (eq .type "Complete") (eq .type "Failed"))}}1{{end}}{{end}}{{end}}
+{{end}}') || return 1
+  pods=$(kc -n "$ns" get pods -l "$LABEL/part=run" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{.status.phase}}
+{{end}}') || return 1
+  awk -F'|' -v pods="$pods" 'BEGIN { n = split(pods, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], c, "|"); if (c[2] != "" && c[2] != "Pending") on[c[1]] = 1 } }
+    NF >= 12 { sub(/^primary-facilitator-/, "", $5); OFS = "|"; $1 = $1; print $0 "|" (($1 in on) ? 1 : "") }' <<<"$jobs"
+}
+
+# stop_result RUN STAGE WAS NEXT WHY — one line for a program: WHY when it was refused.
+stop_result() { [ -z "${PRIMARY_FACILITATOR_RESULT_FILE:-}" ] || printf '%s\t%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "$4" "$5" >>"$PRIMARY_FACILITATOR_RESULT_FILE"; }
+stop_refuse() { stop_result "$1" '' '' '' "$2"; printf 'refused: %s: %s. Nothing was changed.\n' "$1" "$2" >&2; }
+
+# stop_one RUN LINES — stops one run, given the project's jobs; 1 when it is refused.
+stop_one() {
+  local run=$1 mine me=${PRIMARY_FACILITATOR_CLIENT:-primary} session ns=primary-facilitator-$PROJECT
+  local job group client owner priority stage created sha branch pipeline role ended started was=pending live='' next='' picked label cpus mem base i id made='' n
+  session=$(caller_session)
+  mine=$(awk -F'|' -v r="$run" '$2 == r' <<<"$2")
+  if [ -z "$mine" ]; then
+    if [ -n "$(cancelled_by "$run")$(cancelled_by "$run-s1")" ]; then stop_refuse "$run" "it was stopped or cancelled already"
+    else stop_refuse "$run" "project $PROJECT has no such run on the cluster (a run of another project is stopped from that project; a shard is stopped with its run)"; fi
+    return 1
+  fi
+  IFS='|' read -r job group client owner priority stage created sha branch pipeline role ended started <<<"${mine%%$'\n'*}"
+  if [ -z "$owner" ]; then stop_refuse "$run" "it has no recorded session (submitted before sessions were recorded, or by a caller that named none), so nobody can be shown to have started it; the operator can: primary-facilitator cancel $run"; return 1; fi
+  if [ -z "$session" ]; then stop_refuse "$run" "this call names no session (PRIMARY_FACILITATOR_RUNNER_ID, or CLAUDE_CODE_SESSION_ID); the run belongs to session $owner on $client"; return 1; fi
+  if [ "$client" != "$me" ] || [ "$owner" != "$session" ]; then
+    stop_refuse "$run" "it was started by session $owner on $client$([ "$priority" != land ] || printf ', as a landing run'), and this is session $session on $me; only the session that started a run may stop it"
+    return 1
+  fi
+  if [ -n "$pipeline" ]; then stop_refuse "$run" "it is a stage of pipeline run $pipeline: primary-facilitator pipeline cancel"; return 1; fi
+  while IFS='|' read -r job _ _ _ _ _ _ _ _ _ _ ended started; do
+    [ -z "$ended" ] || continue
+    # Marked and its job not deleted yet: another stop is a moment ahead of this one.
+    [ -z "$(cancelled_by "$job")" ] || continue
+    live="$live $job"
+    [ -z "$started" ] || was=running
+  done <<<"$mine"
+  if [ -z "$live" ]; then stop_refuse "$run" "it has ended, or is being stopped already"; return 1; fi
+
+  if [ "${REQUEUE:-0}" = 1 ]; then
+    n=$(wc -l <<<"$mine" | tr -d ' ')
+    [ "$(wc -w <<<"$live" | tr -d ' ')" = "$n" ] || { stop_refuse "$run" "some of its shards have ended, so it cannot be submitted again as it was: stop it without --requeue and run the stage again"; return 1; }
+    # The profile the run was submitted with, kept for its follower: the caller may have moved on.
+    [ ! -f "$STATE/keepers/$PROJECT/$run.conf" ] || PROFILE=$STATE/keepers/$PROJECT/$run.conf
+    i=$(pget "stage.$stage.shards")
+    [ "${i:-1}" = "$n" ] || { stop_refuse "$run" "stage $stage is now cut into ${i:-1} shard(s) and this run has $n: stop it without --requeue and run the stage again"; return 1; }
+    ON_PRIMARY=0
+    [ "$role" != primary ] || ON_PRIMARY=1
+    PRIORITY=$priority PRIMARY_FACILITATOR_BRANCH=$branch
+    picked=$(pick_size "$stage") || { stop_refuse "$run" "it cannot be submitted again (the reason is above)"; return 1; }
+    read -r label cpus mem <<<"$picked"
+    base=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
+    GROUP=''
+    [ "$n" = 1 ] || GROUP=$base
+  fi
+  if dry; then
+    plan @local "stop $run (stage $stage, $was):$live"
+    [ "${REQUEUE:-0}" != 1 ] || plan @local "and submit it again as a new run at size $label ($cpus CPU / $mem), priority $priority"
+    stop_result "$run" "$stage" "$was" '' ''
+    return 0
+  fi
+  if [ "${REQUEUE:-0}" = 1 ]; then
+    # The replacement first: when it is not accepted the run is left as it was.
+    ensure_docker_runs
+    for SHARD in $(seq 1 "$n"); do
+      id=$base
+      [ -z "$GROUP" ] || id=$base-s$SHARD
+      if ! manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null; then
+        for id in $made $id; do kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true; done
+        stop_refuse "$run" "the cluster did not accept its replacement"
+        return 1
+      fi
+      made="$made $id"
+    done
+    next=$base
+  fi
+  for job in $live; do
+    id=''
+    [ -z "$next" ] || id=$(printf '%s' "$next${job#"$run"} $label $cpus $mem")
+    stop_mark "$job" "$session" "$(printf '%s' "${REASON:-}" | tr -s '[:cntrl:]' ' ' | cut -c1-200)" "$id" "$client" "$priority" "${branch:--}"
+  done
+  going_drop "$run"
+  if [ -n "$next" ]; then
+    # shellcheck disable=SC2086 # job names
+    going_record "$stage" "$sha" "$next" "$label" "$cpus" "$mem" $made
+    keep_run "$next"
+  fi
+  for job in $live; do
+    kc -n "$ns" delete job "$job" --wait=false >/dev/null 2>&1 || true
+    # Its pod now, with everything in it (its Docker daemon and what that started), and not after the
+    # half minute a pod is given by default: the node's room is what the caller is after.
+    kc -n "$ns" delete pods -l "$LABEL/run=$job" --grace-period=5 --wait=false >/dev/null 2>&1 || true
+  done
+  stop_result "$run" "$stage" "$was" "$next" ''
+  say "[$run] stopped ($stage, it was $was)"
+  [ -z "$next" ] || say "[$next] submitted in its place: stage $stage of $(printf '%s' "$sha" | cut -c1-12), size $label ($cpus CPU / $mem), priority $priority; whoever followed $run follows it"
+}
+
+cmd_test_stop() {
+  local lines run rc=0 now job group client owner priority stage created sha branch pipeline role ended started runs='' state
+  need_project
+  if ! dry; then
+    mkdir -p "$STATE/cancelled/$PROJECT"
+    find "$STATE/cancelled/$PROJECT" -type f -mtime +7 -delete 2>/dev/null || true
+  fi
+  # One stop at a time in a project: two at once would each submit a replacement.
+  if ! dry && have flock; then exec 8>"$STATE/cancelled/.$PROJECT.lock"; flock -w 60 8 || die "another stop is still working"; fi
+  lines=$(project_runs) || die "the cluster did not answer: nothing was stopped"
+  if [ "${MINE:-0}" != 1 ]; then
+    [ -n "$RUN" ] || die "add RUN=<id>, or MINE=1 (see make test-status)"
+    stop_one "$RUN" "$lines"
+    return
+  fi
+  [ -n "$(caller_session)" ] || { stop_refuse --mine "this call names no session (PRIMARY_FACILITATOR_RUNNER_ID, or CLAUDE_CODE_SESSION_ID)"; return 1; }
+  now=$(date +%s)
+  # A run is running when one of its jobs is; its age is its first job's.
+  while IFS='|' read -r job group client owner priority stage created sha branch pipeline role ended started; do
+    [ "$client" = "${PRIMARY_FACILITATOR_CLIENT:-primary}" ] && [ "$owner" = "$(caller_session)" ] && [ -z "$ended$pipeline" ] || continue
+    case " $runs " in *" $group "*) continue ;; esac
+    state=pending
+    ! awk -F'|' -v r="$group" '$2 == r && $12 == "" && $13 == 1 { f = 1 } END { exit !f }' <<<"$lines" || state=running
+    [ -z "${STOP_STATE:-}" ] || [ "$STOP_STATE" = "$state" ] || continue
+    [ $((now - $(date -d "$created" +%s))) -ge $((${OLDER_THAN:-0} * 60)) ] || continue
+    runs="$runs $group"
+  done <<<"$lines"
+  [ -n "$runs" ] || { say "no run of this session matches: nothing to stop"; return 0; }
+  for run in $runs; do stop_one "$run" "$lines" || rc=1; done
+  return "$rc"
 }
 
 cmd_test_queue() {
@@ -1355,7 +1655,8 @@ case ${1:-} in
   status) cmd_test_status ;;
   logs) cmd_test_logs ;;
   cancel) cmd_test_cancel ;;
+  stop) cmd_test_stop ;;
   wait) cmd_test_wait ;;
   queue) cmd_test_queue ;;
-  *) die "usage: $0 run|status|logs|cancel|wait|queue|stack-up|stack-down|stack-status|stack-logs|stack-exec|stack-open|stack-touch|stack-prune" ;;
+  *) die "usage: $0 run|status|logs|cancel|stop|wait|queue|stack-up|stack-down|stack-status|stack-logs|stack-exec|stack-open|stack-touch|stack-prune" ;;
 esac

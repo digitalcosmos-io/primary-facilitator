@@ -49,7 +49,7 @@ cmd_client_add() {
   printf '%s\n' "$line" >>"$AUTHORIZED"
   [ -z "${MAX_RUNS:-}" ] || set_limit
   # The verbs a client may ask for: bin/primary-facilitator, SERVED_COMMANDS (tests/client.sh holds them equal).
-  say "client $NAME may now use this primary's cluster: discover, capacity, run, status, queue, logs, cancel, wait, pipeline, benchmark, stack"
+  say "client $NAME may now use this primary's cluster: discover, capacity, run, status, queue, logs, cancel, wait, pipeline, benchmark, stack, stop"
   say "runs at once: $(limit_of "$NAME" | sed 's/^-$/no limit (make client-limit NAME='"$NAME"' MAX_RUNS=<n>)/')"
   say "On that machine: make client-check"
 }
