@@ -26,6 +26,9 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   early and whatever waited behind it was promised a start that did not come. It is now that of the
   same shard on the same node (three recorded runs or more, else the closest record there is). Over
   a lab's recorded runs the mean error fell from 15 to 3 minutes for the longest stage.
+- **`status` no longer asks the cluster once per run.** Size, image and machine came from a question
+  for every row, so the table took over a minute at 260 runs; they now come with the one question
+  that already named priority, branch and session.
 - **A client that is behind is told so.** A run that arrives with neither session nor branch, as
   from an installation older than 0.2.7, says that `stop` will refuse it and what to update.
 - **A waiting run nobody follows any more is stopped by the primary.** `abandoned_minutes` (60; 0:
