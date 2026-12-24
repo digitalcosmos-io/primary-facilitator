@@ -521,6 +521,17 @@ ok 'and the nodes it can never go to, with why'
 grep -q 'place 2 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left), unit-run-2 (waiting ahead of it); expected on lab-host-b in about 1.5 h' "$OUT" || fail "the second run waiting was not put behind the first: $(cat "$OUT")"
 ok 'the second waits behind the first, in the order the scheduler takes them'
 expect 0 '"expected_node": "lab-host-b"' 'the queue as a list for a program' queue --json
+# Machines differ, and so do the shards of a stage: the time is the one recorded on that node, for
+# that shard, once three runs say it; other nodes' and shards' runs do not move it.
+QR=$Q/state/benchmarks/example-project/runs.tsv
+cp "$QR" "$Q/runs.saved"
+for i in 1 2 3; do printf '2026-01-01T09:10:00Z\tunit-else-%s\tunit\tsmall\tlab-host-c\t4000\t10240\t0\t7200\tpassed\n' "$i"; done >>"$QR"
+expect 0 'place 1 of 2; behind unit-run-1 on lab-host-b (running 30 min, about 30 min left)' 'the usual time is that of the node: slower runs elsewhere do not move it' queue
+for i in 1 2 3; do printf '2026-01-01T09:20:00Z\tunit-cut-%s-s2\tunit\tsmall\tlab-host-b\t4000\t10240\t0\t2400\tpassed\n' "$i"; done >>"$QR"
+sed -i.bak 's/unit-run-1"/unit-run-1-s2"/' "$Q/pods.json"
+expect 0 'behind unit-run-1-s2 on lab-host-b (running 30 min, about 10 min left)' 'and that of the shard, for a stage cut into shards' queue
+mv "$Q/pods.json.bak" "$Q/pods.json"
+cp "$Q/runs.saved" "$QR"
 # node_capacity reads the same JSON: allocatable, and free after what running pods requested.
 cap() { PRIMARY_FACILITATOR_NODES_JSON=$Q/nodes.json PRIMARY_FACILITATOR_PODS_JSON=$Q/pods.json python3 scripts/queue.py --capacity "$@"; }
 [ "$(cap test)" = "$(printf 'lab-host-b 7000 13312 3000 3072\nlab-host-c 5000 6144 5000 6144')" ] || fail "node capacity is wrong: $(cap test)"

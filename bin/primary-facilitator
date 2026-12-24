@@ -1792,6 +1792,11 @@ def cmd_serve(argv):
             if limit and active is not None and active >= limit:
                 return not_usable(f"client {client} already has {active} run(s) on the cluster and its limit is {limit}; "
                                   "wait for one to end (primary-facilitator status) or run this stage locally")
+        if command == "run" and "--session" not in flags and "--branch" not in flags:
+            # A client's command says one or both since 0.2.7. An older one cannot learn from its own
+            # code that it is behind, but it shows what the primary prints.
+            print(f"primary-facilitator: this run is recorded with no session and no branch, so `stop` will refuse it. If {client}'s "
+                  f"installation is older than the primary's ({version()}), git pull in its clone of primary-facilitator", file=sys.stderr)
         env = {**os.environ, "PRIMARY_FACILITATOR_SERVED": "1", "PRIMARY_FACILITATOR_CLIENT": client}
         env.pop("SSH_ORIGINAL_COMMAND", None)
         ref = ["--ref", commit] if command == "run" or (command == "pipeline" and flags[0] != "status") or flags[:1] == ["up"] and command == "stack" else []

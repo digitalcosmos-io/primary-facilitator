@@ -21,6 +21,13 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   changes meaning. *Consuming projects: update the installation on each client, or its runs carry
   no session and cannot be stopped this way; `primary-facilitator project kit`; allow `stop` in a
   hook that refuses `cancel`.*
+- **The queue's times are those of the machine.** The usual time of a stage was the median over all
+  nodes and shards, so a run on a slower node was called past its usual time a quarter of an hour
+  early and whatever waited behind it was promised a start that did not come. It is now that of the
+  same shard on the same node (three recorded runs or more, else the closest record there is). Over
+  a lab's recorded runs the mean error fell from 15 to 3 minutes for the longest stage.
+- **A client that is behind is told so.** A run that arrives with neither session nor branch, as
+  from an installation older than 0.2.7, says that `stop` will refuse it and what to update.
 - **A waiting run nobody follows any more is stopped by the primary.** `abandoned_minutes` (60; 0:
   never): only a run that was followed once, still waits, and whose last follower is gone.
 - **A request made in the seconds after a `cancel` no longer joins the run that is ending.**

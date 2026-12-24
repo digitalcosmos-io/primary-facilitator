@@ -65,7 +65,8 @@ Nothing has to be rebuilt: the stored images are still on disk.
   same on its `in the queue:` line, again every ten minutes. `the node takes N run(s) with their
   own Docker daemon at once`: the operator's `docker_runs_per_node` (runbook 2), not the node's
   size, holds it. The time is an estimate from the
-  usual time of each stage's recorded runs. `Insufficient cpu` / `memory` from the scheduler:
+  usual time of the stage's recorded runs on that node (of the same shard, for a stage cut into
+  shards; of any node until there are three). `Insufficient cpu` / `memory` from the scheduler:
   nothing is free at that size; it starts when something finishes, or run it with `--size`
   smaller.
 - `node(s) were unschedulable`, or `… (out of scheduling) could take it` in the queue: the
@@ -95,7 +96,8 @@ Nothing has to be rebuilt: the stored images are still on disk.
   <id>` picks it up, `stop <id>` stops it.
 - `refused: <run>: …` from `primary-facilitator stop` — the run belongs to another session (named
   in the line), or none was recorded with it: it was submitted before 0.2.7, or from a client whose
-  own installation is older and sends no session (`git pull` in its clone). `make test-cancel
+  own installation is older and sends no session (`git pull` in its clone; such a run says `recorded
+  with no session and no branch` when it is submitted). `make test-cancel
   RUN=<id>` on the primary stops it whoever started it.
 - `[<id>] stopped by primary … followed by nobody` (exit 97) — the run still waited for a node and
   the command that asked for it had been gone for `abandoned_minutes` (`config/local/cluster.conf`,
