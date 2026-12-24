@@ -73,6 +73,8 @@ grep -q "name: PRIMARY_FACILITATOR_REF, value: \"$REF\"" "$OUT" || fail "the run
 ok "the run tests the client's commit"
 [ -z "$(find "$T/state/sources" -maxdepth 1 -name 'example-project-*')" ] || fail "a served request left its tree behind"
 ok 'a served request leaves no tree behind'
+! grep -q 'recorded with no session' "$OUT" || fail "a run that names its branch was called an older client's"
+expect 0 'no session and no branch, so `stop` will refuse it. If lab-client' 'a run from a client too old to say its session is told so' serve "primary-facilitator example-project $REF run unit --dry-run"
 expect fail 'works on the primary only' 'a client cannot ask for --on-primary' as_client run unit --on-primary
 
 # A client's stack: the actions it may ask for, and one connection of stack open carried as the

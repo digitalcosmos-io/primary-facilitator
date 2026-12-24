@@ -17,7 +17,8 @@ a follower to say while the run waits. Standard library only.
 
 The estimate is the scheduler's order replayed: runs that wait are taken by priority, then age;
 each goes to the node where it fits soonest, a running run ending after the time its stage
-usually takes (the median of its recent runs with a verdict). It is an estimate: a run that
+usually takes on that node (the median of its recent runs with a verdict there, for a stage cut
+into shards of the same shard; of the stage anywhere while there are fewer than three). It is an estimate: a run that
 ends early or late, or a smaller run that fits a gap first, moves it.
 
 PRIMARY_FACILITATOR_NODES_JSON, PRIMARY_FACILITATOR_PODS_JSON and PRIMARY_FACILITATOR_NOW stand in
@@ -27,6 +28,7 @@ import argparse
 import datetime
 import json
 import os
+import re
 import shutil
 import statistics
 import subprocess
@@ -35,6 +37,7 @@ import sys
 LABEL = "primary-facilitator"
 SLOTS = f"{LABEL}/docker-runs"  # runs with their own Docker daemon a node takes at once (docker_runs_per_node)
 INF = float("inf")
+ENOUGH = 3  # recorded runs of one kind that say how long the next takes
 SOON = 60  # a run past its usual time is expected to end within this many seconds
 
 
@@ -153,21 +156,39 @@ def capacity(nodes_doc, pods_doc, roles, reserved=False):
     return lines
 
 
-def usual_seconds(state, project, stage, cache={}):
-    """The median time of the stage's recent runs with a verdict, or None."""
-    key = (project, stage)
-    if key not in cache:
-        seconds = []
+def shard_of(run):
+    """The shard a run's id names (its -s<n>), or None."""
+    found = re.search(r"-(s[0-9]+)$", run)
+    return found.group(1) if found else None
+
+
+def recorded(state, project, cache={}):
+    """The project's recorded runs with a verdict, oldest first: (stage, node, shard, seconds)."""
+    if project not in cache:
+        cache[project] = []
         try:
             with open(os.path.join(state, "benchmarks", project, "runs.tsv")) as f:
                 for line in f:
                     c = line.rstrip("\n").split("\t")
-                    if len(c) > 9 and c[2] == stage and c[8].isdigit() and (c[9] == "passed" or c[9].startswith("exit-")):
-                        seconds.append(int(c[8]))
+                    if len(c) > 9 and c[8].isdigit() and (c[9] == "passed" or c[9].startswith("exit-")):
+                        cache[project].append((c[2], c[4], shard_of(c[1]), int(c[8])))
         except OSError:
             pass
-        cache[key] = int(statistics.median(seconds[-10:])) if seconds else None
-    return cache[key]
+    return cache[project]
+
+
+def usual_seconds(state, info, node):
+    """How long a run usually takes on a node: the median of its recent runs with a verdict, or
+    None. Machines differ (one takes the same stage over half as long again) and so do the shards
+    of a stage, so the closest record with enough runs answers: this shard on this node, the stage
+    on this node, this shard anywhere, the stage anywhere."""
+    shard = shard_of(info["run"])
+    runs = [r for r in recorded(state, info["project"]) if r[0] == info["stage"]]
+    for same in (lambda r: r[1] == node and r[2] == shard, lambda r: r[1] == node, lambda r: r[2] == shard):
+        seconds = [r[3] for r in runs if same(r)]
+        if len(seconds) >= ENOUGH:
+            return int(statistics.median(seconds[-10:]))
+    return int(statistics.median([r[3] for r in runs][-10:])) if runs else None
 
 
 def matches(pod, node):
@@ -273,7 +294,7 @@ def estimate(nodes_doc, pods_doc, state, now):
         if node:
             if node not in nodes:
                 continue
-            usual = usual_seconds(state, info["project"], info["stage"]) if info["part"] == "run" else None
+            usual = usual_seconds(state, info, node) if info["part"] == "run" else None
             started = when(p["status"].get("startTime") or p["metadata"]["creationTimestamp"])
             end = INF if usual is None else max(started + usual, now + SOON)
             nodes[node]["occupants"].append({**info, "start": started, "end": end, "usual": usual,
@@ -300,7 +321,6 @@ def estimate(nodes_doc, pods_doc, state, now):
         # Nodes that could take it and are off or out of scheduling: often all that it waits for.
         held_back = [{"node": name, "why": out_of_service(d)} for name, (d, al) in sorted(every.items())
                      if out_of_service(d) and not never_reason(w["pod"], d, w["need"], al)]
-        usual = usual_seconds(state, w["project"], w["stage"]) if w["part"] == "run" else None
         answer = {"run": w["run"], "project": w["project"], "stage": w["stage"], "from": w["from"], "session": w["session"],
                   "branch": w["branch"], "priority": w["class"], "position": place, "of": len(waiting),
                   "waiting_s": int(now - w["created"]), "cpu_m": w["need"][0], "memory_mb": w["need"][1],
@@ -308,6 +328,7 @@ def estimate(nodes_doc, pods_doc, state, now):
                   "impossible": bool(every) and all(never_reason(w["pod"], d, w["need"], al) for d, al in every.values())}
         if best:
             t, name = best
+            usual = usual_seconds(state, w, name) if w["part"] == "run" else None
             answer["expected_node"], answer["expected_in_s"] = name, int(t - now)
             # Room in CPUs and memory now, and only the node's limit on runs with their own Docker
             # daemon in the way: say so, as that is the operator's setting, not the node's size.
