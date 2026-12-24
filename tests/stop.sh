@@ -25,6 +25,7 @@ import json, os, re, sys, time
 K = os.environ["K"]
 a = sys.argv[1:]
 line = " ".join(a)
+if os.environ.get("ASKED"): open(os.environ["ASKED"], "a").write("asked\n")
 def jobs(ns):
     out = []
     for n in sorted(os.listdir(K)):
@@ -74,7 +75,7 @@ if word == "jobs":
         if "nodeSelector" in line:
             print("|".join([j["name"], j["group"] or j["name"], j["client"], j["session"], j["priority"], j["stage"], j["created"], j["ref"],
                             j["branch"], j["pipeline-run"], "", "1" if ended else ""]))
-        elif "priorityClassName" in line: print(j["name"], j["priority"], j["branch"] or "-", j["session"] or "-")
+        elif "priorityClassName" in line: print(j["name"], j["priority"], j["branch"] or "-", j["session"] or "-", j["size"] or "-", j["client"] or "-", "registry/image:abc123")
         elif "if not (or" in line: print("" if ended else j["name"], end=" ")
         else: print(j["name"])
 elif word == "job":
@@ -155,6 +156,16 @@ grep -q '"session": "session-a"' "$K/$R" && grep -q '"branch": "work/x"' "$K/$R"
   fail "the run does not carry who started it: $(cat "$K/$R")"
 ok 'a run records the machine, the session and the branch it was started from'
 expect 0 "^$R .* land .* work/x .* session-a" 'status names priority, branch and session' as session-a scripts/test.sh status
+expect 0 "^$R  *suite  *large  *pending .* abc123  *lab-client  *land " 'status names size, image and machine' as session-a scripts/test.sh status
+# The table asks the cluster as often for many runs as for one.
+ASKED=$T/asked-1 as session-a scripts/test.sh status >/dev/null
+for n in 1 2 3; do sed "s/$R/many-$n/g" "$K/$R" >"$K/many-$n"; done
+ASKED=$T/asked-4 as session-a scripts/test.sh status >"$OUT"
+[ "$(grep -c '^many-' "$OUT")" = 3 ] || fail "status does not list the added runs: $(cat "$OUT")"
+[ -s "$T/asked-1" ] && [ "$(wc -l <"$T/asked-1")" = "$(wc -l <"$T/asked-4")" ] ||
+  fail "status asked the cluster $(wc -l <"$T/asked-1") times for one run and $(wc -l <"$T/asked-4") for four"
+rm "$K"/many-*
+ok 'status asks the cluster no more often for four runs than for one'
 expect 1 "refused: $R: it was started by session session-a on lab-client, as a landing run, and this is session session-b" \
   "another session's run is refused, and its owner named" stop session-b RUN="$R"
 FROM_CLIENT=lab-other
@@ -265,20 +276,23 @@ L=$(submit session-a STAGE=lint FRESH=1)
 sleep 4
 [ -e "$K/$L" ] || fail "a run submitted and left was collected"
 ok 'a run submitted and left, never followed, is not collected'
-as session-a env RUN="$L" scripts/test.sh wait >"$T/wait.out" 2>&1 & W=$!
+as session-a env RUN="$L" scripts/test.sh wait >"$T/wait.out" 2>&1 &
 until_true test -d "$STATE/followers/example-project/$L" || fail "the follower did not start"
+# The follower itself, from its record: $! may be a shell around it, which dies alone.
+W=$(ls "$STATE/followers/example-project/$L")
 sleep 5
 [ -e "$K/$L" ] || fail "a run somebody follows was collected"
 ok 'nor one somebody follows'
-kill -9 "$W"; wait "$W" 2>/dev/null || true
+kill -9 "$W"
 until_true gone "$L" || { cat "$STATE/keepers/example-project/$L.log"; fail "an abandoned run was not collected"; }
 expect 97 'followed by nobody' 'once its follower is gone it is stopped, and says why' as session-a env RUN="$L" scripts/test.sh wait
 L=$(submit session-a STAGE=lint FRESH=1)
-as session-a env RUN="$L" scripts/test.sh wait >"$T/wait.out" 2>&1 & W=$!
+as session-a env RUN="$L" scripts/test.sh wait >"$T/wait.out" 2>&1 &
 until_true test -d "$STATE/followers/example-project/$L" || fail "the follower did not start"
+W=$(ls "$STATE/followers/example-project/$L")
 echo Running >"$K/$L.phase"
 until_true grep -q 'on lab-host-a' "$STATE/keepers/example-project/$L.log" || fail "the primary's follower did not see it start"
-kill -9 "$W"; wait "$W" 2>/dev/null || true
+kill -9 "$W"
 sleep 5
 [ -e "$K/$L" ] || fail "a run that had started was collected"
 ok 'a run that has started is never collected'

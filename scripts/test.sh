@@ -1002,8 +1002,9 @@ cmd_test_status() {
   ns=primary-facilitator-$PROJECT
   if dry; then plan @local "kubectl get jobs,pods -n $ns"; return; fi
   local run stage phase node created finished detail waiting size image end state from starters priority branch session
-  # Who started each run, in one question for the project: priority, branch, session.
-  starters=$(kc -n "$ns" get jobs -l "$LABEL/part=run" -o go-template='{{range .items}}{{.metadata.name}} {{or .spec.template.spec.priorityClassName "-"}} {{or (index .metadata.annotations "primary-facilitator/branch") "-"}} {{or (index .metadata.annotations "primary-facilitator/session") "-"}}
+  # Who started each run and what it runs in, in one question for the project: a question per run
+  # made the table take a minute at 260 runs.
+  starters=$(kc -n "$ns" get jobs -l "$LABEL/part=run" -o go-template='{{range .items}}{{.metadata.name}} {{or .spec.template.spec.priorityClassName "-"}} {{or (index .metadata.annotations "primary-facilitator/branch") "-"}} {{or (index .metadata.annotations "primary-facilitator/session") "-"}} {{or (index .metadata.labels "primary-facilitator/size") "-"}} {{or (index .metadata.labels "primary-facilitator/client") "-"}} {{range .spec.template.spec.containers}}{{if eq .name "runner"}}{{.image}}{{end}}{{end}}
 {{end}}' 2>/dev/null) || starters=''
   status_line() { # RUN STAGE SIZE STATE NODE SECONDS IMAGE FROM PRIORITY BRANCH SESSION DETAIL
     printf '%-34s %-14s %-8s %-10s %-14s %8s  %-12s  %-12s  %-8s  %-20s  %-36s  %s\n' "$@"
@@ -1013,20 +1014,18 @@ cmd_test_status() {
   kc -n "$ns" get pods -l "$LABEL/part=run" --sort-by=.metadata.creationTimestamp -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{index .metadata.labels "primary-facilitator/stage"}}|{{.status.phase}}|{{or .spec.nodeName "-"}}|{{.metadata.creationTimestamp}}|{{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.finishedAt}}|exit {{.state.terminated.exitCode}}{{end}}{{end}}{{end}}|{{range .status.conditions}}{{if eq .type "PodScheduled"}}{{or .message ""}}{{end}}{{end}}
 {{end}}' | while IFS='|' read -r run stage phase node created finished detail waiting; do
     [ -n "$run" ] || continue
-    read -r size image < <(kc -n "$ns" get job "$run" -o jsonpath="{.metadata.labels.primary-facilitator/size} {.spec.template.spec.containers[?(@.name=='runner')].image} {.metadata.labels.primary-facilitator/client}" 2>/dev/null || true) || true
-    from=${image#* }; [ "$from" != "$image" ] || from=''
-    image=${image%% *}
+    read -r priority branch session size from image < <(awk -v r="$run" '$1 == r { $1 = ""; print; exit }' <<<"$starters") || true
     image=${image##*:}
+    [ "${from:--}" != - ] || from=primary
     end=$( [ -n "$finished" ] && date -d "$finished" +%s 2>/dev/null || date +%s)
     case $phase in Succeeded) state=passed ;; Failed) state=FAILED ;; Pending) state=pending ;; *) state=running ;; esac
     # Stopped, and its pod not gone yet: listed above.
     [ "$state" = passed ] || ! stopped_run "$run" || continue
     # A run that ended: what it used beside what it reserved, as the primary recorded it.
     case $phase in Succeeded | Failed) detail="$detail$(used_of "$run")" ;; esac
-    read -r priority branch session < <(awk -v r="$run" '$1 == r { print $2, $3, $4; exit }' <<<"$starters") || true
     priority=${priority:--}
     status_line "$run" "$stage" "${size:--}" "$state" "$node" \
-      "$((end - $(date -d "$created" +%s)))" "${image:--}" "${from:-primary}" "${priority#primary-facilitator-}" "${branch:--}" "${session:--}" "${detail:-$waiting}"
+      "$((end - $(date -d "$created" +%s)))" "${image:--}" "$from" "${priority#primary-facilitator-}" "${branch:--}" "${session:--}" "${detail:-$waiting}"
   done
 }
 
