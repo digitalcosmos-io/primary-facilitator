@@ -3,7 +3,7 @@
 Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
-## 0.2.7 — unreleased (contract 1)
+## 0.2.7 — 2026-12-24 (contract 1)
 
 First usable shape, exercised on labs of a primary and two to four machines. The version (the
 `VERSION` file) moves with the consumer kit's (`KIT_VERSION`); the kit's own history is in

@@ -12,6 +12,10 @@ Background: `../cluster-bootstrap.md`. Read `../../SECURITY.md` first.
 | The lab machines reach the internet | the k3s installer is downloaded on each |
 | Free disk on the primary | at least 20 GB; see "Disk on the primary" in runbook 5 |
 
+Clone this repository on the primary and run every command below from it. The clone **is** the
+installation: the commands, the configuration (`config/local/`) and running jobs' followers use
+it, so keep it where it can stay. `git pull` updates it.
+
 ## Steps
 
 | # | Run | You should see |

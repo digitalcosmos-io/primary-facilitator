@@ -74,5 +74,7 @@ appear in plans and logs; contents do not.
 
 ## Reporting a problem
 
-Open a private security advisory on the repository, or write to the maintainer named in
-`NOTICE`. Please do not open a public issue for something exploitable.
+Report it privately: on the repository's **Security** tab, **Report a vulnerability**; or through
+the contact page of the maintainer's site, named in `NOTICE`. Please do not open a public issue
+for something exploitable. Say which version (`primary-facilitator version`) and what an attacker
+needs to start with. Fixes go into the newest version only; older ones get none.

@@ -51,6 +51,8 @@ The repository as a graph: [okf/](okf/README.md).
 Every command prints what it would do with `DRY_RUN=1`. Read **Safety** below first.
 
 ```sh
+git clone <this repository's URL> primary-facilitator && cd primary-facilitator   # on the primary; keep it, it is the installation
+
 make primary-init                 # local configuration, the fleet key, this machine's address
 make primary-check                # is this machine fit to be the primary
 
@@ -85,6 +87,7 @@ Another machine on the same network, macOS included, uses the cluster without be
 It is a **client**: it needs this repository, Python 3, git and ssh, and nothing of the cluster.
 
 ```sh
+git clone <this repository's URL> primary-facilitator && cd primary-facilitator   # on that machine
 make client-init PRIMARY=agent@192.0.2.10    # on that machine; prints one line
 make client-add NAME=… CLIENT_KEY='…'        # that line, run on the primary
 make client-check                            # on that machine: the primary answers
