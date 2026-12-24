@@ -101,7 +101,8 @@ Nothing has to be rebuilt: the stored images are still on disk.
   RUN=<id>` on the primary stops it whoever started it.
 - `[<id>] stopped by primary … followed by nobody` (exit 97) — the run still waited for a node and
   the command that asked for it had been gone for `abandoned_minutes` (`config/local/cluster.conf`,
-  60; 0 turns it off). Nothing had run. The primary's own follower of the run does this, so after a
+  60; 0 turns it off), or for `replaced_minutes` (10) while `… tests a newer commit of its
+  branch`, named in the line, takes its place. Nothing had run. The primary's own follower of the run does this, so after a
   restart of the primary the runs submitted before it are not collected.
 
 ## Exit 93 — no verdict

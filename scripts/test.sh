@@ -430,7 +430,8 @@ run_of() { sed -E 's/-s[0-9]+$//' <<<"$1"; }
 
 # ---- runs nobody follows any more ----------------------------------------------------------------
 # Every follower but the primary's own (keep_run) leaves its process id with the run. A run that has
-# been followed, still waits for a node, and has had no living follower for abandoned_minutes is
+# been followed, still waits for a node, and has had no living follower for abandoned_minutes (less,
+# replaced_minutes, when a newer commit of its branch is being tested instead) is
 # stopped by the primary's own follower: whoever asked for it went away, and it holds a place in the
 # queue. A run that has started is never touched, nor one submitted and left (nobody ever followed it).
 followers_dir() { printf '%s/followers/%s/%s' "$STATE" "$PROJECT" "$(run_of "$1")"; }
@@ -450,22 +451,43 @@ followed_now() {
   done
   return 1
 }
-# collect_abandoned RUN — asked by the primary's own follower while the run waits; stops it when due.
+# replaced_by RUN — the run that tests a newer commit in place of this one, or nothing: the same
+# stage, asked for from the same machine and branch, still live, of a commit that contains this one.
+replaced_by() {
+  local runs client stage sha branch other newer
+  runs=$(project_runs 2>/dev/null) || return 0
+  IFS='|' read -r _ _ client _ _ stage _ sha branch _ < <(awk -F'|' -v j="$1" '$1 == j' <<<"$runs") || true
+  [ -n "${sha:-}" ] && [ -n "${branch:-}" ] || return 0
+  while IFS='|' read -r other newer; do
+    if git -C "$STATE/sources/$PROJECT" merge-base --is-ancestor "$sha" "$newer" 2>/dev/null; then printf '%s' "$other"; return 0; fi
+  done < <(awk -F'|' -v c="$client" -v s="$stage" -v b="$branch" -v r="$sha" '$3 == c && $6 == s && $9 == b && $8 != r && $12 == "" && !seen[$2]++ { print $2 "|" $8 }' <<<"$runs")
+}
+# collect_abandoned RUN — asked by the primary's own follower while the run waits; stops it when due:
+# after abandoned_minutes, or after replaced_minutes when a run of a newer commit takes its place.
 ALONE_SINCE=''
 collect_abandoned() {
-  local limit client priority branch
+  local limit short client priority branch alone unit=${ABANDONED_UNIT_SECONDS:-60} next='' why
   [ "${PRIMARY_FACILITATOR_KEEPER:-0}" = 1 ] && [ -d "$(followers_dir "$1")" ] || return 0
   limit=$(setting ABANDONED_MINUTES abandoned_minutes 60)
   [[ $limit =~ ^[0-9]+$ ]] || die "abandoned_minutes must be a number of minutes: $limit"
+  short=$(setting REPLACED_MINUTES replaced_minutes 10)
+  [[ $short =~ ^[0-9]+$ ]] || die "replaced_minutes must be a number of minutes: $short"
   [ "$limit" -gt 0 ] || return 0
   if followed_now "$1"; then ALONE_SINCE=''; return 0; fi
   ALONE_SINCE=${ALONE_SINCE:-$SECONDS}
-  [ $((SECONDS - ALONE_SINCE)) -ge $((limit * ${ABANDONED_UNIT_SECONDS:-60})) ] || return 0
+  alone=$((SECONDS - ALONE_SINCE))
+  why="still waiting and followed by nobody for $limit minutes"
+  if [ "$alone" -lt $((limit * unit)) ]; then
+    [ "$short" -gt 0 ] && [ "$alone" -ge $((short * unit)) ] || return 0
+    next=$(replaced_by "$1")
+    [ -n "$next" ] || return 0
+    why="still waiting, followed by nobody for $short minutes, and $next tests a newer commit of its branch that contains this one"
+  fi
   # Looked at once more, just before: a run that has started meanwhile is left to run.
   [ "$(kc -n "primary-facilitator-$PROJECT" get pod "$(pod_of "$1")" -o jsonpath='{.status.phase}' 2>/dev/null || true)" = Pending ] || return 0
-  say "[$1] waits for a node and nobody has followed it for $limit minutes (abandoned_minutes): stopping it"
+  say "[$1] $why ($([ -n "$next" ] && echo replaced_minutes || echo abandoned_minutes)): stopping it"
   IFS='|' read -r _ _ client _ priority _ _ _ branch _ < <(project_runs 2>/dev/null | awk -F'|' -v j="$1" '$1 == j') || true
-  PRIMARY_FACILITATOR_CLIENT=primary stop_mark "$1" - "still waiting and followed by nobody for $limit minutes" '' "${client:--}" "${priority:--}" "${branch:--}"
+  PRIMARY_FACILITATOR_CLIENT=primary stop_mark "$1" - "$why" '' "${client:--}" "${priority:--}" "${branch:--}"
   going_drop "$(run_of "$1")"
   kc -n "primary-facilitator-$PROJECT" delete job "$1" --wait=false >/dev/null 2>&1 || true
 }

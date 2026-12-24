@@ -130,7 +130,7 @@ stage's own command should not use them.
 | 94 | No usable facilitator here (`discover`, and every command that needs one) |
 | 95 | The command was used wrongly |
 | 96 | The project could not be prepared on the cluster |
-| 97 | The run was stopped: by the session that started it (`stop`), or by the primary because it still waited and nobody had followed it for `abandoned_minutes` |
+| 97 | The run was stopped: by the session that started it (`stop`), or by the primary because it still waited and nobody had followed it for `abandoned_minutes`, or for `replaced_minutes` with a newer commit of its branch being tested instead |
 
 97 is not a reason to run the stage again elsewhere, and the helper of kit 0.2.7 does not. It is
 new in 0.2.7 within the band that was always reserved, so the contract stays 1.
@@ -167,7 +167,8 @@ Rules of the interface:
 - **A run that is being followed survives its follower.** If the command that follows a run is
   stopped, the run continues; `wait`, `logs` and `stop` reach it by its id, which is printed
   at submission. One exception: a run that **still waits for a node** and that nobody has followed
-  for `abandoned_minutes` (60; 0 is never) is stopped by the primary, 97. A run that has started is
+  for `abandoned_minutes` (60; 0 is never) is stopped by the primary, 97; for `replaced_minutes` (10) when the same machine
+  has a live run of the same stage and branch for a newer commit that contains it. A run that has started is
   never stopped for that, nor one submitted with `--detach` that nobody ever followed.
 - **A run belongs to the session that started it.** The session is `PRIMARY_FACILITATOR_RUNNER_ID`,
   else `CLAUDE_CODE_SESSION_ID`, as the caller has it; the machine is what the client's key says.

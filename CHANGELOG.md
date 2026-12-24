@@ -31,6 +31,11 @@ First usable shape, exercised on labs of a primary and two to four machines. The
   that already named priority, branch and session.
 - **A client that is behind is told so.** A run that arrives with neither session nor branch, as
   from an installation older than 0.2.7, says that `stop` will refuse it and what to update.
+- **A replaced run leaves the queue sooner.** A waiting run nobody follows is stopped after
+  `replaced_minutes` (10; 0: no sooner) instead of `abandoned_minutes` when the same machine has a
+  live run of the same stage and branch for a newer commit that contains it. (Met: five commits of
+  one branch in the queue at once, three of them followed by nobody.) A run that has started, or
+  that somebody follows, is left alone as before.
 - **A waiting run nobody follows any more is stopped by the primary.** `abandoned_minutes` (60; 0:
   never): only a run that was followed once, still waits, and whose last follower is gone.
 - **A request made in the seconds after a `cancel` no longer joins the run that is ending.**
