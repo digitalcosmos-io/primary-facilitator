@@ -297,6 +297,44 @@ sleep 5
 [ -e "$K/$L" ] || fail "a run that had started was collected"
 ok 'a run that has started is never collected'
 echo Succeeded >"$K/$L.phase"
+# Replaced: a newer commit of the branch, containing this one, is being tested instead.
+export ABANDONED_MINUTES=100 REPLACED_MINUTES=1
+SRC=$STATE/sources/example-project
+[ ! -e "$SRC" ] || fail "the test expected no repository of the project yet"
+git init -q "$SRC"
+followed_then_left() { # RUN: follows it, then kills the follower
+  as session-a env RUN="$1" scripts/test.sh wait >"$T/wait.out" 2>&1 &
+  until_true test -d "$STATE/followers/example-project/$1" || fail "the follower did not start"
+  kill -9 "$(ls "$STATE/followers/example-project/$1")"
+}
+commit() { git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m "$1"; git -C "$SRC" fetch -q "$CO" "+HEAD:refs/primary-facilitator/$2"; }
+OLD=$(submit session-a STAGE=lint FRESH=1)
+FIRST=$(git -C "$CO" rev-parse HEAD)
+followed_then_left "$OLD"
+git -C "$CO" checkout -q --orphan aside
+commit unrelated aside
+SIDE=$(submit session-a STAGE=lint FRESH=1)
+sleep 5
+[ -e "$K/$OLD" ] || fail "a run was called replaced by a commit that does not contain it"
+ok 'a run of the same branch whose commit does not contain it replaces nothing'
+git -C "$CO" checkout -q -f main
+commit newer newer
+[ "$(git -C "$CO" rev-parse HEAD^)" = "$FIRST" ] || fail "the newer commit is not a child of the first"
+OTHER=$(PRIMARY_FACILITATOR_WAITING=0 FROM_CLIENT=other-client submit session-a STAGE=lint FRESH=1)
+sleep 4
+[ -e "$K/$OLD" ] || fail "a run was called replaced by another machine's"
+ok "nor does another machine's run of the newer commit"
+NEW=$(submit session-a STAGE=lint FRESH=1)
+until_true gone "$OLD" || { cat "$STATE/keepers/example-project/$OLD.log"; fail "a replaced run was not collected"; }
+expect 97 "$NEW tests a newer commit" 'a replaced run nobody follows is stopped sooner, and names the run in its place' as session-a env RUN="$OLD" scripts/test.sh wait
+[ -e "$K/$NEW" ] && [ -e "$K/$SIDE" ] && [ -e "$K/$OTHER" ] || fail "more than the replaced run was stopped"
+ok 'and only it: the newer run stays'
+unset REPLACED_MINUTES
+for L in "$SIDE" "$OTHER" "$NEW"; do echo Succeeded >"$K/$L.phase"; done
+# As it was before: the tests below make this repository themselves and expect the first commit.
+git -C "$CO" reset -q --hard "$FIRST"
+rm -rf "${SRC:?}"
+echo Succeeded >"$K/$L.phase"
 unset ABANDONED_MINUTES ABANDONED_UNIT_SECONDS
 rm -f "${K:?}"/lint-*
 
