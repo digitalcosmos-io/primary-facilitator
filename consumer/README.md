@@ -137,6 +137,7 @@ copied suite. Every version speaks contract 1.
 
 | Kit | Since | What changed for a project |
 |---|---|---|
+| 0.2.8 | 2026-12-25 | nothing in the kit itself: its version moves with the package. A copy of 0.2.7 works unchanged |
 | 0.2.7 | 2026-12-23 | `stop`: an agent's session stops the runs it started, and no other; exit 97 (a stopped run) is never followed by a local run |
 | 0.2.6 | 2026-12-23 | `status` asks the installation once, and not at all when the stage stays local (0.2.5 added a second `discover`, seconds on a client, at level off too); the newer-kit line shows only when `status` asks, and never for an older kit |
 | 0.2.5 | 2026-12-11 | `status` says when the installed facilitator ships a newer kit |

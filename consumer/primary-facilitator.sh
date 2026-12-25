@@ -79,7 +79,7 @@
 # installation that answers with another contract number is treated as not usable.
 set -euo pipefail
 
-KIT_VERSION=0.2.7
+KIT_VERSION=0.2.8
 CONTRACT=1
 NOT_USABLE=94
 USAGE=95
