@@ -15,7 +15,7 @@ project's own gate scripts.
 
 | # | Do | Check |
 |---|---|---|
-| A1 | In the project: `primary-facilitator project init` | `.primary-facilitator/project.conf` exists |
+| A1 | In the project: `primary-facilitator project init` | `.primary-facilitator/project.conf` exists, with this project's name and address. Jobs fetch the commit from the primary (`pipeline_source = primary`), so nothing has to be pushed |
 | A2 | Edit it: one `stage.<name>.command` per command, with `cpus` and `memory` (start small: these stages use little memory and as many CPUs as they are given) | `primary-facilitator discover` says `usable` |
 | A3 | `primary-facilitator capacity` | each stage shows a size and "N run(s) fit now" |
 | A4 | `primary-facilitator run <stage>` from a committed tree | the log streams; the exit code is the stage's. A stage's command should not exit with 90 to 99: those are reserved |

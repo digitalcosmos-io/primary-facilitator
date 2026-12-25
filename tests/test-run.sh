@@ -805,4 +805,28 @@ done
 [ "$(grep -c 'unit-par-' "$B/runs.tsv")" = 12 ] || fail "two followers ending at once recorded a run twice ($(grep -c 'unit-par-' "$B/runs.tsv") lines for 12 runs)"
 ok 'two followers ending at the same moment record the run once'
 rm -rf "$B" "$PRIMARY_FACILITATOR_LOCAL_DIR/state/nodes"
+# What a manifest may ask for, and the codes of a run that never became a job (9x: no verdict on the code).
+PC=$PRIMARY_FACILITATOR_LOCAL_DIR/projects/example-project.conf
+cp "$PC" "$PC.kept"
+planned() { env DRY_RUN=1 PROJECT=example-project FRESH=1 "$@" scripts/test.sh run; }
+printf 'stage.integration.node_label = primary-facilitator/role=primary\nstage.lint.node_label = primary-facilitator/role=primary\n' >>"$PC"
+expect fail 'may not run on the primary' 'a stage with its own Docker daemon cannot label itself onto the primary' planned STAGE=integration PRIMARY_SCHEDULABLE=1
+expect fail 'may not run on the primary' 'nor any stage onto a primary that takes no tests' planned STAGE=lint
+expect 0 'primary-facilitator/role: "primary"' 'one that may run there still can' planned STAGE=lint PRIMARY_SCHEDULABLE=1
+cp "$PC.kept" "$PC"
+printf 'stage.lint.node_label = "primary-facilitator/role"=primary\n' >>"$PC"
+expect fail 'must be key=value' 'a label written to slip past that is refused' planned STAGE=lint
+cp "$PC.kept" "$PC"
+{ grep -v '^fetch_refs' "$PC.kept"; printf 'fetch_refs = main", x: "y\n'; } >"$PC"
+expect fail 'holds a quote or a backslash' 'a value that closes its quotes in the job is refused' planned STAGE=lint
+cp "$PC.kept" "$PC"
+expect 95 "no stage 'nope'" 'a stage there is none of ends with 95' planned STAGE=nope
+printf 'lab-host-a 500 500 500 500\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/tiny"
+expect 96 'fits no node this run may use' 'a stage no node can take ends with 96, not as a red test' planned STAGE=lint PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/tiny"
+{ grep -v '^stage.lint.shards' "$PC.kept"; echo 'stage.lint.shards = many'; } >"$PC"
+expect 91 'shards must be a number' 'a stage described wrongly ends with 91' planned STAGE=lint
+cp "$PC.kept" "$PC"
+for bad in ../../kubeconfig 'a b' -x; do
+  expect 95 "is not a run's id" "'$bad' is no run: it would name another file" env PROJECT=example-project RUN="$bad" scripts/test.sh cancel
+done
 printf 'all %d checks passed\n' "$n"

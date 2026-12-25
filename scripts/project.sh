@@ -171,6 +171,7 @@ cmd_project_check() {
   for id in $(secret_ids); do
     src=$(pget "secret_file.$id.source") tgt=$(pget "secret_file.$id.target")
     if [ -z "$src" ] || [ -z "$tgt" ]; then row MISS "secret:$id" "needs source and target"
+    elif ! secret_source_ok "$src"; then row MISS "secret:$id" "source must name a file under $SECRETS/$PROJECT/, not '$src'"
     elif [ ! -f "$SECRETS/$PROJECT/$src" ]; then row MISS "secret:$id" "$SECRETS/$PROJECT/$src does not exist"
     elif [ -d "$CHECKOUT_DIR" ] && ! git -C "$CHECKOUT_DIR" check-ignore -q "$tgt"; then row warn "secret:$id" "target $tgt is not gitignored in the project"
     else row ok "secret:$id" "$src -> $tgt, for $(if [ -n "$(pget "secret_file.$id.stages")" ]; then printf 'stage(s) %s' "$(pget "secret_file.$id.stages")"; else printf 'every stage'; fi)"; fi
@@ -380,7 +381,9 @@ spec:
 YAML
   }
   for id in $(secret_ids); do
-    src=$SECRETS/$PROJECT/$(pget "secret_file.$id.source")
+    src=$(pget "secret_file.$id.source")
+    secret_source_ok "$src" || die "secret_file.$id.source must name a file under $SECRETS/$PROJECT/, not '$src'"
+    src=$SECRETS/$PROJECT/$src
     [ -f "$src" ] || die "secret file missing: $src (make project-check)"
     args+=("--from-file=$id=$src")
   done

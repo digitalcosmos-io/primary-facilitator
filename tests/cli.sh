@@ -47,7 +47,7 @@ expect 94 'turns the facilitator off' 'enabled = 0 in the manifest opts the proj
 mv "$M.bak" "$M"
 expect 0 '^1$' 'discover --field prints one value, with nothing to parse' in_project discover --field contract
 in_project discover --field contract,usable,project.name,project.commits_from >"$OUT"
-[ "$(tr '\n' ' ' <"$OUT")" = "1 true example-project pushed-ref " ] || fail "discover --field with several names: $(tr '\n' ' ' <"$OUT")"
+[ "$(tr '\n' ' ' <"$OUT")" = "1 true example-project primary " ] || fail "discover --field with several names: $(tr '\n' ' ' <"$OUT")"
 ok 'discover --field prints several values one per line, a dotted name reaching into the answer'
 WT=$PRIMARY_FACILITATOR_LOCAL_DIR/wt
 git -C "$WT" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m 'only in the worktree'
@@ -249,7 +249,7 @@ def shape(schedulable, primary_taints, routes):
             out = "".join(f"10.42.{i}.0/24 via 10.42.{i}.0 dev flannel.1 onlink\n" for i in range(1, routes + 1))
         return types.SimpleNamespace(returncode=0, stdout=out)
     cli.subprocess = types.SimpleNamespace(run=run, DEVNULL=None)
-    a = cli.discovery(types.SimpleNamespace(tree=None))
+    a = cli.discovery(types.SimpleNamespace(tree=None, unusable=""))
     return [a["cluster"]["nodes_ready"], a["usable"], a["reason"][:40]]
 taint = [{"key": "CriticalAddonsOnly", "effect": "NoExecute"}]
 print(json.dumps([shape(1, None, 2), shape(1, taint, 2), shape(1, None, 1), shape(0, None, 2)]))' "$CLI" "$TMPD")
@@ -257,4 +257,23 @@ rm -rf "$TMPD"
 [ "$D" = '[[3, true, ""], [2, true, ""], [3, false, "this machine has lost its routes to the "], [2, true, ""]]' ] ||
   fail "discover does not judge each shape of the primary right: $D"
 ok 'discover is usable with the primary taking jobs, still closed, or apart, and not with a route really lost'
+# The manifest `project init` writes can run as it is: a usable name, nothing of the template's example,
+# and no user name or token of the clone's address, since the file is committed.
+ODD=$PRIMARY_FACILITATOR_LOCAL_DIR/My_App
+git init -q -b main "$ODD"
+git -C "$ODD" remote add origin https://someone:PRETEND-TOKEN@code.invalid/someone/my-app.git
+in_odd() { (cd "$ODD" && "$CLI" "$@"); }
+(cd "$ODD" && "$CLI" project init >/dev/null)
+git -C "$ODD" add -A && git -C "$ODD" -c user.name=t -c user.email=t@example.invalid commit -q -m init
+M=$ODD/.primary-facilitator/project.conf
+grep -q '^name = my-app$' "$M" && grep -q '^repository = https://code.invalid/someone/my-app.git$' "$M" || fail "the new manifest does not name this project: $(grep -E '^(name|repository)' "$M")"
+! grep -q 'PRETEND-TOKEN' "$M" || fail "the token of the clone's address was written into the manifest"
+! grep -q '^secret_file' "$M" || fail "the new manifest names a secret file nobody has"
+ok 'a new manifest names this project, and carries no token and no example secret'
+echo primary-facilitator/my-app-runner:abc123 >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/images/my-app"
+expect 0 'git://source.primary-facilitator-my-app.svc' 'and its first stage can be submitted as it is' in_odd run unit --dry-run
+sed 's/^pipeline_source = .*/pipeline_source = pushed-ref/; s|^repository = .*|repository = https://github.com/example-org/example-project.git|' "$M" >"$M.new" && mv "$M.new" "$M"
+expect 94 "still the template's example" 'discover says when the repository is still the example' in_odd discover
+sed 's/^name = .*/name = My_App/' "$M" >"$M.new" && mv "$M.new" "$M"
+expect 94 "name 'My_App' cannot be used" 'and when the name cannot be used' in_odd discover
 printf 'all %d checks passed\n' "$n"

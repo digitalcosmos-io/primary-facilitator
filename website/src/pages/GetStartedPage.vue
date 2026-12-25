@@ -72,22 +72,20 @@ make primary-install-cli             <span class="dc-code__mute"># primary-facil
             <h2 class="dc-h2">Describe its stages, then run one</h2>
             <p class="dc-body dc-mt-md">
               A project is a git repository whose verification can be run as commands in a fresh
-              clone. Register it, check it against the contract, build the image its jobs run in,
-              and prepare its namespace.
+              clone. One command writes a manifest into it; describe its stages there and commit.
+              The image its jobs run in and its namespace are prepared at the first run.
             </p>
             <p class="dc-body dc-mt-md">
               From then on the project's own workflow uses one command, from any of its worktrees.
             </p>
           </div>
 
-          <pre class="dc-code dc-reveal" aria-label="Commands that register a project and run a stage">make project-add NAME=example-project CHECKOUT=~/src/example-project
-make project-check
-make image-build image-push
-make project-sync
-make project-capacity
+          <pre class="dc-code dc-reveal" aria-label="Commands that describe a project and run a stage">make primary-install-cli             <span class="dc-code__mute"># puts the command on PATH</span>
 
 <span class="dc-code__mute"># in the project's directory</span>
-primary-facilitator discover
+primary-facilitator project init     <span class="dc-code__mute"># writes .primary-facilitator/project.conf: describe your stages, commit</span>
+primary-facilitator discover         <span class="dc-code__mute"># can it be used, and if not why</span>
+primary-facilitator capacity         <span class="dc-code__mute"># what each stage would get</span>
 primary-facilitator run unit
 primary-facilitator run --changed    <span class="dc-code__mute"># only the stages this commit needs</span>
 primary-facilitator run unit --fresh <span class="dc-code__mute"># again, although it passed for this commit</span>

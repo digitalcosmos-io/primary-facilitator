@@ -178,6 +178,9 @@ def read_conf(path):
         return {}
 
 
+TEMPLATE = read_conf(os.path.join(ROOT, "config", "project.example.conf"))
+
+
 def is_placement(line):
     key = line.split("=")[0].strip()
     return key.startswith("stage.") and key.endswith(".node_label")
@@ -200,6 +203,7 @@ class Project:
         self.checkout = os.path.dirname(common) if common.endswith("/.git") else self.tree
         self.name = self.source = self.profile = None
         self.enabled = False
+        self.unusable = ""
         if not self.tree:
             return
         manifest = next((p for p in (os.path.join(self.tree, MANIFEST), os.path.join(self.checkout, MANIFEST)) if os.path.isfile(p)), None)
@@ -220,6 +224,10 @@ class Project:
             if not overlay and values.get("name") and os.path.isfile(named):
                 overlay = named
             self.name, self.source = values.get("name"), "manifest"
+            # The name becomes a namespace, an image's name and part of paths on the primary.
+            if not NAME_RE.match(self.name or ""):
+                self.unusable = f"the manifest's name '{self.name or ''}' cannot be used: lower-case letters, digits and dashes only (name = in {MANIFEST})"
+                return
             self.enabled = values.get("enabled", "1") != "0"
             lines = [f"checkout = {self.checkout}"]
             # Where a stage runs depends on this lab's machines, not on the project: an overlay's
@@ -425,6 +433,8 @@ def discovery(project):
             values = read_conf(project.profile)
             if not any(key.startswith("stage.") for key in values):
                 missing.append("no stage declared")
+            if values.get("pipeline_source", "pushed-ref") != "primary" and not values.get("fetch_url") and values.get("repository") == TEMPLATE.get("repository"):
+                missing.append("repository is still the template's example: name the project's own, or set pipeline_source = primary")
         answer["project"] = {"name": project.name, "known": bool(project.profile), "source": project.source or "none",
                              "enabled": project.enabled, "ready": bool(project.profile) and not missing, "missing": missing,
                              "commit": git("rev-parse", "HEAD"), "dirty": False if SERVED else bool(git("status", "--porcelain")),
@@ -443,6 +453,8 @@ def discovery(project):
     elif answer["cluster"]["state"] != "ready":
         answer["reason"] = {"absent": "no cluster has been set up on this machine", "unreachable": unreachable_reason(answer["cluster"].pop("address_lost", None)),
                             "no-nodes": "no test node is ready (powered off, or not joined)"}[answer["cluster"]["state"]]
+    elif project.unusable:
+        answer["reason"] = project.unusable
     elif project.tree and not project.profile:
         answer["reason"] = f"this project has no {MANIFEST} and no local profile"
     elif project.tree and not project.enabled:
@@ -1244,10 +1256,11 @@ def cmd_pipeline(project, flags):
         if "--keep" in rest:
             fail("--keep works on the primary only: a kept stack holds the pipeline against everyone")
         # The build command comes from the client's commit and runs on the primary itself, outside
-        # any container: only with the operator's word.
-        if values.get("pipeline_build") and read_conf(os.path.join(LOCAL, "cluster.conf")).get("client_pipeline_build", "0") != "1":
-            return not_usable("this project's pipeline_build would run on the primary itself, and the operator has not allowed that "
-                              "for commits sent by clients (client_pipeline_build = 1 in the primary's cluster.conf)")
+        # any container, and the stack's manifests are applied with the cluster's administrator rights,
+        # which can start anything on any node: only with the operator's word.
+        if read_conf(os.path.join(LOCAL, "cluster.conf")).get("client_pipeline_build", "0") != "1":
+            return not_usable("a pipeline builds on the primary itself and applies the commit's own cluster manifests, and the operator "
+                              "has not allowed that for commits sent by clients (client_pipeline_build = 1 in the primary's cluster.conf)")
     dry = "--dry-run" in rest
     if "--ref" not in rest and not SERVED and git("status", "--porcelain"):
         print(f"primary-facilitator: this tree has uncommitted changes; the pipeline tests commit {ref[:12]}, not the working tree", file=sys.stderr)
@@ -1267,6 +1280,13 @@ def cmd_project_init(project, flags):
     if os.path.exists(target):
         fail(f"{target} already exists")
     lines = conf_lines(os.path.join(ROOT, "config", "project.example.conf"))
+    # A name the cluster and the image registry take, and where the project is, without the user name
+    # and token an address may carry: this file is committed.
+    name = re.sub(r"[^a-z0-9]+", "-", os.path.basename(project.checkout).lower()).strip("-")[:50].strip("-") or "project"
+    own = {"name": name, "repository": re.sub(r"^(https?://)[^/@]*@", r"\1", git("remote", "get-url", "origin")),
+           "branch": git("symbolic-ref", "-q", "--short", "refs/remotes/origin/HEAD").removeprefix("origin/") or git("symbolic-ref", "-q", "--short", "HEAD") or "main",
+           # Jobs fetch from the primary: nothing needs to be pushed, and no token is needed.
+           "pipeline_source": "primary"}
     body, skipping = [], False
     for line in lines:
         key = line.split("=")[0].strip()
@@ -1276,7 +1296,11 @@ def cmd_project_init(project, flags):
             skipping = False
         if skipping or key in LOCAL_KEYS or line.startswith("# Where the project is checked out") or line.startswith("# Agent sessions"):
             continue
-        body.append(f"name = {os.path.basename(project.checkout)}" if key == "name" else line)
+        if key in own and not line.startswith("#"):
+            line = f"{key} = {own[key]}".rstrip()
+        elif line.startswith("secret_file."):
+            line = f"# {line}"  # an example: a file nobody has would stop every run
+        body.append(line)
     header = ["# The facilitator manifest of this project: what a primary-facilitator needs to know to run",
               "# its verification stages on a cluster. Read by `primary-facilitator` (contract 1) when one is installed;",
               "# without one this file does nothing and the project works as before.",
@@ -1752,8 +1776,11 @@ def cmd_serve(argv):
             subprocess.run(["git", "init", "-q", repository], check=True, stdout=sys.stderr)
         # The same lock as publish(): a client's push and the primary's own, or two clients', would
         # otherwise race on the repository's ref locks and one would be refused.
+        # Only the client's own ref: hidden ones are neither shown to it nor taken from it, so it can
+        # move neither the project's branches nor another client's commit.
         with sources_lock(receive.group(1)):
-            return subprocess.run(["git", "receive-pack", repository]).returncode
+            return subprocess.run(["git", "-c", "receive.hideRefs=refs/", "-c", f"receive.hideRefs=!refs/primary-facilitator/{client}",
+                                   "receive-pack", repository]).returncode
     try:
         words = shlex.split(asked)
     except ValueError:
@@ -1786,7 +1813,14 @@ def cmd_serve(argv):
         with sources_lock(name):
             subprocess.run(["git", "-C", repository, "worktree", "add", "-q", "--detach", "--no-checkout", "--force", tree, commit],
                            check=True, stdout=sys.stderr)
-        subprocess.run(["git", "-C", tree, "checkout", "-q", commit, "--", ".primary-facilitator"], stdout=sys.stderr, stderr=subprocess.DEVNULL)
+        # A link in it is written as a plain file holding its target: followed, one named as the image's
+        # setup script would carry any file this user can read into the image and the build's output.
+        subprocess.run(["git", "-C", tree, "-c", "core.symlinks=false", "checkout", "-q", commit, "--", ".primary-facilitator"],
+                       stdout=sys.stderr, stderr=subprocess.DEVNULL)
+        # The commit speaks for the project it was sent to, not for another one with secrets of its own.
+        described = read_conf(os.path.join(tree, MANIFEST)).get("name")
+        if described and described != name:
+            return not_usable(f"commit {commit[:12]} was sent as project {name} and its manifest names '{described}'")
         if command == "run" or (command == "pipeline" and flags[:1] == ["request"]):
             limit, active = client_limit(client), client_runs(client)
             if limit and active is not None and active >= limit:

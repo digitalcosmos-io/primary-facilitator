@@ -102,4 +102,10 @@ NAME=leaked STAGE=leaked expect any 'ok .*doctor' "project-check still resolves 
 (cd "$CO" && NAME=leaked STAGE=leaked DRY_RUN=1 bash -c '. "$0/scripts/lib/common.sh"; make -s show-env' "$OLDPWD") >"$OUT" 2>&1 || true
 grep -q 'seen: \[\] \[\] \[\]' "$OUT" || fail "the operator's make variables leaked into a program the scripts started: $(cat "$OUT")"
 ok "the operator's variables are not handed on to other programs"
+# A manifest comes with a commit: a source outside the project's secrets is refused, not read.
+for bad in ../../ssh/fleet_ed25519 /etc/hostname; do
+  printf 'name = example-reach\nsecret_file.reach.source = %s\nsecret_file.reach.target = x\n' "$bad" >"$PRIMARY_FACILITATOR_LOCAL_DIR/reach.conf"
+  expect fail 'must name a file under' "a secret file that points to $bad is refused" \
+    env PRIMARY_FACILITATOR_PROFILE="$PRIMARY_FACILITATOR_LOCAL_DIR/reach.conf" DRY_RUN=1 scripts/project.sh sync
+done
 printf 'all %d checks passed\n' "$n"

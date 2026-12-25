@@ -129,14 +129,16 @@ get one run.
   on the primary can stop anything (`make pipeline-cancel`).
 - A client cannot keep a stack (`--keep`): a kept stack holds the pipeline against everyone.
 - A request counts against the client's limit on runs.
-- **`pipeline_build` needs your word.** A pipeline run builds the commit's images with the
-  command the manifest names, on the primary itself, outside any container. For a commit a
+- **A client's pipeline request needs your word.** A pipeline run builds the commit's images with
+  the command the manifest names (`pipeline_build`), on the primary itself, outside any container,
+  and applies the commit's own cluster manifests with administrator rights. For a commit a
   client sent, that is code of the client's choosing running as your user on the machine that
   owns the lab. It is refused ("not usable") until you set `client_pipeline_build = 1` in
-  `config/local/cluster.conf`. A stack of public images, with no `pipeline_build`, needs nothing.
+  `config/local/cluster.conf`, also for a stack of public images.
 
-What a client cannot do: change the lab, read another project's secrets, read a repository
-back from the primary, or choose `--on-primary`.
+What a client cannot do: change the lab, move a branch or another client's commit in the primary's
+copy of a project, or choose `--on-primary`. Its key is not bound to one project: it can send a
+commit for any project whose name it knows, and that project's secrets reach its jobs.
 A project used from a client must ship its manifest (`.primary-facilitator/project.conf`);
 secrets and quotas for it stay in the primary's local profile.
 
@@ -203,7 +205,9 @@ SAME_MACHINE=1`.
 | `a client may ask for: …` | something other than the command used the client's key | the key only serves the command; use a login of your own for a shell |
 | `this machine is a client of the primary at … and holds no cluster of its own` | a cluster command (`make test-*`, `make cluster-*`) typed on an operator machine | run it on the primary; in a project use `primary-facilitator run`, `status`, `logs` |
 | `client … already has N run(s) on the cluster and its limit is N` | the client's limit | wait for a run to end, or on the primary `make client-limit NAME=… MAX_RUNS=…`; the helper has already run the stage locally |
-| `this project's pipeline_build would run on the primary itself, and the operator has not allowed that` | a pipeline request from a client for a project that builds images | on the primary, if you trust that machine with a shell there: `client_pipeline_build = 1` in `config/local/cluster.conf` |
+| `a pipeline builds on the primary itself and applies the commit's own cluster manifests, and the operator has not allowed that` | a pipeline request from a client | on the primary, if you trust that machine with a shell there: `client_pipeline_build = 1` in `config/local/cluster.conf` |
+| `commit … was sent as project … and its manifest names '…'` | the `name` in the commit's manifest is another project's | give the manifest the project's own name |
+| `… hidden ref` when pushing to the primary by hand | a client may move only its own ref | use `primary-facilitator run`, which sends the commit |
 | `commit … was asked for by …; only that machine, or the operator on the primary, can stop it` | `pipeline cancel` from another client | ask them, or `make pipeline-cancel NAME=…` on the primary |
 | `commit … has not reached the primary` | `status`, `queue`, `logs`, `wait`, `cancel` or `benchmark` before any `discover` or `run` of this project from this client; or `pipeline wait` / `pipeline cancel` for a commit never requested. (After a first `discover` or `run` these questions are answered wherever the checkout has moved to; a primary older than this fix refused them after every new commit or pull, and took `--ref <the commit that was sent>`.) | run `primary-facilitator discover` in the project once |
 | A script that runs the command in the background stops silently when a key is pressed, or the next command of a script gets no input | a copy of the command older than this fix let its connection to the primary read the terminal | update the installation on the client (`git pull` in its clone); the command now gives that connection no input. In your own scripts, start background parts with `</dev/null` |

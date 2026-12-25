@@ -281,6 +281,24 @@
    ]
   },
   {
+   "@id": "primary-facilitator:TestVerdicts",
+   "@type": "okf:Entity",
+   "label": "verdicts.sh",
+   "kind": "test",
+   "path": "tests/verdicts.sh",
+   "description": "Test of what a run cut into shards answers when a shard is gone, killed for memory and submitted again, lost with its node, refused by the cluster or red: a pass is said and stored only when every shard passed. Also the exit codes of a run that never became a job, a cancel after the end, and a follower without a cluster.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/verdicts.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptTest"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:TestClient",
    "@type": "okf:Entity",
    "label": "client.sh",

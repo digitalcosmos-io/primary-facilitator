@@ -180,7 +180,7 @@ caller_branch() { plain_name "${PRIMARY_FACILITATOR_BRANCH:-}"; }
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
-  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry cache caches path i
+  local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry cache caches path i v
   image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
   [ -n "$image" ] || die "no runner image for $PROJECT: make image-build image-push"
   # Where the job's own Docker daemon finds images this project put in the cluster registry
@@ -207,9 +207,19 @@ manifest() {
   done
   case $(pget "stage.$stage.prefers") in '' | cpu | disk) ;; *) die "stage.$stage.prefers must be cpu or disk, not '$(pget "stage.$stage.prefers")'" ;; esac
   node_label=$(pget "stage.$stage.node_label")
+  [ -z "$node_label" ] || [[ $node_label =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*=[A-Za-z0-9._-]*$ ]] || die "stage.$stage.node_label must be key=value, as a Kubernetes label: $node_label"
+  [[ $label =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || die "a size of stage $stage has a name that is not letters, digits, - or _: $label"
+  # A manifest comes with a commit, which a client may have sent: no value of it may close the quotes it is put in.
+  for v in "$(fetch_url)" "$(pget fetch_depth)" "$(pget fetch_refs)" "$(for sid in $(stage_secret_ids "$stage"); do pget "secret_file.$sid.target"; done)"; do
+    case $v in *[\"\\]*) die "a value of $PROFILE holds a quote or a backslash, which a job cannot be given: $v" ;; esac
+  done
   # Whether the primary may take this job too (primary_takes).
   PRIMARY_TAKES_TESTS=0
   ! primary_takes "$stage" || PRIMARY_TAKES_TESTS=1
+  # When it may not, the project's own label cannot ask for the primary either.
+  if [ "$PRIMARY_TAKES_TESTS" != 1 ] && [ "${ON_PRIMARY:-0}" != 1 ]; then
+    case $node_label in "$LABEL/role=test") ;; "$LABEL/role="*) die "stage.$stage.node_label = $node_label: this stage may not run on the primary (primary_schedulable, and primary_privileged_jobs for a stage with inner_docker = 1)" ;; esac
+  fi
   # A stage may have its own time limit; without one, the project's.
   timeout=$(pget "stage.$stage.timeout_minutes")
   [ -n "$timeout" ] || timeout=$(pget timeout_minutes)
@@ -379,6 +389,7 @@ retry_pod() {
     [ "$(kc -n "$ns" get pod "$2" -o jsonpath='{.status.conditions[?(@.type=="DisruptionTarget")].status}' 2>/dev/null || true)" = True ] || return 0
   for i in $(seq 1 20); do
     [ "$(kc -n "$ns" get job "$1" -o jsonpath='{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || true)" != True ] || return 0
+    ! job_gone "$ns" "$1" || return 0
     next=$(pod_of "$1")
     [ -z "$next" ] || [ "$next" = "$2" ] || { printf '%s\n' "$next"; return 0; }
     sleep 3
@@ -466,7 +477,7 @@ replaced_by() {
 # after abandoned_minutes, or after replaced_minutes when a run of a newer commit takes its place.
 ALONE_SINCE=''
 collect_abandoned() {
-  local limit short client priority branch alone unit=${ABANDONED_UNIT_SECONDS:-60} next='' why
+  local jobs j limit short client priority branch alone unit=${ABANDONED_UNIT_SECONDS:-60} next='' why
   [ "${PRIMARY_FACILITATOR_KEEPER:-0}" = 1 ] && [ -d "$(followers_dir "$1")" ] || return 0
   limit=$(setting ABANDONED_MINUTES abandoned_minutes 60)
   [[ $limit =~ ^[0-9]+$ ]] || die "abandoned_minutes must be a number of minutes: $limit"
@@ -483,13 +494,17 @@ collect_abandoned() {
     [ -n "$next" ] || return 0
     why="still waiting, followed by nobody for $short minutes, and $next tests a newer commit of its branch that contains this one"
   fi
-  # Looked at once more, just before: a run that has started meanwhile is left to run.
-  [ "$(kc -n "primary-facilitator-$PROJECT" get pod "$(pod_of "$1")" -o jsonpath='{.status.phase}' 2>/dev/null || true)" = Pending ] || return 0
+  # Looked at once more, just before: a run that has started, any shard of it, is left to run.
+  jobs=$(members "$(run_of "$1")") jobs=${jobs:-$1}
+  for j in $jobs; do
+    [ "$(kc -n "primary-facilitator-$PROJECT" get pod "$(pod_of "$j")" -o jsonpath='{.status.phase}' 2>/dev/null || true)" = Pending ] || return 0
+  done
   say "[$1] $why ($([ -n "$next" ] && echo replaced_minutes || echo abandoned_minutes)): stopping it"
   IFS='|' read -r _ _ client _ priority _ _ _ branch _ < <(project_runs 2>/dev/null | awk -F'|' -v j="$1" '$1 == j') || true
-  PRIMARY_FACILITATOR_CLIENT=primary stop_mark "$1" - "$why" '' "${client:--}" "${priority:--}" "${branch:--}"
+  for j in $jobs; do PRIMARY_FACILITATOR_CLIENT=primary stop_mark "$j" - "$why" '' "${client:--}" "${priority:--}" "${branch:--}"; done
   going_drop "$(run_of "$1")"
-  kc -n "primary-facilitator-$PROJECT" delete job "$1" --wait=false >/dev/null 2>&1 || true
+  # shellcheck disable=SC2086 # job names
+  kc -n "primary-facilitator-$PROJECT" delete job $jobs --wait=false >/dev/null 2>&1 || true
 }
 
 # cancelled_file RUN — the mark `cancel` leaves for a job before it deletes it: who asked, and when.
@@ -528,13 +543,13 @@ queue_words() {
 
 follow_run() {
   ENDED=''
-  local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 looked=$SECONDS words cap began=$SECONDS
+  local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 looked=$SECONDS words cap began=$SECONDS paused
   # The longest a run may wait for a node (max_queue_minutes; 0: no limit), counted from when
   # this follower began to wait for it.
   cap=$(setting MAX_QUEUE_MINUTES max_queue_minutes 0)
   [[ $cap =~ ^[0-9]+$ ]] || die "max_queue_minutes must be a number of minutes: $cap"
   while :; do
-    pod=$(pod_of "$id")
+    pod=$(pod_of "$id") reason=''
     phase=$([ -z "$pod" ] || kc -n "$ns" get pod "$pod" -o jsonpath='{.status.phase}' 2>/dev/null || true)
     case $phase in
       Running | Succeeded | Failed) break ;;
@@ -581,8 +596,15 @@ follow_run() {
         *) stuck=0 ;;
       esac
     fi
-    ! job_gone "$ns" "$id" || { say "[$id] the run no longer exists"; return 93; }
-    sleep 3
+    [ -f "$KUBECONFIG_FILE" ] || { say "[$id] this machine no longer has a cluster ($KUBECONFIG_FILE is gone): no verdict"; return 93; }
+    # A pod that stands has its job; without one, ask whether the run still exists.
+    [ -n "$pod" ] || ! job_gone "$ns" "$id" || { say "[$id] the run no longer exists"; return 93; }
+    # While no node has room, one kubectl waits for the pod to be placed: asking four times every
+    # three seconds took a quarter of a CPU of the primary per follower (met: 8 followers, 2 CPUs).
+    # Not longer than ten seconds: that call does not notice a pod that is deleted.
+    paused=$SECONDS
+    case ${reason:-} in *"nodes are available"*) kc -n "$ns" wait --for=condition=PodScheduled "pod/$pod" --timeout=10s >/dev/null 2>&1 || true ;; esac
+    [ $((SECONDS - paused)) -ge 2 ] || sleep 3
   done
   say "[$id] on $(kc -n "$ns" get pod "$pod" -o jsonpath='{.spec.nodeName}')"
   mkdir -p "$STATE/runs/$PROJECT"
@@ -689,7 +711,7 @@ verdict_file() { printf '%s/verdicts/%s/%s/%s' "$STATE" "$PROJECT" "$1" "$2"; }
 # verdict_key STAGE — what a verdict was reached with. Another runner image, or the stage
 # described differently in the profile, and an earlier verdict no longer answers the question.
 verdict_key() {
-  printf '%s\n%s\n%s\n%s\n' "$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)" "$(pget "stage.$1.command")" \
+  printf '%s\n%s\n%s\n%s\n' "${2:-$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)}" "$(pget "stage.$1.command")" \
     "$(pget "stage.$1.shards")" "$(pget "stage.$1.inner_docker")" | cksum | cut -d' ' -f1
 }
 # verdict_reuse — whether an earlier verdict may answer this request: not when the call asks for
@@ -736,14 +758,18 @@ verdict_not_reused() {
   printf ' (run %s, %s)' "${run:--}" "$(conf_get ended "$f")"
 }
 
-# verdict_record STAGE SHA RUN SIZE — a run passed.
+# verdict_record STAGE SHA RUN SIZE JOB — a run passed, with the image its job was submitted with: the
+# project's may have been built anew while it ran.
 verdict_record() {
-  local f
+  local f image
   [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] || return 0
   f=$(verdict_file "$1" "$2")
   mkdir -p "$(dirname "$f")"
-  printf 'run = %s\nkey = %s\nsize = %s\nended = %s\nfrom = %s\nimage = %s\n' "$3" "$(verdict_key "$1")" "${4:--}" \
-    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$(cat "$STATE/images/$PROJECT" 2>/dev/null || echo -)" >"$f.new.$$" && mv -f "$f.new.$$" "$f"
+  image=$(kc -n "primary-facilitator-$PROJECT" get job "$5" -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
+  image=${image#*/}
+  image=${image:-$(cat "$STATE/images/$PROJECT" 2>/dev/null || echo -)}
+  printf 'run = %s\nkey = %s\nsize = %s\nended = %s\nfrom = %s\nimage = %s\n' "$3" "$(verdict_key "$1" "$image")" "${4:--}" \
+    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$image" >"$f.new.$$" && mv -f "$f.new.$$" "$f"
 }
 
 # ---- one run per stage and commit while it is going --------------------------------------
@@ -827,11 +853,13 @@ keep_run() {
   mkdir -p "$dir"
   # What each follower printed, for a run whose verdict is in doubt, and the profile it read;
   # kept a week.
-  find "$dir" \( -name '*.log' -o -name '*.conf' \) -mtime +7 -delete 2>/dev/null || true
+  find "$dir" \( -name '*.log' -o -name '*.conf' -o -name '*.jobs' \) -mtime +7 -delete 2>/dev/null || true
   [ ! -d "$STATE/followers/$PROJECT" ] || find "$STATE/followers/$PROJECT" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
   # Its own copy of the profile, from the repository's root: a client's request is served from a
   # profile and a tree that are removed when the request ends, long before the run does.
   cp "$PROFILE" "$dir/$1.conf"
+  # The run's jobs, for `wait`: the cluster drops one that ran out of memory or time, was stopped, or ended a day ago.
+  [ $# -lt 3 ] || printf '%s\n' "${@:2}" >"$dir/$1.jobs"
   # The whole group is redirected, not the follower alone: the shell that starts it would
   # otherwise keep this command's output open for as long as the run lasts, and a client's
   # connection ends only when that output closes (met: run --detach from a client printed
@@ -840,14 +868,16 @@ keep_run() {
 }
 
 cmd_test_run() {
-  local ref dir sha stage label cpus mem id rc picked order wave waves why failed=0 first_rc=0 submitted started larger shards base known sentinels group by f jobs asked_size
+  local ref dir sha stage label cpus mem id rc picked order wave waves why failed=0 first_rc=0 submitted started larger shards base known killed halted='' sentinels group by f jobs asked_size
   local -A passes=() passed_as=() passed_size=()
   need_project
   case ${PRIORITY:-new} in new | fix | land) ;; *) die "PRIORITY must be new, fix or land" ;; esac
   dir=$(expand_home "$(pget checkout)")
   ref=${REF:-HEAD}
   sha=$(git -C "$dir" rev-parse -q --verify "$ref^{commit}" 2>/dev/null) || die "REF=$ref is not a commit in $dir"
-  order=$(ordered_stages) || exit 1
+  # Nothing before a job is accepted is a verdict on the code: 95 for a stage there is none of, 91
+  # for a stage described wrongly, 96 for one the cluster cannot take.
+  order=$(ordered_stages) || exit 95
   # ANSWER_ONLY=1: answer only when every stage asked for has passed for this commit, and
   # otherwise do nothing and say so with 98 (97 is a stopped run). It lets the command answer before it prepares the
   # project on the cluster, which a verdict that already exists does not need.
@@ -892,12 +922,12 @@ cmd_test_run() {
       fi
       why=$(verdict_not_reused "$stage" "$sha")
       [ -z "$why" ] || say "stage $stage of $(printf '%s' "$sha" | cut -c1-12) passed before, and that verdict is not reused: $why"
-      picked=$(pick_size "$stage") || exit 1
+      picked=$(pick_size "$stage") || exit 96
       read -r label cpus mem <<<"$picked"
-      { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || die "stage $stage has no usable size"
+      { [ -n "$label" ] && [ -n "$cpus" ] && [ -n "$mem" ]; } || { say "stage $stage has no usable size in $PROFILE: nothing was submitted for it"; exit 91; }
       # A stage cut into shards runs as that many jobs side by side; each is told which it is.
       shards=$(pget "stage.$stage.shards")
-      [[ ${shards:-1} =~ ^[1-9][0-9]*$ ]] || die "stage.$stage.shards must be a number: $shards"
+      [[ ${shards:-1} =~ ^[1-9][0-9]*$ ]] || { say "stage.$stage.shards must be a number: $shards"; exit 91; }
       shards_stop_on_failure "$stage" || true  # refuses an unknown value before anything is submitted
       # The shards of one run share a group id, which is what a caller is given and waits on.
       GROUP=''
@@ -914,8 +944,13 @@ cmd_test_run() {
           [ "$SHARD" != "${shards:-1}" ] || keep_run "${GROUP:-$id}"
           continue
         fi
-        manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
-        [ "$SHARD" != "${shards:-1}" ] || { going_record "$stage" "$sha" "${GROUP:-$id}" "$label" "$cpus" "$mem" $jobs; keep_run "${GROUP:-$id}"; }
+        if ! manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null; then
+          # The shards accepted before it would run for nobody.
+          for f in $jobs; do kc -n "primary-facilitator-$PROJECT" delete job "$f" --ignore-not-found --wait=false >/dev/null 2>&1 || true; done
+          say "[$id] was not accepted by the cluster (the reason is above): not a verdict on the code"
+          exit 96
+        fi
+        [ "$SHARD" != "${shards:-1}" ] || { going_record "$stage" "$sha" "${GROUP:-$id}" "$label" "$cpus" "$mem" $jobs; keep_run "${GROUP:-$id}" $jobs; }
         say "[$id] submitted: stage $stage of $(printf '%s' "$sha" | cut -c1-12)$([ "${shards:-1}" = 1 ] || printf ', shard %s of %s' "$SHARD" "$shards"), size $label ($cpus CPU / $mem), priority ${PRIORITY:-new}"
         if [ "${WAIT:-1}" != 1 ]; then [ -n "$GROUP" ] && [ "$SHARD" != "$shards" ] || result "${GROUP:-$id}" "$stage" "$sha" "$label" "$cpus" "$mem" '' ''; continue; fi
         submitted="$submitted$id $stage $label $cpus $mem $SHARD
@@ -942,13 +977,15 @@ cmd_test_run() {
       fi
       if [ "$rc" != 0 ] && by=$(stopped_by "$id" "${id%-s*}") && [ -n "$by" ]; then
         say "[$id] stopped: shard $by of the run failed"
+        halted=$id
         continue
       fi
       # A joined run killed for memory is submitted again by whoever started it: follow that one.
       if [ "$ENDED" = out-of-memory ] && [ "$joined" = joined ]; then
         known=''
         for _ in $(seq 1 30); do
-          known=$(going_known "$stage" "$sha") && [ "$known" != "$id" ] && break
+          known=$(conf_get jobs "$(going_file "$stage" "$sha")" | cut -d' ' -f"$SHARD")
+          [ -n "$known" ] && [ "$known" != "$id" ] && break
           known=''; sleep 2
         done
         if [ -n "$known" ]; then
@@ -966,13 +1003,30 @@ cmd_test_run() {
         if [ -n "$larger" ] && [ -z "$asked_size" ]; then
           result "$id" "$stage" "$sha" "$label" "$cpus" "$mem" "$rc" "$(($(date +%s) - started))"
           read -r label cpus mem <<<"$larger"
+          killed=$id
           id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
-          manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null
-          going_record "$stage" "$sha" "$id" "$label" "$cpus" "$mem" "$id"
-          keep_run "$id"
-          say "[$id] submitted again at size $label ($cpus CPU / $mem)"
-          rc=0
-          follow "$id" || rc=$?
+          GROUP=''
+          [ "$killed" = "$(run_of "$killed")" ] || GROUP=$(run_of "$killed")
+          if ! manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null; then
+            say "[$id] was not accepted by the cluster (the reason is above); [$killed] stays without a verdict"
+            id=$killed
+          else
+            if [ -z "$GROUP" ]; then going_record "$stage" "$sha" "$id" "$label" "$cpus" "$mem" "$id"
+            else
+              # It takes the killed shard's place in the run, which keeps its id.
+              jobs=$(run_jobs "$GROUP" | sed "s/^$killed\$/$id/")
+              grep -qx "$id" <<<"$jobs" || jobs="$jobs
+$id"
+              mkdir -p "$STATE/keepers/$PROJECT"
+              printf '%s\n' "$jobs" >"$STATE/keepers/$PROJECT/$GROUP.jobs"
+              # shellcheck disable=SC2086 # job names
+              going_record "$stage" "$sha" "$GROUP" "$label" "$cpus" "$mem" $jobs
+            fi
+            keep_run "$id"
+            say "[$id] submitted again at size $label ($cpus CPU / $mem)"
+            rc=0
+            follow "$id" || rc=$?
+          fi
         else
           say "[$id] no larger size to try${asked_size:+ (size $asked_size was asked for)}; raise the stage's memory in the profile"
         fi
@@ -984,19 +1038,23 @@ cmd_test_run() {
       else
         ended_line "$id" "$rc" "$(($(date +%s) - started))s (make test-logs RUN=$id)"
         failed=1
-        [ "$first_rc" != 0 ] || first_rc=$rc
+        first_rc=$(weightier "$first_rc" "$rc")
       fi
     done <<<"$submitted"
     # shellcheck disable=SC2086 # process ids
     [ -z "$sentinels" ] || { kill $sentinels 2>/dev/null || true; wait $sentinels 2>/dev/null || true; }
+    if [ -n "$halted" ] && [ "$first_rc" = 0 ]; then
+      say "[$halted] was stopped for a shard that did not end red: no verdict"
+      failed=1 first_rc=93
+    fi
     # A stage has passed when every job of it has: one for a stage, all the shards of one cut
     # into shards. That verdict answers the next request for this stage of this commit.
     for stage in "${!passes[@]}"; do
       shards=$(pget "stage.$stage.shards")
       [ "${passes[$stage]}" = "${shards:-1}" ] || continue
-      id=${passed_as[$stage]}
+      id=${passed_as[$stage]} known=$id
       [ "${shards:-1}" = 1 ] || id=${id%-s*}
-      verdict_record "$stage" "$sha" "$id" "${passed_size[$stage]}" || true
+      verdict_record "$stage" "$sha" "$id" "${passed_size[$stage]}" "$known" || true
       unset "passes[$stage]"
     done
     # A stage that failed stops the stages that need it: later waves are not started.
@@ -1072,6 +1130,8 @@ stopped_lines() {
 need_run() {
   need_project
   [ -n "$RUN" ] || die "add RUN=<id> (see make test-status)"
+  # It becomes a file's name on the primary and part of a selector, and a client chooses it.
+  [[ $RUN =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]] || { say "'$RUN' is not a run's id" >&2; exit 95; }
 }
 
 cmd_test_logs() {
@@ -1113,18 +1173,18 @@ shards_stop_on_failure() {
 # ends red stops the shards still going, and each one stopped is written down, so whoever follows
 # it reports it as stopped and not as a failure of its own.
 shard_sentinel() {
-  local group=$1 ns=primary-facilitator-$PROJECT lines red going name phase code reason
+  local group=$1 ns=primary-facilitator-$PROJECT lines red going name phase code reason disrupted
   mkdir -p "$(dirname "$(stopped_file "$group")")"
   while :; do
-    lines=$(kc -n "$ns" get pods -l "$LABEL/group=$group" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}} {{.status.phase}} {{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.exitCode}} {{.state.terminated.reason}}{{end}}{{end}}{{end}}
+    lines=$(kc -n "$ns" get pods -l "$LABEL/group=$group" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}} {{.status.phase}} {{range .status.containerStatuses}}{{if eq .name "runner"}}{{if .state.terminated}}{{.state.terminated.exitCode}} {{.state.terminated.reason}}{{end}}{{end}}{{end}}{{range .status.initContainerStatuses}}{{if .state.terminated}}{{if eq .state.terminated.reason "OOMKilled"}} True{{end}}{{end}}{{end}}{{range .status.conditions}}{{if eq .type "DisruptionTarget"}} {{.status}}{{end}}{{end}}
 {{end}}' 2>/dev/null) || { sleep 5; continue; }
     red='' going=''
-    while read -r name phase code reason; do
-      [ -n "$name" ] || continue
+    while read -r name phase code reason disrupted; do
+      [ -n "$name" ] && [[ ${disrupted:-} != *True* ]] || continue
       case $phase in
         Succeeded | Failed)
           # A verdict on the code: the stage's own code, not the cluster's 90 to 99, not a kill.
-          if [ -n "$code" ] && [ "$code" != 0 ] && [ "$reason" != OOMKilled ] && { [ "$code" -lt 90 ] || [ "$code" -gt 99 ]; }; then red=$name; fi ;;
+          if [[ $code =~ ^[1-9][0-9]*$ ]] && [ "$reason" != OOMKilled ] && { [ "$code" -lt 90 ] || [ "$code" -gt 99 ]; }; then red=$name; fi ;;
         *) going="$going $name" ;;
       esac
     done <<<"$lines"
@@ -1156,32 +1216,50 @@ verdict_of_wait() {
   facts=$(kc -n "primary-facilitator-$PROJECT" get job "$2" -o go-template='{{index .metadata.labels "primary-facilitator/stage"}}|{{or (index .metadata.labels "primary-facilitator/size") ""}}|{{index .metadata.annotations "primary-facilitator/ref"}}' 2>/dev/null) || return 0
   IFS='|' read -r stage size sha <<<"$facts" || true
   [ -n "$stage" ] && [ ${#sha} = 40 ] || return 0
-  verdict_record "$stage" "$sha" "$1" "$size" || true
+  verdict_record "$stage" "$sha" "$1" "$size" "$2" || true
 }
 
+# weightier A B — of the ends of two shards the one that is the run's: a red verdict, then a stop or cancel, then none, then a pass.
+weightier() {
+  awk -v a="$1" -v b="$2" 'function w(c) { return c == 0 ? 0 : (c == 130 || c == 97) ? 2 : (c >= 90 && c <= 99) ? 1 : 3 } BEGIN { print (w(b) > w(a)) ? b : a }'
+}
+# run_jobs RUN — the jobs of a run cut into shards, as written at its submission; without that, those the cluster has.
+run_jobs() { cat "$STATE/keepers/$PROJECT/$1.jobs" 2>/dev/null || members "$1"; }
 cmd_test_wait() {
-  local rc=0 m all first_rc=0 stage='' sentinel='' by next last=''
+  local rc=0 m all first_rc=0 stage='' sentinel='' by next last='' halted='' ns
   need_run
   if dry; then plan @local "follow run $RUN in primary-facilitator-$PROJECT and exit with its code"; return; fi
+  ns=primary-facilitator-$PROJECT
   # Stopped and submitted again: the replacement is what is waited for.
   while next=$(run_replaced "$RUN") && [ -n "$next" ]; do
     say "[$RUN] stopped and submitted again as $next: following that run"
     RUN=$next
   done
   # A run cut into shards: follow every shard; the run passes when all of them pass.
-  all=$(members "$RUN")
+  all=$(run_jobs "$RUN")
   if [ -n "$all" ]; then
     stage=$(kc -n "primary-facilitator-$PROJECT" get job "${all%%[[:space:]]*}" -o go-template='{{index .metadata.labels "primary-facilitator/stage"}}' 2>/dev/null || true)
     if [ -n "$stage" ] && shards_stop_on_failure "$stage"; then shard_sentinel "$RUN" & sentinel=$!; fi
     for m in $all; do
       rc=0
+      if job_gone "$ns" "$m" && [ -z "$(pod_of "$m")" ]; then
+        # Ended, and its job dropped: what the primary kept of it.
+        last=$m
+        if by=$(stopped_by "$m" "$RUN") && [ -n "$by" ]; then say "[$m] stopped: shard $by of the run failed"; halted=$m; continue; fi
+        by=$(gone_end "$m")
+        rc=${by%% *}
+        say "[$m] ${by#* }"
+        first_rc=$(weightier "$first_rc" "$rc")
+        continue
+      fi
       follow "$m" || rc=$?
       m=$FOLLOWED last=$FOLLOWED
-      if [ "$rc" != 0 ] && by=$(stopped_by "$m" "$(run_of "$m")") && [ -n "$by" ]; then say "[$m] stopped: shard $by of the run failed"; continue; fi
+      if [ "$rc" != 0 ] && by=$(stopped_by "$m" "$(run_of "$m")") && [ -n "$by" ]; then say "[$m] stopped: shard $by of the run failed"; halted=$m; continue; fi
       ended_line "$m" "$rc"
-      [ "$rc" = 0 ] || [ "$first_rc" != 0 ] || first_rc=$rc
+      first_rc=$(weightier "$first_rc" "$rc")
     done
     [ -z "$sentinel" ] || { kill "$sentinel" 2>/dev/null || true; wait "$sentinel" 2>/dev/null || true; }
+    [ -z "$halted" ] || [ "$first_rc" != 0 ] || { say "[$halted] was stopped for a shard that did not end red: no verdict"; first_rc=93; }
     # Replaced while it was followed: the verdict is the replacement's.
     RUN=$(run_of "$last")
     if [ "$first_rc" = 0 ]; then
@@ -1190,13 +1268,14 @@ cmd_test_wait() {
     else ENDED=$([ "$first_rc" = 130 ] && echo cancelled || true); ended_line "$RUN" "$first_rc"; fi
     exit "$first_rc"
   fi
-  if [ -z "$(pod_of "$RUN")" ] && ! kc -n "primary-facilitator-$PROJECT" get job "$RUN" >/dev/null 2>&1; then
+  if [ -z "$(pod_of "$RUN")" ] && job_gone "$ns" "$RUN"; then
     gone_run "$RUN"
   fi
   follow "$RUN" || rc=$?
   RUN=$FOLLOWED
   ended_line "$RUN" "$rc"
-  [ "$rc" != 0 ] || verdict_of_wait "$RUN" "$RUN" || true
+  # A shard, or its retry at a larger size, is not the stage.
+  [ "$rc" != 0 ] || [[ $(kc -n "$ns" get job "$RUN" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="PRIMARY_FACILITATOR_SHARDS")].value}' 2>/dev/null || true) =~ ^([2-9]|[1-9][0-9]+)$ ]] || verdict_of_wait "$RUN" "$RUN" || true
   exit "$rc"
 }
 
@@ -1261,6 +1340,9 @@ gone_run() {
         *) red=${red:-$code} ;;
       esac
     done
+    # A shard the primary kept nothing of did not pass: the stage's name is the id without commit and number.
+    code=$(pget "stage.${1%-*-*}.shards")
+    if [[ $code =~ ^[0-9]+$ ]] && [ "$n" -lt "$code" ]; then none=${none:-93}; say "[$1] only $n of its $code shards are known"; fi
     code=${red:-${cancelled:-${none:-0}}}
     if [ "$code" = 0 ]; then say "[$1] PASSED, all $n shards, as the primary kept them"
     else ENDED=$([ "$code" = 130 ] && echo cancelled || true) ended_line "$1" "$code"; fi
@@ -1296,6 +1378,9 @@ cmd_test_cancel() {
   find "$dir" -type f -mtime +7 -delete 2>/dev/null || true
   going_drop "$RUN"
   for job in ${jobs:-$RUN}; do
+    case $(kc -n "primary-facilitator-$PROJECT" get job "$job" -o jsonpath='{.status.conditions[?(@.type=="Complete")].status}{.status.conditions[?(@.type=="Failed")].status}' 2>/dev/null || true) in
+      *True*) say "[$job] has ended already: its end stays as it is"; continue ;;
+    esac
     now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
     printf '%s %s\n' "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$now" >"$(cancelled_file "$job")"
     # What the record needs of the run, read while it still exists: its follower reads it from the
@@ -1432,7 +1517,7 @@ stop_one() {
   if [ -n "$next" ]; then
     # shellcheck disable=SC2086 # job names
     going_record "$stage" "$sha" "$next" "$label" "$cpus" "$mem" $made
-    keep_run "$next"
+    keep_run "$next" $made
   fi
   for job in $live; do
     kc -n "$ns" delete job "$job" --wait=false >/dev/null 2>&1 || true
