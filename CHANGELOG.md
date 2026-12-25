@@ -3,6 +3,35 @@
 Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
+## Unreleased (contract 1)
+
+- **A pass is said only when every shard passed.** `wait` on a run cut into shards looked at the jobs
+  the cluster still had: with one killed for memory, stopped, or dropped after a day, the rest
+  passing was told, and stored for later requests, as the pass of the whole run. The run's jobs are
+  now written down when it is submitted, and a missing one counts as what the primary kept of it.
+  Waiting for one shard stores no verdict; a shard submitted again at a larger size takes the
+  killed one's place; a cluster that does not answer is waited for instead of read as a run gone.
+- **A shard lost with its node is not a red one.** With `on_shard_failure = stop` it stopped the
+  others, and the run could end as passed.
+- **A run that never became a job no longer looks like a red test.** No node large enough, a refused
+  submission: 96. No such stage: 95. A stage described wrongly: 91. All were 1, the code of a failed
+  test. Shards accepted before one is refused are removed.
+- **What a commit can reach on the primary.** A manifest could name a secret file outside the
+  project's own (the fleet's key, the cluster's credentials), a link in `.primary-facilitator/` as
+  the image's setup script, or another project's name; a run's id could hold a path; and
+  `node_label` could put a privileged stage on a primary that takes none. All are refused. A
+  client pushes only to its own ref. *A pipeline request from a client now always needs
+  `client_pipeline_build = 1`, not only with a `pipeline_build`: its manifests are applied with the
+  cluster's administrator rights.*
+- **`project init` writes a manifest that runs as it is**: this project's name and address (without a
+  user name or token in it), commits fetched from the primary, no example secret. `discover` says
+  when the repository is still the template's.
+- **Following a waiting run costs a third.** Each follower asked the cluster four times every three
+  seconds, a quarter of a CPU; it now waits ten seconds at a time. A follower ends when its machine
+  no longer has a cluster.
+- A run that has ended keeps its end when it is cancelled afterwards; the collector of abandoned runs
+  leaves a run alone once any of its shards has started; a verdict names the image its job ran in.
+
 ## 0.2.7 — 2026-12-24 (contract 1)
 
 First usable shape, exercised on labs of a primary and two to four machines. The version (the

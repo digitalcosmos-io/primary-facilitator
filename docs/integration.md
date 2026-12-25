@@ -124,12 +124,12 @@ stage's own command should not use them.
 | Code | Meaning |
 |---|---|
 | 90 | The commit could not be fetched |
-| 91 | Bad job input: a secret file not mounted, a setting that is not what it should be |
+| 91 | Bad job input: a secret file not mounted, a setting that is not what it should be, a stage without a command or a usable size |
 | 92 | The job's Docker daemon did not start |
 | 93 | The run ended without a verdict: out of memory, over the time limit, image not pullable, node lost |
 | 94 | No usable facilitator here (`discover`, and every command that needs one) |
-| 95 | The command was used wrongly |
-| 96 | The project could not be prepared on the cluster |
+| 95 | The command was used wrongly, or names a stage or a run there cannot be |
+| 96 | The run never became a job: the project could not be prepared on the cluster, no node can take the stage's size, or the cluster refused it. Nothing of the run is left there |
 | 97 | The run was stopped: by the session that started it (`stop`), or by the primary because it still waited and nobody had followed it for `abandoned_minutes`, or for `replaced_minutes` with a newer commit of its branch being tested instead |
 
 97 is not a reason to run the stage again elsewhere, and the helper of kit 0.2.7 does not. It is

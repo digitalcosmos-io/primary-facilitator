@@ -156,8 +156,8 @@ meant to relieve. `wait`, `logs`, `status` and `cancel` work whether the lab is 
 | 92 | `infrastructure` | The job's Docker daemon did not start | Run again; then runbook 6 |
 | 93 | `infrastructure` | No verdict: out of memory, over the time limit, image not pullable, node lost; also `wait` on a gone run of which nothing is kept | The line before says which |
 | 94 | — | No usable facilitator | `primary-facilitator discover` gives the reason |
-| 95 | — | The command was used wrongly | The message says how |
-| 96 | — | The project could not be prepared on the cluster (image, namespace) | The message names the step; runbook 6 |
+| 95 | — | The command was used wrongly, or there is no such stage | The message says how |
+| 96 | `infrastructure` | The run never became a job: the image or namespace could not be prepared, no node can take the stage's size, or the cluster refused it | The message names the step, or the size and what the nodes offer: give the stage a smaller size; runbook 6 |
 | 97 | `stopped` | Stopped by the session that started it, or because it still waited and nobody followed it any more (`stopped by <who> at <when> (<why>)`): no verdict on the code | Run it again if it is still wanted |
 | 130 | `cancelled` | Stopped by `cancel` (`cancelled by <who> at <when>`): no verdict on the code | Run it again if it is still wanted |
 

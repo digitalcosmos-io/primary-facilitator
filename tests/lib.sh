@@ -6,7 +6,15 @@ export PRIMARY_FACILITATOR_LOCAL_DIR
 # No test may find this machine's own endpoint file: a client would send the test to its primary.
 export PRIMARY_FACILITATOR_ENDPOINT=$PRIMARY_FACILITATOR_LOCAL_DIR/no-endpoint.json
 OUT=$PRIMARY_FACILITATOR_LOCAL_DIR/out
-trap 'rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR"' EXIT
+# end_followers — ends the followers the tool left running for this test's runs (keep_run), known by the
+# test's own directory in their environment: without their cluster they had polled for ever.
+end_followers() {
+  local p
+  for p in $(pgrep -f 'scripts/test.sh wait' 2>/dev/null || true); do
+    ! tr '\0' '\n' 2>/dev/null <"/proc/$p/environ" | grep -qxF "PRIMARY_FACILITATOR_LOCAL_DIR=$PRIMARY_FACILITATOR_LOCAL_DIR" || kill "$p" 2>/dev/null || true
+  done
+}
+trap 'end_followers; rm -rf "$PRIMARY_FACILITATOR_LOCAL_DIR"' EXIT
 
 n=0
 ok() { n=$((n + 1)); printf 'ok %d - %s\n' "$n" "$1"; }

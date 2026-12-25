@@ -14,7 +14,7 @@ CO=$L/checkout
 mkdir -p "$L/projects" "$CO/deploy/test-stack"
 git -C "$CO" init -q -b main
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q --allow-empty -m init
-sed "s|^checkout = .*|checkout = $CO|" config/project.example.conf >"$P"
+sed "s|^checkout = .*|checkout = $CO|; s|^repository = .*|repository = https://example.invalid/example-org/example-project.git|" config/project.example.conf >"$P"
 printf 'lab-host-a 4000 8000 4000 8000\nlab-host-b 8000 16000 8000 16000\nlab-host-c 2000 4000 2000 4000\n' >"$L/nodes"
 export PRIMARY_FACILITATOR_NODES_FILE=$L/nodes
 

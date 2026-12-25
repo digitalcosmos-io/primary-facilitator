@@ -134,8 +134,8 @@ loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
 spec = importlib.util.spec_from_loader("cli", loader); cli = importlib.util.module_from_spec(spec); loader.exec_module(cli)
 project = cli.Project(); project.publish(cli.git("rev-parse", "HEAD")); print(project.digest())' "$CLI")
 }
-sed 's/^pipeline_source = .*/pipeline_source = primary/' "$CO/.primary-facilitator/project.conf" >"$T/manifest" &&
-  mv "$T/manifest" "$CO/.primary-facilitator/project.conf"
+grep -q '^pipeline_source = primary$' "$CO/.primary-facilitator/project.conf" || fail "a new manifest does not fetch from the primary"
+echo '# source on the primary' >>"$CO/.primary-facilitator/project.conf"
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am 'source on the primary'
 HERE=$(facts "$CO")
 [ "$(git -C "$T/state/sources/example-project" rev-parse refs/primary-facilitator/primary)" = "$(git -C "$CO" rev-parse HEAD)" ] ||
@@ -239,6 +239,7 @@ expect 94 'has no pipeline on this cluster' 'a client asking for a pipeline the 
 mkdir -p "$T/pipelines"
 printf 'project = example-project\nnode lab-host-a\n' >"$T/pipelines/pipeline-1.conf"
 echo applied >"$T/pipelines/pipeline-1.tfstate"
+sed -i.bak 's/^client_pipeline_build = .*/client_pipeline_build = 1/' "$T/cluster.conf"
 expect 94 'names no pipeline_stack and pipeline_stages' 'a project whose manifest has nothing for a pipeline is answered not usable' as_client pipeline request --dry-run
 printf 'pipeline_stack = deploy/test-stack\npipeline_stages = unit\n' >>"$CO/.primary-facilitator/project.conf"
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am pipeline
@@ -250,10 +251,12 @@ expect 0 '^pipeline-1 .*example-project' 'pipeline status from a client is answe
 expect fail 'on the primary only' 'a client cannot keep a stack' as_client pipeline request --keep
 expect fail 'a client may ask for' 'serve refuses --keep itself' serve "primary-facilitator example-project $REF pipeline request --keep"
 expect fail 'a client may ask for' 'serve refuses a pipeline action it does not know' serve "primary-facilitator example-project $REF pipeline remove"
+sed -i.bak 's/^client_pipeline_build = .*/client_pipeline_build = 0/' "$T/cluster.conf"
+expect 94 'the operator has not allowed that' "a client's commit may not have its own cluster manifests applied, by default" as_client pipeline request --dry-run
 printf 'pipeline_build = make images\n' >>"$CO/.primary-facilitator/project.conf"
 git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -am build
 REF=$(git -C "$CO" rev-parse HEAD)
-expect 94 'the operator has not allowed that' "a client's commit may not name a command that runs on the primary, by default" as_client pipeline request --dry-run
+expect 94 'the operator has not allowed that' "nor name a command that runs on the primary" as_client pipeline request --dry-run
 sed -i.bak 's/^client_pipeline_build = .*/client_pipeline_build = 1/' "$T/cluster.conf"
 expect 0 'in a clean checkout\|join the run or the request' 'with client_pipeline_build = 1 the operator allows it' as_client pipeline request --dry-run
 echo 2 >"$T/active-runs"; echo cluster >"$T/state/kubeconfig"
@@ -262,6 +265,40 @@ expect 94 'its limit is 2' "a pipeline request counts against the client's limit
 make -s client-limit NAME=lab-client MAX_RUNS=5 >/dev/null
 rm -f "$T/state/kubeconfig"
 rm -rf "$T/pipelines"
+
+# What a client's commit says of itself cannot reach beyond its project.
+M=$CO/.primary-facilitator/project.conf
+as_other() { git -C "$CO" add -A .primary-facilitator && git -C "$CO" -c user.name=t -c user.email=t@example.invalid commit -q -m probe; }
+git -C "$CO" checkout -q -b probe
+sed 's/^name = .*/name = example-other/' "$M" >"$T/manifest" && cp "$T/manifest" "$M"
+as_other
+SENT=$(git -C "$CO" rev-parse HEAD)
+git -C "$T/state/sources/example-project" fetch -q "$CO" "$SENT"
+expect 94 "sent as project example-project and its manifest names 'example-other'" "a commit cannot speak for another project, whose secrets its jobs would get" \
+  serve "primary-facilitator example-project $SENT run unit --dry-run"
+echo 'PRIVATE-TO-THE-PRIMARY' >"$T/private"
+ln -s "$T/private" "$CO/.primary-facilitator/setup.sh"
+sed 's/^name = .*/name = example-project/; s|^image_setup =.*|image_setup = .primary-facilitator/setup.sh|' "$M" >"$T/manifest" && cp "$T/manifest" "$M"
+as_other
+mkdir -p "$T/docker-bin"
+cat >"$T/docker-bin/docker" <<F
+#!/bin/sh
+[ "\$1" = build ] || exit 1
+for last; do :; done
+cp "\$last/setup.sh" "$T/setup-seen"
+exit 1
+F
+chmod +x "$T/docker-bin/docker"
+(export PATH="$T/docker-bin:$PATH"; as_client run unit --fresh --detach) >"$OUT" 2>&1 || true
+[ -f "$T/setup-seen" ] || fail "the image build was not reached"
+! grep -q PRIVATE "$T/setup-seen" || fail "a link in a client's commit was followed to a file of the primary"
+ok "a link in a client's commit is not followed: no file of the primary gets into the image"
+push_to() { (cd "$CO" && GIT_SSH_COMMAND=$T/fake-ssh git push --no-verify --force "ssh://agent@primary.invalid/example-project" "HEAD~1:$1"); }
+expect 0 'lab-client' "a client may move its own ref" push_to refs/primary-facilitator/lab-client
+expect fail 'hidden ref' "but not a branch of the project" push_to refs/heads/main
+expect fail 'hidden ref' "nor another client's commit" push_to refs/primary-facilitator/lab-other
+git -C "$CO" checkout -q -f main
+expect 0 '^usable$' 'and its next request is answered as before' as_client discover
 
 expect fail 'a client may ask for' 'serve refuses a command that is not a request about runs' serve 'rm -rf /tmp/x'
 expect fail 'a client may ask for' 'serve refuses a shell' serve ''
@@ -323,7 +360,7 @@ BK=$T/../primary-facilitator-test-backup.$$
 NEW=$T/../primary-facilitator-test-new.$$
 mkdir -p "$BK" "$NEW" "$T/state" "$T/ssh"
 # shellcheck disable=SC2064
-trap "rm -rf '$BK' '$NEW' '$T'" EXIT
+trap "end_followers; rm -rf '$BK' '$NEW' '$T'" EXIT
 printf 'node lab-host-a 192.0.2.11 agent\n' >"$T/cluster.conf"
 echo secret >"$T/state/kubeconfig"
 echo 192.0.2.1 >"$T/state/primary"

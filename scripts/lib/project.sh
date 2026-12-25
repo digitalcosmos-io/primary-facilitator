@@ -35,6 +35,9 @@ need_project() {
 
 stages() { awk -F'[.= ]' '/^stage\.[a-z0-9-]+\./ { if (!seen[$2]++) print $2 }' "$PROFILE"; }
 secret_ids() { awk -F'[.= ]' '/^secret_file\.[A-Za-z0-9_-]+\./ { if (!seen[$2]++) print $2 }' "$PROFILE"; }
+# secret_source_ok SOURCE — whether it names a file inside the project's secrets. A manifest comes with
+# a commit: one that named ../../ssh/… would have its jobs handed the primary's own keys.
+secret_source_ok() { case $1 in '' | /* | *..*) return 1 ;; esac; }
 # stage_secret_ids STAGE — the secret files a job of this stage gets: those without
 # secret_file.<id>.stages, and those whose list names the stage (`stack` for a kept stack).
 stage_secret_ids() {
