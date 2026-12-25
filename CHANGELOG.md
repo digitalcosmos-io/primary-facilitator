@@ -3,7 +3,7 @@
 Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
-## Unreleased (contract 1)
+## 0.2.8 — 2026-12-25 (contract 1)
 
 - **A pass is said only when every shard passed.** `wait` on a run cut into shards looked at the jobs
   the cluster still had: with one killed for memory, stopped, or dropped after a day, the rest
