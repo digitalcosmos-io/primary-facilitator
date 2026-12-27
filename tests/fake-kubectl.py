@@ -37,6 +37,7 @@ if "apply" in a:
     if os.path.exists(os.path.join(K, ".refuse")) and name.endswith(open(os.path.join(K, ".refuse")).read().strip()): sys.exit(1)
     j = {"name": name, "ns": re.search(r"^  namespace: (.*)$", y, re.M)[1], "created": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
          "priority": re.search(r"priorityClassName: (.*)", y)[1],
+         "image": (re.search(r"image: \S*?([^/\s]+/[^/\s]+-runner:[^\s\"]+)", y) or [None, ""])[1],
          "shards": re.search(r'PRIMARY_FACILITATOR_SHARDS, value: "(.*?)"', y)[1],
          **{k: g(k) for k in ("group", "client", "session", "branch", "stage", "size", "ref", "pipeline-run")}}
     with open(os.path.join(K, "." + name), "w") as f: json.dump(j, f)

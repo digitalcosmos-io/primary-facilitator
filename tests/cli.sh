@@ -257,6 +257,31 @@ rm -rf "$TMPD"
 [ "$D" = '[[3, true, ""], [2, true, ""], [3, false, "this machine has lost its routes to the "], [2, true, ""]]' ] ||
   fail "discover does not judge each shape of the primary right: $D"
 ok 'discover is usable with the primary taking jobs, still closed, or apart, and not with a route really lost'
+# Credentials that ended are named as the reason, not "the cluster does not answer".
+printf '#!/bin/sh\necho "error: You must be logged in to the server (Unauthorized)" >&2; exit 1\n' >"$FAKE/kubectl"
+KEPT=$(cat "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig" 2>/dev/null || true)
+echo old >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"
+expect 94 "refuses this machine's credentials.*make cluster-init renews them" 'discover names credentials that ended' env -u PRIMARY_FACILITATOR_NODES_FILE PATH="$FAKE:$PATH" sh -c 'cd "$1" && "$2" discover' - "$CO" "$CLI"
+# A project is prepared again for a cluster formed anew, and only then; the image is handed back.
+python3 - "$CLI" "$PRIMARY_FACILITATOR_LOCAL_DIR/state" <<'PY' || fail "a project is not prepared once per cluster"
+import importlib.machinery, importlib.util, os, sys, types
+loader = importlib.machinery.SourceFileLoader("cli", sys.argv[1])
+cli = importlib.util.module_from_spec(importlib.util.spec_from_loader("cli", loader)); loader.exec_module(cli)
+cli.STATE = state = os.path.join(sys.argv[2], "ensure-test")
+os.makedirs(os.path.join(state, "images"))
+open(os.path.join(state, "images", "p"), "w").write("image:1\n")
+ran = []
+cli.subprocess = types.SimpleNamespace(DEVNULL=None, run=lambda args, **k: (ran.append(args[1:]), types.SimpleNamespace(returncode=0))[1])
+project = types.SimpleNamespace(name="p", env=lambda: {}, digest=lambda: "d")
+def syncs(cluster):
+    ran.clear()
+    open(os.path.join(state, "kubeconfig"), "w").write(cluster)
+    assert cli.ensure(project, True) == "image:1"
+    return sum(1 for a in ran if a == ["sync"])
+assert [syncs("one"), syncs("one"), syncs("two"), syncs("two")] == [1, 0, 1, 0]
+PY
+ok 'a project is prepared again for a cluster formed anew, and only then'
+if [ -n "$KEPT" ]; then printf '%s\n' "$KEPT" >"$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"; else rm -f "$PRIMARY_FACILITATOR_LOCAL_DIR/state/kubeconfig"; fi
 # The manifest `project init` writes can run as it is: a usable name, nothing of the template's example,
 # and no user name or token of the clone's address, since the file is committed.
 ODD=$PRIMARY_FACILITATOR_LOCAL_DIR/My_App

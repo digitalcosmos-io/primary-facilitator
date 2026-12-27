@@ -119,3 +119,12 @@ expect any 'forced in this shell .*PRIMARY_FACILITATOR_OFFLOAD=only' 'a level ca
 expect any '"rows"' 'project audit --json answers' in_project project audit --json
 python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["contract"] == 1 and isinstance(d["ready"], bool)' "$OUT" || fail "the json answer lacks contract or ready"
 ok 'the json answer carries the contract and whether the project is ready'
+# A target's name need not be a stage's: capitals and _ are none that a run accepts.
+ODD=$PRIMARY_FACILITATOR_LOCAL_DIR/odd-project
+mkdir -p "$ODD/.primary-facilitator" && git -C "$ODD" init -q -b main
+printf 'test_API:\n\tdocker compose -f stack.yml run --rm api\n' >"$ODD/Makefile"
+printf 'name = odd-project\nstage.test_API.command = make test_API\n' >"$ODD/.primary-facilitator/project.conf"
+git -C "$ODD" add -A
+in_odd() { (cd "$ODD" && "$CLI" "$@"); }
+expect 0 'stage.test-api.command = make test_API-here' 'project suggest names a stage that can run' in_odd project suggest
+expect 1 'MISS  stage names  *test_API: ' 'project audit lists a stage no run accepts' in_odd project audit

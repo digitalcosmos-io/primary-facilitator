@@ -16,11 +16,31 @@ By symptom. Each entry was met for real unless marked otherwise; the story behin
 | `cluster-join`: `sudo: a terminal is required to read the password` | The join token on the primary is readable by root only, and `sudo` asks for a password; an agent session, or `!` in one, has no terminal to type it in. Run `make cluster-join NODE=…` in a terminal of your own. A changed reserve alone: on the node, set `system-reserved=` in `/etc/rancher/k3s/config.yaml` and `sudo systemctl restart k3s-agent` (the fleet key's sudo rule allows it); `make cluster-status` shows the new `ALLOC_CPU` |
 | `could not put commit <sha> into …/state/sources/<project>: …` (exit 96, not prepared) | Before this was fixed, runs that started at the same moment (a pipeline's legs, two clients) collided on git's ref locks and all but one failed; the line ended with git's `failed to push some refs`. Publishing now takes one lock per project. A message that still appears quotes git's own cause: `refs/heads/x` against `refs/heads/x/y` is a branch name that is a directory of another (delete one in the project, the sources follow), a permission error is the ownership of `config/local/state/sources/<project>`. A client's push (`the primary … cannot be used`) and the primary's publish share that lock. `primary-facilitator doctor` on the primary checks every project's sources: a `FAIL … a push is refused while refs/….lock stands` is a lock a killed push left behind; remove the file it names |
 | `the cluster does not answer` | `systemctl status k3s` on the primary; `sudo systemctl restart k3s` |
+| `the cluster refuses this machine's credentials (state/kubeconfig)` | They last a year from when they were made. `make cluster-init` **(sudo)** on the primary restarts k3s, which renews its own, and copies them. `make primary-check` warns 90 days before; `make cluster-upgrade` renews them too |
 | A bare `kubectl` shows nodes, namespaces or pods that are not the lab's (`namespaces "primary-facilitator" not found`) | The machine also holds another cluster's kubeconfig, and its current context points there. The `make` targets always pass this installation's kubeconfig; a hand-typed `kubectl` does not | `primary-facilitator kubectl …` (or `pf kubectl …`): kubectl on this installation's cluster only, whatever `KUBECONFIG` or the current context say; it refuses `--context` and `--kubeconfig` |
 | `no test node is ready` | `make cluster-status`: its `machines:` lines name each machine's state and the fix. Machines off: `make node-wake`, or power them on and `make node-resume`. `SchedulingDisabled`: `make node-resume` |
 | `the image registry on this machine is not answering` | Next section |
 | `this project has no .primary-facilitator/project.conf and no local profile` | Runbook 3, stage A |
 | `the project's manifest turns the facilitator off` | `enabled = 0` in the manifest: intended |
+
+## A machine is slower than it was
+
+`make cluster-usage` names it: `slowed-by-heat-to-N%` on a hot machine (clean it, check its fan and
+airflow), `clock-held-at-N%` on a cool one. The second is a limit nobody lifted. Met: the
+distribution's updates restarted `thermald` while it held the clock down for heat; the new one took
+50 % for the normal state, and the node ran at 2.2 of 3.7 GHz for two days, every stage half as long
+again. On that machine:
+
+```sh
+cat /sys/devices/system/cpu/intel_pstate/max_perf_pct     # below 100 on a cool machine
+sudo systemctl stop thermald
+echo 100 | sudo tee /sys/devices/system/cpu/intel_pstate/max_perf_pct
+sudo systemctl start thermald
+```
+
+Running jobs go on. If the number is 100 and the note stays, the limit is `scaling_max_freq` under
+`/sys/devices/system/cpu/cpu*/cpufreq/`; somebody may have set it on purpose. Then watch the
+temperature under load: the clock was lowered for a reason.
 
 ## The cluster is usable and a project's work still runs locally
 

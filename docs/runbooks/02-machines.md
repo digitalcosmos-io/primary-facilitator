@@ -27,7 +27,8 @@ reserved (from the cluster) next to load, memory in use, swap, hottest sensor an
 (read over SSH). Read-only. The NOTE column says `swapping` above 1 GB in swap, `overloaded`
 when load exceeds the processor count, `hot` from 85 C, `no-fan-reading` when a hot machine has
 no fan to read (the controller `node-fan` drives, else any sensor chip's; a stopped fan would not
-show: look at the machine), and `busy-outside-the-cluster` when a
+show: look at the machine), `slowed-by-heat-to-N%` and `clock-held-at-N%` when its clock is held
+below its full speed (runbook 6), and `busy-outside-the-cluster` when a
 machine is working although no job has reserved anything there (not in the minutes after a run
 ends, while its load only fades). `make cluster-status` and
 `make test-queue` show only the reserved side.

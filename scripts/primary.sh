@@ -56,6 +56,18 @@ have_pressure() {
   kc get nodes -o jsonpath='{range .items[*]}{range .status.conditions[?(@.type=="DiskPressure")]}{.status}{"\n"}{end}{end}' 2>/dev/null | grep -x True >/dev/null
 }
 
+# credentials_row — how long this tool's copy of the cluster's credentials still holds.
+credentials_row() {
+  local end days
+  [ -f "$KUBECONFIG_FILE" ] && have openssl || return 0
+  end=$(sed -n 's/^ *client-certificate-data: *//p' "$KUBECONFIG_FILE" | base64 -d 2>/dev/null | openssl x509 -noout -enddate 2>/dev/null | sed 's/^notAfter=//' || true)
+  [ -n "$end" ] || return 0
+  days=$((($(date -d "$end" +%s 2>/dev/null || echo 0) - $(date +%s)) / 86400))
+  if [ "$days" -lt 0 ]; then row FAIL credentials "the cluster's credentials ended on $end: make cluster-init renews them"
+  elif [ "$days" -lt 90 ]; then row warn credentials "the cluster's credentials end in $days days ($end), and every command with them: make cluster-init renews them"
+  else row ok credentials "valid until $end"; fi
+}
+
 cmd_primary_check() {
   local os addr v k3s busy hits mem disk pct floor live me sync sleep_mode agent_cli code_cli
   if dry; then plan @local "read-only checks of this machine: tools, resources, ports, k3s, configuration"; return; fi
@@ -133,7 +145,10 @@ cmd_primary_check() {
   tool FAIL sudo "needed to install the k3s server"
   if have kubectl; then row ok kubectl "$(command -v kubectl)"
   else row info kubectl "not found — the one bundled with k3s is used after cluster-init"; fi
-  tool warn docker "needed to build runner images and for make dev-test"
+  if ! have docker; then row FAIL docker "not found — needed to build the image jobs run in (and for make dev-test)"
+  elif ! docker info >/dev/null 2>&1; then
+    row FAIL docker "$(command -v docker) is there, but this user cannot use it: is the service running (systemctl status docker)? Else sudo usermod -aG docker \$USER and sign in again; that group is as good as root on this machine"
+  else row ok docker "$(command -v docker)"; fi
   agent_cli=$(setting AGENT_CLI agent_cli claude)
   code_cli=$(setting CODE_HOST_CLI code_host_cli gh)
   if have "$agent_cli"; then row ok agent-cli "$(command -v "$agent_cli") (sign-in not verified)"
@@ -142,6 +157,7 @@ cmd_primary_check() {
   else row warn code-host-cli "$code_cli not found — needed to read backlogs and pull requests"; fi
 
   # --- network and k3s
+  credentials_row
   addr=$(setting PRIMARY_ADDR primary_addr "")
   if [ -z "$addr" ]; then row FAIL address "primary_addr is not set — run: make primary-init"
   elif have ip && ! ip -o -4 addr show | awk '{print $4}' | grep "^$addr/" >/dev/null; then

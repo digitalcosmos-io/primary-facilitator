@@ -43,6 +43,12 @@ refuse_foreign_k3s() { # NODE
   fi
 }
 
+# kubeconfig_copy ADDRESS — this tool's own copy of the cluster's credentials. They last a year.
+kubeconfig_copy() {
+  (umask 077 && sudo -n cat /etc/rancher/k3s/k3s.yaml | sed "s#https://127.0.0.1:6443#https://$1:6443#" >"$KUBECONFIG_FILE.new") &&
+    [ -s "$KUBECONFIG_FILE.new" ] && mv -f "$KUBECONFIG_FILE.new" "$KUBECONFIG_FILE" || die "could not copy /etc/rancher/k3s/k3s.yaml"
+}
+
 cmd_cluster_init() {
   local primary first cluster_cidr service_cidr schedulable min_free reserve_cpus reserve_mem node
   min_free=$(setting PRIMARY_MIN_FREE_DISK primary_min_free_disk 5Gi)
@@ -121,7 +127,7 @@ cmd_cluster_init() {
     [ "$i" -lt 30 ] || die "the k3s server did not become Ready; see: sudo journalctl -u k3s"
     sleep 5
   done
-  (umask 077 && sudo -n cat /etc/rancher/k3s/k3s.yaml | sed "s#https://127.0.0.1:6443#https://$primary:6443#" >"$KUBECONFIG_FILE")
+  kubeconfig_copy "$primary"
   # k3s puts a node's taints on it when it first registers, and leaves them after: a primary
   # that already exists keeps the one it was made with. Set it to what the setting says now.
   node=$(kc get nodes -l "$LABEL/role=primary" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
@@ -331,17 +337,20 @@ machines_report() {
 
 # What one machine is doing right now, as one line: load, processors, memory used and total (MB),
 # swap used (MB), hottest sensor (C), first fan (rpm). Read-only; FAN_DIR and HWMON_DIR are
-# replaced before use. The fan is the controller node-fan drives, else the first any sensor chip
+# replaced before use, as is CPU_DIR: the last field is the highest clock the processor is allowed
+# now, in percent of its own highest. The fan is the controller node-fan drives, else the first any sensor chip
 # reports: "-" then means no fan can be read on that machine at all.
-USAGE_PROBE='echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} /^SwapTotal:/{st=\$2} /^SwapFree:/{sf=\$2} END{printf \"%d %d %d\", (t-a)/1024, t/1024, (st-sf)/1024}" /proc/meminfo) $(cat HWMON_DIR/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}" | grep . || echo -) $(cat FAN_DIR/fan1_input 2>/dev/null || cat HWMON_DIR/hwmon*/fan*_input 2>/dev/null | head -n 1 | grep . || echo -) $(cut -d" " -f2 /proc/loadavg)"'
+USAGE_PROBE='echo "$(cut -d" " -f1 /proc/loadavg) $(nproc) $(awk "/^MemTotal:/{t=\$2} /^MemAvailable:/{a=\$2} /^SwapTotal:/{st=\$2} /^SwapFree:/{sf=\$2} END{printf \"%d %d %d\", (t-a)/1024, t/1024, (st-sf)/1024}" /proc/meminfo) $(cat HWMON_DIR/hwmon*/temp*_input 2>/dev/null | sort -n | tail -n 1 | awk "{printf \"%d\", \$1/1000}" | grep . || echo -) $(cat FAN_DIR/fan1_input 2>/dev/null || cat HWMON_DIR/hwmon*/fan*_input 2>/dev/null | head -n 1 | grep . || echo -) $(cut -d" " -f2 /proc/loadavg) $({ cat CPU_DIR/intel_pstate/max_perf_pct 2>/dev/null; for f in CPU_DIR/cpu[0-9]*/cpufreq; do m=$(cat $f/scaling_max_freq 2>/dev/null); i=$(cat $f/cpuinfo_max_freq 2>/dev/null); [ -z "$m" ] || [ -z "$i" ] || echo $((m * 100 / i)); done; } | sort -n | head -n 1 | grep . || echo -)"'
 
 # Reserved against really used, per machine: what jobs asked for next to what the machine is
 # doing. The reserved figures come from the cluster, the rest from each machine over SSH.
 cmd_cluster_usage() {
+  local cpu_dir=${PRIMARY_FACILITATOR_CPU_DIR:-/sys/devices/system/cpu}
   if dry; then plan @local "read-only: per machine, CPU and memory reserved by jobs (from the cluster) and load, memory, swap, temperature and fan (over SSH)"; return; fi
   local fan_dir=${PRIMARY_FACILITATOR_FAN_DIR:-/sys/devices/platform/applesmc.768} hwmon=${PRIMARY_FACILITATOR_HWMON_DIR:-/sys/class/hwmon} probe cap name _addr _rest got
   probe=${USAGE_PROBE//FAN_DIR/$fan_dir}
   probe=${probe//HWMON_DIR/$hwmon}
+  probe=${probe//CPU_DIR/$cpu_dir}
   cap=$(node_capacity --reserved || true)
   {
     while read -r name _addr _rest; do
@@ -365,6 +374,10 @@ cmd_cluster_usage() {
       # Hot with no fan to read: nothing would show a fan that stopped (met: a node at 92 C whose
       # board reports no fan at all). Look at the machine.
       if ($11 != "-" && $11 >= 85 && $12 == "-") note = note " no-fan-reading"
+      # Allowed less than its full clock: by its heat, or, on a cool machine, for no reason that still
+      # holds (met: a thermal daemon restarted while it held the clock down took that for the normal
+      # state, and a node ran at 2.2 of 3.7 GHz for two days with every stage half as long again).
+      if ($14 != "" && $14 != "-" && $14 < 95) note = note (($11 != "-" && $11 >= 80) ? " slowed-by-heat-to-" : " clock-held-at-") $14 "%"
       # Working with nothing reserved, and not just the fading load of a run that has ended:
       # then the one-minute load is well under the five-minute one.
       if ($2 != "-" && $4 == $2 && $6 > 1 && $6 >= 0.8 * $13) note = note " busy-outside-the-cluster"
@@ -373,6 +386,7 @@ cmd_cluster_usage() {
   say
   say "RESERVED: what running jobs asked for, of what the machine offers. LOAD, BUSY, MEMORY, SWAP: what the machine is really doing, whoever started it."
   say "hot: a sensor at 85 C or more. no-fan-reading: hot, and no fan can be read on that machine, so a stopped fan would not show."
+  say "slowed-by-heat-to-N%: its clock is held down while it is hot. clock-held-at-N%: held down although it is cool: runbook 6, 'A machine is slower than it was'."
 }
 
 cmd_cluster_status() {
@@ -468,6 +482,8 @@ cmd_cluster_destroy() {
     say "no k3s server installed by this tool on this machine"
   fi
   rm -f "$KUBECONFIG_FILE" "$STATE/primary" "$STATE/k3s-version"
+  # What was prepared for each project went with the cluster.
+  rm -rf "${STATE:?}/ensured"
   say "cluster removed; nodes stay enrolled (make node-forget NODE=… removes access)"
   # The registry went with it: say what to put back once a cluster is formed again.
   if ls "$STATE"/mirrors/* >/dev/null 2>&1; then
@@ -568,6 +584,8 @@ $(printf '%s\n' "$busy" | sed 's/^/  /')"
     say "$primary_node (this machine): upgraded to $target and Ready"
   fi
   say "$target" >"$STATE/k3s-version"
+  # k3s renews its certificates when it starts, within 120 days of their end; the copy is ours to renew.
+  kubeconfig_copy "$(cat "$STATE/primary")"
 
   while read -r name _a _u role _rest <&3; do
     [ -n "$name" ] || continue

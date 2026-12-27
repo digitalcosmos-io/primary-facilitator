@@ -21,7 +21,7 @@ it, so keep it where it can stay. `git pull` updates it.
 | # | Run | You should see |
 |---|---|---|
 | 1 | `make primary-init` | `primary initialised`, and the address the nodes will reach this machine on. Wrong address: `make primary-init PRIMARY_ADDR=<address>` |
-| 2 | `make primary-check` | Every row `ok` or `info`, last line `ready`. Fix each `FAIL` row; it names the fix |
+| 2 | `make primary-check` | No `FAIL` row, last line `ready`. Fix each `FAIL` row; it names the fix. `agent-cli` and `code-host-cli` may stay `warn`: no stage needs them |
 | 3 | `make node-add NAME=lab-host-a ADDR=192.0.2.11 SSH_USER=agent` — once per machine | `recorded lab-host-a`. Optional: `RESERVE_CPU=`, `RESERVE_MEM=` for what the machine keeps back for other work |
 | 4 | `make node-enroll SUDO_RULE=1` | A password prompt, once; then per machine `enrolled` and `installed /etc/sudoers.d/primary-facilitator`. Different passwords: run it once per machine with `NODE=` |
 | 5 | `make node-check` | A table, every machine `ready` |
