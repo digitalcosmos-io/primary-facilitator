@@ -177,11 +177,17 @@ plain_name() { [[ $1 =~ ^[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,127}$ ]] && printf '%s'
 caller_session() { plain_name "${PRIMARY_FACILITATOR_SESSION-${PRIMARY_FACILITATOR_RUNNER_ID:-${CLAUDE_CODE_SESSION_ID:-}}}"; }
 caller_branch() { plain_name "${PRIMARY_FACILITATOR_BRANCH:-}"; }
 
+# runner_image — the image this request's jobs run in: the one prepared for its own commit
+# (PRIMARY_FACILITATOR_RUN_IMAGE, from the command), else the project's last. The project has one file for
+# all its branches: a request from a branch with another toolchain rewrote it between the preparation
+# and a job, a later wave, a retry or a run submitted again.
+runner_image() { printf '%s' "${PRIMARY_FACILITATOR_RUN_IMAGE:-$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)}"; }
+
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
   local ns=primary-facilitator-$PROJECT image command inner mc mi timeout ttl node_label secret_files='' sid rc rm dc dm registry cache caches path i v
-  image=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
+  image=$(runner_image)
   [ -n "$image" ] || die "no runner image for $PROJECT: make image-build image-push"
   # Where the job's own Docker daemon finds images this project put in the cluster registry
   # (make image-mirror): the registry's real address, since that daemon knows no cluster names.
@@ -346,7 +352,7 @@ fi)
             - {name: PRIMARY_FACILITATOR_RUNNER_ID, value: "$id"}
             - {name: PRIMARY_FACILITATOR_NODE, valueFrom: {fieldRef: {fieldPath: spec.nodeName}}}
             - {name: PRIMARY_FACILITATOR_SIZE, value: "$label"}
-            - {name: PRIMARY_FACILITATOR_IMAGE, value: "$image"}
+            - {name: PRIMARY_FACILITATOR_RUN_IMAGE, value: "$image"}
             - {name: PRIMARY_FACILITATOR_CPUS, value: "$((mc / 1000 > 0 ? mc / 1000 : 1))"}
             - {name: PRIMARY_FACILITATOR_MEMORY_MB, value: "$mi"}
             - {name: PRIMARY_FACILITATOR_REGISTRY, value: "$registry"}
@@ -541,6 +547,13 @@ queue_words() {
   python3 "$ROOT/scripts/queue.py" --state "$STATE" --kubeconfig "$KUBECONFIG_FILE" --project "$PROJECT" --run "$1" --line 2>/dev/null || true
 }
 
+# killed_for_memory RUN — another follower saw it run out of memory and removed its job.
+killed_for_memory() {
+  [ -e "$STATE/keepers/$PROJECT/$1.oom" ] || return 1
+  ENDED='out-of-memory'
+  say "[$1] ran out of memory at this size"
+}
+
 follow_run() {
   ENDED=''
   local id=$1 retried=${2:-0} ns=primary-facilitator-$PROJECT pod phase reason last='' code state why stuck=0 lost=0 since told=0 looked=$SECONDS words cap began=$SECONDS paused
@@ -598,7 +611,7 @@ follow_run() {
     fi
     [ -f "$KUBECONFIG_FILE" ] || { say "[$id] this machine no longer has a cluster ($KUBECONFIG_FILE is gone): no verdict"; return 93; }
     # A pod that stands has its job; without one, ask whether the run still exists.
-    [ -n "$pod" ] || ! job_gone "$ns" "$id" || { say "[$id] the run no longer exists"; return 93; }
+    [ -n "$pod" ] || ! job_gone "$ns" "$id" || { killed_for_memory "$id" || say "[$id] the run no longer exists"; return 93; }
     # While no node has room, one kubectl waits for the pod to be placed: asking four times every
     # three seconds took a quarter of a CPU of the primary per follower (met: 8 followers, 2 CPUs).
     # Not longer than ten seconds: that call does not notice a pod that is deleted.
@@ -652,6 +665,9 @@ follow_run() {
   # holding them is removed now rather than a day later. Its log is already kept on the primary.
   case $why in
     *OOMKilled*)
+      # Marked before its job goes: another follower may look only then, and the one that submitted
+      # the run must still learn that a larger size is worth a try.
+      mkdir -p "$STATE/keepers/$PROJECT" && : >"$STATE/keepers/$PROJECT/$id.oom" || true
       ENDED='out-of-memory'
       say "[$id] ran out of memory at this size"
       kc -n "$ns" delete job "$id" --wait=false >/dev/null 2>&1 || true
@@ -662,6 +678,7 @@ follow_run() {
       return 93 ;;
   esac
   if [ -z "$code" ]; then
+    ! killed_for_memory "$id" || return 93
     say "[$id] ended without an exit code: $(kc -n "$ns" get pod "$pod" -o jsonpath='{.status.reason} {.status.message}' 2>/dev/null || echo 'pod gone')"
     return 93
   fi
@@ -711,7 +728,7 @@ verdict_file() { printf '%s/verdicts/%s/%s/%s' "$STATE" "$PROJECT" "$1" "$2"; }
 # verdict_key STAGE — what a verdict was reached with. Another runner image, or the stage
 # described differently in the profile, and an earlier verdict no longer answers the question.
 verdict_key() {
-  printf '%s\n%s\n%s\n%s\n' "${2:-$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)}" "$(pget "stage.$1.command")" \
+  printf '%s\n%s\n%s\n%s\n' "${2:-$(runner_image)}" "$(pget "stage.$1.command")" \
     "$(pget "stage.$1.shards")" "$(pget "stage.$1.inner_docker")" | cksum | cut -d' ' -f1
 }
 # verdict_reuse — whether an earlier verdict may answer this request: not when the call asks for
@@ -748,7 +765,7 @@ verdict_not_reused() {
   elif [ "${FRESH:-0}" = 1 ]; then printf 'a new run was asked for (FRESH=1, --fresh)'
   elif [ "$(setting VERDICT_REUSE verdict_reuse passed)" = off ]; then printf 'verdict_reuse = off'
   elif [ "$(conf_get key "$f")" != "$(verdict_key "$1")" ]; then
-    image=$(conf_get image "$f") now=$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)
+    image=$(conf_get image "$f") now=$(runner_image)
     if [ -n "$image" ] && [ "$image" != "$now" ]; then printf 'it was reached with runner image %s, and this run uses %s' "${image##*:}" "${now##*:}"
     elif [ -n "$image" ]; then printf "the stage's command, shards or inner_docker changed in the profile since"
     else printf "the runner image or the stage changed since (which, a verdict this old does not say)"; fi
@@ -767,7 +784,8 @@ verdict_record() {
   mkdir -p "$(dirname "$f")"
   image=$(kc -n "primary-facilitator-$PROJECT" get job "$5" -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
   image=${image#*/}
-  image=${image:-$(cat "$STATE/images/$PROJECT" 2>/dev/null || echo -)}
+  image=${image:-$(runner_image)}
+  image=${image:--}
   printf 'run = %s\nkey = %s\nsize = %s\nended = %s\nfrom = %s\nimage = %s\n' "$3" "$(verdict_key "$1" "$image")" "${4:--}" \
     "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PRIMARY_FACILITATOR_CLIENT:-primary}" "$image" >"$f.new.$$" && mv -f "$f.new.$$" "$f"
 }
@@ -853,18 +871,51 @@ keep_run() {
   mkdir -p "$dir"
   # What each follower printed, for a run whose verdict is in doubt, and the profile it read;
   # kept a week.
-  find "$dir" \( -name '*.log' -o -name '*.conf' -o -name '*.jobs' \) -mtime +7 -delete 2>/dev/null || true
+  find "$dir" \( -name '*.log' -o -name '*.conf' -o -name '*.jobs' -o -name '*.image' -o -name '*.oom' \) -mtime +7 -delete 2>/dev/null || true
   [ ! -d "$STATE/followers/$PROJECT" ] || find "$STATE/followers/$PROJECT" -mindepth 1 -maxdepth 1 -type d -mtime +7 -exec rm -rf {} + 2>/dev/null || true
   # Its own copy of the profile, from the repository's root: a client's request is served from a
   # profile and a tree that are removed when the request ends, long before the run does.
   cp "$PROFILE" "$dir/$1.conf"
+  runner_image >"$dir/$1.image"
   # The run's jobs, for `wait`: the cluster drops one that ran out of memory or time, was stopped, or ended a day ago.
   [ $# -lt 3 ] || printf '%s\n' "${@:2}" >"$dir/$1.jobs"
+  keeper_start "$1"
+}
+# keeper_start RUN — its follower, from what keep_run wrote down.
+keeper_start() {
+  local dir=$STATE/keepers/$PROJECT
   # The whole group is redirected, not the follower alone: the shell that starts it would
   # otherwise keep this command's output open for as long as the run lasts, and a client's
   # connection ends only when that output closes (met: run --detach from a client printed
   # "submitted" and never returned).
-  ({ cd "$ROOT" && PROJECT=$PROJECT PRIMARY_FACILITATOR_PROFILE=$dir/$1.conf RUN=$1 PRIMARY_FACILITATOR_KEEPER=1 exec setsid "$ROOT/scripts/test.sh" wait; } </dev/null >"$dir/$1.log" 2>&1 8>&- &)
+  ({ cd "$ROOT" && PROJECT=$PROJECT PRIMARY_FACILITATOR_PROFILE=$dir/$1.conf RUN=$1 PRIMARY_FACILITATOR_KEEPER=1 exec setsid "$ROOT/scripts/test.sh" wait; } </dev/null >>"$dir/$1.log" 2>&1 8>&- &)
+}
+# keepers_revive — starts the primary's own follower again for each run that lost it: a restart of the
+# primary ends them all while the jobs go on, and a run nobody follows leaves no verdict, no record
+# and no log. Such a run has a job on the cluster, no line in the record, and no follower among the
+# processes. Asked at each submission and each status; one question to the cluster.
+keepers_revive() {
+  local dir=$STATE/keepers/$PROJECT record=$STATE/benchmarks/$PROJECT/runs.tsv confs jobs alive f run j
+  [ -z "${PRIMARY_FACILITATOR_PIPELINE:-}" ] && ! dry && [ -d "$dir" ] && [ -d /proc/self ] && have setsid || return 0
+  # Not one of the last minute: its follower may be starting.
+  confs=$(find "$dir" -name '*.conf' -mmin +1 -mtime -3 2>/dev/null)
+  [ -n "$confs" ] || return 0
+  jobs=" $(kc -n "primary-facilitator-$PROJECT" get jobs -l "$LABEL/part=run" -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' 2>/dev/null | tr '\n' ' ') "
+  [ -n "${jobs// /}" ] || return 0
+  alive=" $(for f in /proc/[0-9]*/environ; do
+    { tr '\0' '\n' <"$f" | awk '/^PRIMARY_FACILITATOR_KEEPER=1$/ { k = 1 } /^RUN=/ { r = substr($0, 5) } END { if (k && r != "") print r }'; } 2>/dev/null || true
+  done | tr '\n' ' ') "
+  for f in $confs; do
+    run=${f##*/} run=${run%.conf}
+    case $alive in *" $run "*) continue ;; esac
+    for j in $(cat "$dir/$run.jobs" 2>/dev/null || echo "$run"); do
+      case $jobs in *" $j "*) ;; *) continue ;; esac
+      ! awk -F'\t' -v r="$j" '$2 == r { f = 1; exit } END { exit !f }' "$record" 2>/dev/null || continue
+      say "[$run] had lost its follower on the primary (a restart?): followed again" >&2
+      keeper_start "$run"
+      break
+    done
+  done
 }
 
 cmd_test_run() {
@@ -885,7 +936,7 @@ cmd_test_run() {
     verdict_reuse || exit 98
     for stage in $(printf '%s\n' "$order" | cut -d' ' -f2); do verdict_known "$stage" "$sha" >/dev/null || exit 98; done
   elif [ "${WAIT:-1}" = 1 ]; then fans_for_work; trap fans_after_work EXIT; fi
-  [ "${ANSWER_ONLY:-0}" = 1 ] || { resume_returned; ensure_docker_runs; }
+  [ "${ANSWER_ONLY:-0}" = 1 ] || { resume_returned; keepers_revive; ensure_docker_runs; }
   waves=$(printf '%s\n' "$order" | tail -n 1 | cut -d' ' -f1)
   for wave in $(seq 1 "$waves"); do
     # Submit every stage of the wave, so they run side by side; then follow each to its verdict.
@@ -1081,6 +1132,7 @@ cmd_test_status() {
   need_project
   ns=primary-facilitator-$PROJECT
   if dry; then plan @local "kubectl get jobs,pods -n $ns"; return; fi
+  keepers_revive
   local run stage phase node created finished detail waiting size image end state from starters priority branch session
   # Who started each run and what it runs in, in one question for the project: a question per run
   # made the table take a minute at 260 runs.
@@ -1476,6 +1528,8 @@ stop_one() {
     [ "$(wc -w <<<"$live" | tr -d ' ')" = "$n" ] || { stop_refuse "$run" "some of its shards have ended, so it cannot be submitted again as it was: stop it without --requeue and run the stage again"; return 1; }
     # The profile the run was submitted with, kept for its follower: the caller may have moved on.
     [ ! -f "$STATE/keepers/$PROJECT/$run.conf" ] || PROFILE=$STATE/keepers/$PROJECT/$run.conf
+    # And the image it was submitted with.
+    PRIMARY_FACILITATOR_RUN_IMAGE=$(cat "$STATE/keepers/$PROJECT/$run.image" 2>/dev/null || true)
     i=$(pget "stage.$stage.shards")
     [ "${i:-1}" = "$n" ] || { stop_refuse "$run" "stage $stage is now cut into ${i:-1} shard(s) and this run has $n: stop it without --requeue and run the stage again"; return 1; }
     ON_PRIMARY=0

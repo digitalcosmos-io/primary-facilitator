@@ -52,6 +52,10 @@ ends as 255 too (no retry; see `docs/findings/run-lost-with-its-node.md`).
 k3s starts with the machine. While it was off, running jobs continued and nothing new could
 start. Afterwards: `make cluster-status`, and `primary-facilitator discover` from a project.
 
+The primary's own followers of the runs ended with it. The next `run` or `status` of the project
+starts them again for every run still on the cluster, so their results are recorded and their logs
+kept. Do it within a day: the cluster drops an ended run after that.
+
 ## See what state every machine is in
 
 `make cluster-status` prints a `machines:` line and, under it, one line per machine that is not

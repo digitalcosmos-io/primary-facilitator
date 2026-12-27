@@ -3,6 +3,26 @@
 Notable changes per version. The contract number of the `primary-facilitator` interface changes only when a
 project written against the old one would break; it is stated with each version.
 
+## Unreleased (contract 1)
+
+- **`make cluster-usage` says when a machine's clock is held down**: `slowed-by-heat-to-N%`, and
+  `clock-held-at-N%` on a cool machine, where it is a limit nobody lifted. Runbook 6 has the cause
+  met and the fix.
+- **A run's jobs use the image prepared for its own commit.** The project's image is one file for
+  all its branches, read again for each job: a request from a branch with another toolchain could
+  change it under a run, a later wave, a retry or a run submitted again.
+- **Runs in flight at a restart of the primary are recorded.** Its followers ended with it and
+  nobody recorded the verdict; the next `run` or `status` now starts them again.
+- **A run killed for memory is always tried at the larger size.** When the primary's own follower saw
+  it first and removed the job, the command that submitted it found the run gone and gave up with 93.
+- **The cluster's credentials**: `make primary-check` says until when they hold and warns 90 days
+  before; `make cluster-upgrade` renews this tool's copy; an expired copy is named as the reason
+  instead of "the cluster does not answer".
+- A cluster formed again after `make cluster-destroy` gets each project's namespace again.
+  `make primary-check` fails when Docker is missing or refuses this user. A failed image build is
+  kept and the command to repeat it is printed whole. `project suggest` names only stages that can
+  run, and `project audit` lists stage names that cannot.
+
 ## 0.2.8 — 2026-12-25 (contract 1)
 
 - **A pass is said only when every shard passed.** `wait` on a run cut into shards looked at the jobs

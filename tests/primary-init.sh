@@ -28,6 +28,20 @@ ok 'other settings survive'
 expect fail 'not an address of this machine' 'primary-check fails on an address this machine does not have' make -s primary-check
 expect any 'fleet-key' 'primary-check prints the table' make -s primary-check
 expect 0 'read-only checks' 'primary-check DRY_RUN prints the plan' make -s primary-check DRY_RUN=1
+T=${PRIMARY_FACILITATOR_LOCAL_DIR:?}
+mkdir -p "$T/fake" "$T/state"
+printf '#!/bin/sh\necho "permission denied while trying to connect" >&2; exit 1\n' >"$T/fake/docker" && chmod +x "$T/fake/docker"
+expect fail 'FAIL  docker .*this user cannot use it' 'primary-check fails when Docker refuses this user' env PATH="$T/fake:$PATH" make -s primary-check
+# The copy of the cluster's credentials, with a certificate that ends soon.
+credentials() { # DAYS
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -subj /CN=test -days "$1" -keyout /dev/null -out "$T/cert.pem" 2>/dev/null
+  printf 'users:\n- user:\n    client-certificate-data: %s\n' "$(base64 <"$T/cert.pem" | tr -d '\n')" >"$T/state/kubeconfig"
+}
+credentials 10
+expect any 'warn  credentials .*end in [0-9]* days.*make cluster-init renews them' "primary-check warns before the cluster's credentials end" make -s primary-check
+credentials 300
+expect any 'ok    credentials *valid until' 'and says until when they hold' make -s primary-check
+rm -f "$T/state/kubeconfig"
 B=$(mktemp -d)
 expect fail 'outside this repository' 'primary-backup refuses a place inside the repository' make -s primary-backup TO=docs
 expect 0 'wrote .*primary-facilitator-local-' 'primary-backup writes one archive' make -s primary-backup TO="$B"

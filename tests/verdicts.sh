@@ -168,4 +168,41 @@ rm -f "${STATE:?}/kubeconfig"
 rc=0; wait "$W" || rc=$?
 [ "$rc" = 93 ] && grep -q 'no longer has a cluster' "$T/wait.out" || { cat "$T/wait.out"; fail "a follower outlived its cluster ($rc)"; }
 ok 'a follower ends when this machine has no cluster any more'
+echo secret >"$STATE/kubeconfig"
+# ---- the image is the request's own, whatever another branch had built since
+field() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$K/$1" "$2"; }
+new_commit
+R=$(PRIMARY_FACILITATOR_RUN_IMAGE=primary-facilitator/example-project-runner:mine submit lint)
+[ "$(field "$R" image)" = primary-facilitator/example-project-runner:mine ] || fail "the job runs in $(field "$R" image), not in the image prepared for its commit"
+ok 'a job runs in the image prepared for its own request'
+[ "$(cat "$STATE/keepers/example-project/$R.image")" = primary-facilitator/example-project-runner:mine ] || fail "the run's image was not kept"
+ok 'and the image is kept with the run, for submitting it again'
+echo Succeeded >"$K/$R.phase"
+until_true kept_end "$R" || fail "the run did not end"
+
+# ---- a follower lost with a restart of the primary
+followers_of() { local f; for f in /proc/[0-9]*/environ; do { grep -qzx "RUN=$1" "$f" && printf '%s ' "$(cut -d/ -f3 <<<"$f")"; } 2>/dev/null || true; done; }
+recorded() { grep -q "	$1	.*	passed	" "$STATE/benchmarks/example-project/runs.tsv" 2>/dev/null; }
+new_commit
+R=$(submit lint)
+sleep 1
+P=$(followers_of "$R")
+[ -n "$P" ] || fail "the run has no follower to lose"
+# shellcheck disable=SC2086 # process ids of this test's own run
+kill -TERM $P 2>/dev/null || true
+until_true eval '[ -z "$(followers_of "$R")" ]' || fail "the follower did not end"
+echo Succeeded >"$K/$R.phase"
+scripts/test.sh status >/dev/null 2>"$T/revive.err"
+! grep -q "lost its follower" "$T/revive.err" || fail "a run of the last minute was taken for one without a follower"
+ok 'a run submitted a moment ago is left to its own follower'
+touch -d '5 minutes ago' "$STATE/keepers/example-project/$R.conf"
+scripts/test.sh status >/dev/null 2>"$T/revive.err"
+grep -q "\[$R\] had lost its follower" "$T/revive.err" || fail "the lost follower was not started again: $(cat "$T/revive.err")"
+until_true recorded "$R" || { cat "$STATE/keepers/example-project/$R.log"; fail "the run was not recorded after all"; }
+[ -e "$STATE/verdicts/example-project/lint/$SHA" ] || fail "its pass was not stored"
+ok 'a run whose follower ended with the primary is followed again, recorded and its pass stored'
+until_true eval '[ -z "$(followers_of "$R")" ]' || fail "the follower did not end"
+scripts/test.sh status >/dev/null 2>"$T/revive.err"
+! grep -q "lost its follower" "$T/revive.err" || fail "a recorded run was followed again"
+ok 'and not once more when it is recorded'
 printf 'all %d checks passed\n' "$n"

@@ -58,7 +58,10 @@ cmd_image_build() {
   else
     docker build -q -t "$LOCAL_REF" --label "$LABEL.project=$PROJECT" \
       --build-arg "BASE=$BASE" --build-arg "APT_PACKAGES=$APT" "$CONTEXT" >/dev/null ||
-      die "the image did not build; run again with: docker build $CONTEXT"
+      { # The context goes when this ends: keep the last failed one of the project to look at.
+        rm -rf "${STATE:?}/image-build-failed/${PROJECT:?}" && mkdir -p "$STATE/image-build-failed" && cp -R "$CONTEXT" "$STATE/image-build-failed/$PROJECT"
+        die "the image did not build (Docker's reason is above); try it by hand with: docker build --build-arg 'BASE=$BASE' --build-arg 'APT_PACKAGES=$APT' $STATE/image-build-failed/$PROJECT"
+      }
     say "built $LOCAL_REF"
   fi
   mkdir -p "$IMAGES"

@@ -121,11 +121,18 @@ ok 'the usage table includes this machine'
 # The test host's own state shows in the row: a busy one adds "swapping", "overloaded" before it.
 docker exec primary-facilitator-test-a sh -c 'mkdir -p /tmp/hwmon/hwmon0 && echo 92000 >/tmp/hwmon/hwmon0/temp1_input'
 expect 0 'lab-host-a .* 92C  *-  *\([a-z]* \)*hot no-fan-reading' 'cluster-usage names a hot machine with no fan to read' \
-  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans make -s cluster-usage NODE=lab-host-a
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans PRIMARY_FACILITATOR_CPU_DIR=/tmp/no-cpu make -s cluster-usage NODE=lab-host-a
 docker exec primary-facilitator-test-a sh -c 'echo 2400 >/tmp/hwmon/hwmon0/fan1_input'
 expect 0 'lab-host-a .* 92C  *2400  *\([a-z]* \)*hot$' 'a fan any sensor chip reports is read when node-fan has none' \
-  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans make -s cluster-usage NODE=lab-host-a
-docker exec primary-facilitator-test-a rm -rf /tmp/hwmon
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans PRIMARY_FACILITATOR_CPU_DIR=/tmp/no-cpu make -s cluster-usage NODE=lab-host-a
+# A clock held down: by heat on a hot machine, for no reason that still holds on a cool one.
+docker exec primary-facilitator-test-a sh -c 'mkdir -p /tmp/cpu/intel_pstate /tmp/cpu/cpu0/cpufreq && echo 50 >/tmp/cpu/intel_pstate/max_perf_pct && echo 3700000 | tee /tmp/cpu/cpu0/cpufreq/scaling_max_freq >/tmp/cpu/cpu0/cpufreq/cpuinfo_max_freq'
+expect 0 'lab-host-a .* hot slowed-by-heat-to-50%' 'cluster-usage says a hot machine is slowed by its heat' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans PRIMARY_FACILITATOR_CPU_DIR=/tmp/cpu make -s cluster-usage NODE=lab-host-a
+docker exec primary-facilitator-test-a sh -c 'echo 55000 >/tmp/hwmon/hwmon0/temp1_input; echo 100 >/tmp/cpu/intel_pstate/max_perf_pct; echo 1850000 >/tmp/cpu/cpu0/cpufreq/scaling_max_freq'
+expect 0 'lab-host-a .* 55C .*clock-held-at-50%' 'and names a cool one whose clock is still held down' \
+  env PRIMARY_FACILITATOR_NODES_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/usage-nodes" PRIMARY_FACILITATOR_HWMON_DIR=/tmp/hwmon PRIMARY_FACILITATOR_FAN_DIR=/tmp/no-fans PRIMARY_FACILITATOR_CPU_DIR=/tmp/cpu make -s cluster-usage NODE=lab-host-a
+docker exec primary-facilitator-test-a rm -rf /tmp/hwmon /tmp/cpu
 expect 0 'read-only' 'cluster-usage DRY_RUN contacts nothing' make -s cluster-usage DRY_RUN=1
 expect 0 'lab-host-b: sudo -n systemctl poweroff' 'node-poweroff DRY_RUN plans every cluster node' make -s node-poweroff DRY_RUN=1
 expect 0 'lab-host-a: sudo -n systemctl reboot' 'node-reboot DRY_RUN plans a reboot' make -s node-reboot DRY_RUN=1 NODE=lab-host-a
