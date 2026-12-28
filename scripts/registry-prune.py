@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 
 ACCEPT = ", ".join([
@@ -38,6 +39,18 @@ def request(url, method="GET"):
     req = urllib.request.Request(url, method=method, headers={"Accept": ACCEPT})
     with urllib.request.urlopen(req, timeout=15) as response:
         return response.headers, response.read()
+
+
+def catalog(base):
+    """Every repository of the registry, page by page: it refuses a page above its own limit
+    (1000 unless configured) with a 400, and names the next page in a Link header."""
+    repos, url = [], f"{base}/v2/_catalog?n=100"
+    while url:
+        headers, body = request(url)
+        repos += json.loads(body).get("repositories") or []
+        following = re.match(r'\s*<([^>]+)>\s*;\s*rel="?next"?', headers.get("Link") or "")
+        url = urllib.parse.urljoin(url, following[1]) if following else None
+    return repos
 
 
 def commit_time(repos, sha):
@@ -63,11 +76,13 @@ def main():
     cutoff = time.time() - args.keep_days * 86400
 
     try:
-        _, body = request(f"{base}/v2/_catalog?n=10000")
+        repos = [r for r in catalog(base) if r.startswith(prefix)]
+    except urllib.error.HTTPError as error:
+        print(f"the cluster registry at {base} refused to list its repositories: {error}", file=sys.stderr)
+        return 1
     except (urllib.error.URLError, OSError) as error:
         print(f"the cluster registry is not answering at {base}: {error}", file=sys.stderr)
         return 1
-    repos = [r for r in json.loads(body).get("repositories") or [] if r.startswith(prefix)]
 
     removed = kept = unknown = 0
     for repo in sorted(repos):
