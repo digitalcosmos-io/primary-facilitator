@@ -34,7 +34,7 @@ node-reboot: ## Reboot every cluster node, never the primary, and wait until eac
 node-reserve: ## Change what NODE=<name> keeps back from test jobs: RESERVE_CPU=1 RESERVE_MEM=2Gi (apply with cluster-join)
 	@scripts/node.sh reserve
 
-node-resume: ## Put machines back into scheduling after they were powered off and switched on again [NODE=…]
+node-resume: ## Put machines back into scheduling after they were powered off and switched on again; NODE=<name> also puts back one held by hand
 	@scripts/node.sh resume
 
 node-survey: ## Read-only: gather what every machine is (model, processor, memory, governor, disk, sensors, fans, tools) and keep it here

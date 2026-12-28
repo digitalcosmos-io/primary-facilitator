@@ -35,6 +35,13 @@ against a scripted cluster, not yet through a real power-off). Until then it is
 version before this one, only `node-wake` or `node-resume` puts it back. To keep a machine out,
 hold it by hand: `primary-facilitator kubectl cordon <node>` after it was resumed.
 
+A machine held by hand stays out until someone names it: `auto_resume` and a bare
+`make node-resume` leave it, and `node-resume` prints its name with the command that puts it
+back, `make node-resume NODE=<name>`. The primary is no recorded machine, so that command cannot
+name it: `primary-facilitator kubectl uncordon <its node>`. `make cluster-status` shows both
+cases (met: every node held by hand before an upgrade and a restart of the primary, and nobody
+put them back, so `discover` said `no test node is ready` with all three machines up).
+
 ## Restart every machine — written, not yet run for real
 
 ```sh

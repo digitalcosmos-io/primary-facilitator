@@ -18,7 +18,7 @@ By symptom. Each entry was met for real unless marked otherwise; the story behin
 | `the cluster does not answer` | `systemctl status k3s` on the primary; `sudo systemctl restart k3s` |
 | `the cluster refuses this machine's credentials (state/kubeconfig)` | They last a year from when they were made. `make cluster-init` **(sudo)** on the primary restarts k3s, which renews its own, and copies them. `make primary-check` warns 90 days before; `make cluster-upgrade` renews them too |
 | A bare `kubectl` shows nodes, namespaces or pods that are not the lab's (`namespaces "primary-facilitator" not found`) | The machine also holds another cluster's kubeconfig, and its current context points there. The `make` targets always pass this installation's kubeconfig; a hand-typed `kubectl` does not | `primary-facilitator kubectl …` (or `pf kubectl …`): kubectl on this installation's cluster only, whatever `KUBECONFIG` or the current context say; it refuses `--context` and `--kubeconfig` |
-| `no test node is ready` | `make cluster-status`: its `machines:` lines name each machine's state and the fix. Machines off: `make node-wake`, or power them on and `make node-resume`. `SchedulingDisabled`: `make node-resume` |
+| `no test node is ready` | `make cluster-status`: its `machines:` lines name each machine's state and the fix. Machines off: `make node-wake`, or power them on and `make node-resume`. `SchedulingDisabled`: `make node-resume`; one held back by hand is named by it and put back with `make node-resume NODE=<name>`, the primary with `primary-facilitator kubectl uncordon <its node>` (runbook 5) |
 | `the image registry on this machine is not answering` | Next section |
 | `this project has no .primary-facilitator/project.conf and no local profile` | Runbook 3, stage A |
 | `the project's manifest turns the facilitator off` | `enabled = 0` in the manifest: intended |
@@ -91,7 +91,8 @@ Nothing has to be rebuilt: the stored images are still on disk.
   smaller.
 - `node(s) were unschedulable`, or `… (out of scheduling) could take it` in the queue: the
   machines were powered off and are on again, or held back by hand — `make node-resume`
-  (`auto_resume = 1` does it within a minute for those `node-poweroff` took out, runbook 5).
+  (`auto_resume = 1` does it within a minute for those `node-poweroff` took out, runbook 5); one
+  held back by hand needs its name, `make node-resume NODE=<name>`.
   `(not ready)`: switch the machine on first (`make node-wake`). Until then `capacity` and
   `test-queue` show them with nothing free.
 - `ErrImagePull` / `ImagePullBackOff`: the run is cancelled by itself after two minutes

@@ -84,7 +84,7 @@ one machine instead of all.
 | `make node-poweroff` | Power off every cluster node, never the primary. Refuses while test runs execute there (`FORCE=1` overrides), asks to confirm, takes each node out of scheduling first. |
 | `make node-reboot` | Reboot every cluster node, never the primary; waits until each has really restarted and is Ready, then puts it back into scheduling. |
 | `make node-wake` | Switch cluster nodes on with wake-on-LAN (the hardware address is recorded by `node-check`), wait for them and put them back into scheduling. |
-| `make node-resume` | After powered-off machines were switched on again: wait for Ready, put them back into scheduling. |
+| `make node-resume` | After powered-off machines were switched on again: wait for Ready, put them back into scheduling. A machine held back by hand is named, and put back only with `NODE=<name>`. |
 | `make node-forget NODE=…` | Remove the fleet key from the node's `authorized_keys`, the sudo rule, and the local entry. |
 
 Runbook order: `primary-init` → `primary-check` → `node-add` (× N) → `node-enroll` → `node-check` → `cluster-init` →
