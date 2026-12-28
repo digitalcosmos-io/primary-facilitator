@@ -646,6 +646,31 @@ rm "$R/calls"
 env AUTO_RESUME=0 PATH="$R:$PATH" scripts/node.sh returned && env DRY_RUN=1 PATH="$R:$PATH" scripts/node.sh returned
 [ ! -e "$R/calls" ] || fail "auto_resume = 0 or DRY_RUN changed the cluster: $(cat "$R/calls")"
 ok 'auto_resume = 0 and DRY_RUN change nothing'
+rm -rf "$R"
+
+# node-resume puts back what this tool took out. A machine held back by hand carries no note: a
+# bare node-resume leaves it and names the command that puts it back, and that command, with the
+# machine named, does. The cluster is a script again: three machines, one noted, one held by hand.
+mkdir -p "$R"
+printf '#!/bin/sh\ncase "$*" in\n  *"get node/"*annotations*) case "$*" in *node/noted*) printf poweroff ;; esac ;;\n  *"get node/"*unschedulable*) case "$*" in *node/working*) ;; *) printf true ;; esac ;;\n  *"get nodes"*) printf "%%s\\n" "by-hand Ready,SchedulingDisabled" "noted Ready,SchedulingDisabled" "working Ready" ;;\n  *get*|*wait*) ;;\n  *) echo "$*" >>"%s/calls" ;;\nesac\n' "$R" >"$R/kubectl"
+chmod +x "$R/kubectl"
+CLUSTER_CONF=$PRIMARY_FACILITATOR_LOCAL_DIR/cluster.conf
+printf 'node by-hand 192.0.2.41 agent agent 1 2Gi\nnode noted 192.0.2.42 agent agent 1 2Gi\nnode working 192.0.2.43 agent agent 1 2Gi\n' >>"$CLUSTER_CONF"
+expect 0 'by-hand: out of scheduling, and not by this tool (held back by hand): make node-resume NODE=by-hand puts it back' 'node-resume names a machine held back by hand and the command that puts it back' env PATH="$R:$PATH" scripts/node.sh resume
+grep -q 'noted: Ready and schedulable' "$OUT" || fail "the machine this tool took out was not put back"
+[ "$(grep -c uncordon "$R/calls")" = 1 ] && grep -q 'uncordon noted$' "$R/calls" || fail "a bare node-resume put back the wrong machines: $(cat "$R/calls")"
+ok 'and puts back only what this tool took out'
+rm "$R/calls"
+expect 0 'by-hand: Ready and schedulable' 'node-resume NODE= puts back the machine it names, held by hand or not' env NODE=by-hand PATH="$R:$PATH" scripts/node.sh resume
+[ "$(grep -c uncordon "$R/calls")" = 1 ] && grep -q 'uncordon by-hand$' "$R/calls" || fail "node-resume NODE=by-hand did not put back that machine alone: $(cat "$R/calls")"
+ok 'and no other'
+rm "$R/calls"
+expect 0 'no machine is waiting to be resumed' 'node-resume of a machine in scheduling changes nothing' env NODE=working PATH="$R:$PATH" scripts/node.sh resume
+expect 0 'kubectl uncordon by-hand' 'node-resume DRY_RUN names what it would put back' env DRY_RUN=1 NODE=by-hand PATH="$R:$PATH" scripts/node.sh resume
+[ ! -e "$R/calls" ] || fail "a machine in scheduling was touched, or DRY_RUN changed the cluster: $(cat "$R/calls")"
+ok 'neither touches the cluster'
+sed -i.bak '/^node by-hand /d; /^node noted /d; /^node working /d' "$CLUSTER_CONF" && rm -f "$CLUSTER_CONF.bak"
+[ -s "$CLUSTER_CONF" ] || rm -f "$CLUSTER_CONF"
 [ "$HAD_KUBE" = 1 ] || rm -f "$KUBE"
 rm -rf "$R"
 

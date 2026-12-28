@@ -377,8 +377,11 @@ cmd_node_wake() {
 }
 
 # Machines this tool took out of scheduling (node-poweroff, or a reboot that was not waited out).
+# One held back by hand carries no note. It is put back only when it is named (NODE=…): a bare
+# node-resume leaves it out and says which command puts it back (met: three nodes cordoned by
+# hand before an upgrade of the primary, and a node-resume that found nothing to do).
 cmd_node_resume() {
-  local name note failed=0 any=0
+  local name note failed=0 any=0 held=''
   have_cluster || die "no cluster to resume nodes in"
   local ready targets
   targets=$(power_targets)
@@ -389,12 +392,18 @@ cmd_node_resume() {
   fi
   for name in $targets; do
     note=$(kc get "node/$name" -o jsonpath="{.metadata.annotations.primary-facilitator/power}" 2>/dev/null || true)
-    [ -n "$note" ] || continue
+    if [ -z "$note" ]; then
+      [ "$(kc get "node/$name" -o jsonpath="{.spec.unschedulable}" 2>/dev/null || true)" = true ] || continue
+      if [ -z "$NODE" ]; then held="$held $name"; continue; fi
+    fi
     any=1
     if dry; then plan @local "wait for node/$name to be Ready; kubectl uncordon $name"; continue; fi
     resume_one "$name" || failed=1
   done
-  [ "$any" = 1 ] || say "no machine is waiting to be resumed"
+  for name in $held; do
+    say "$name: out of scheduling, and not by this tool (held back by hand): make node-resume NODE=$name puts it back"
+  done
+  [ "$any" = 1 ] || [ -n "$held" ] || say "no machine is waiting to be resumed"
   [ "$failed" = 0 ] || die "some machines are not Ready yet (still booting, or still off)"
 }
 

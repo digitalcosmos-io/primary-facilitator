@@ -162,4 +162,12 @@ expect 0 'machines: 1 ready, 1 powered off, 1 not joined, 1 not recorded' 'the m
 grep -q 'lab-host-y .*make node-wake' "$OUT" && grep -q 'lab-host-z .*make cluster-join NODE=lab-host-z' "$OUT" && grep -q 'lab-host-x .*not in the configuration' "$OUT" ||
   fail "the machines report does not say what to do about each machine"
 ok 'each machine that is not simply working gets the command that fixes it'
+# A machine out of scheduling with no note of this tool was held back by hand: the report names
+# the command that puts it back, and for the primary, which is no recorded machine, kubectl.
+printf 'lab-host-b True off - test\nprimary True off - primary\n' >"$PRIMARY_FACILITATOR_LOCAL_DIR/cluster-state"
+expect 0 'machines: 0 ready, 2 out of scheduling, 2 not joined' 'the machines report counts the primary when it is out of scheduling' \
+  env PRIMARY_FACILITATOR_CLUSTER_FILE="$PRIMARY_FACILITATOR_LOCAL_DIR/cluster-state" scripts/cluster.sh machines
+grep -q 'lab-host-b .*make node-resume NODE=lab-host-b' "$OUT" && grep -q 'primary .*primary-facilitator kubectl uncordon primary' "$OUT" ||
+  fail "the machines report does not say how to put back a machine held by hand"
+ok 'a machine held back by hand gets the command that puts it back, the primary included'
 printf 'all %d checks passed\n' "$n"

@@ -199,7 +199,9 @@ touch -d '5 minutes ago' "$STATE/keepers/example-project/$R.conf"
 scripts/test.sh status >/dev/null 2>"$T/revive.err"
 grep -q "\[$R\] had lost its follower" "$T/revive.err" || fail "the lost follower was not started again: $(cat "$T/revive.err")"
 until_true recorded "$R" || { cat "$STATE/keepers/example-project/$R.log"; fail "the run was not recorded after all"; }
-[ -e "$STATE/verdicts/example-project/lint/$SHA" ] || fail "its pass was not stored"
+# The follower records the run first and stores the pass after: the pass is waited for as well
+# (met: this check, made at once, failed in three of five runs of an unchanged tree).
+until_true eval '[ -e "$STATE/verdicts/example-project/lint/$SHA" ]' || fail "its pass was not stored"
 ok 'a run whose follower ended with the primary is followed again, recorded and its pass stored'
 until_true eval '[ -z "$(followers_of "$R")" ]' || fail "the follower did not end"
 scripts/test.sh status >/dev/null 2>"$T/revive.err"

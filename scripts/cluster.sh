@@ -320,6 +320,8 @@ machines_report() {
           else print n, "ready", "" }
         END { if (!found) print n, "unjoined", "recorded but not in the cluster: make cluster-join NODE=" n }'
     done
+    # The primary is no recorded machine, so node-resume cannot name it.
+    printf '%s\n' "$state" | awk '$5 == "primary" && $3 == "off" { print $1, "held", "the primary, out of scheduling: primary-facilitator kubectl uncordon " $1 }'
     printf '%s\n' "$state" | awk -v r=" $(printf '%s' "$recorded" | tr '\n' ' ') " \
       '$5 == "test" && index(r, " " $1 " ") == 0 { print $1, "unrecorded", "in the cluster but not in the configuration: add it with make node-add, or remove it with kubectl delete node" }'
   } | awk '
