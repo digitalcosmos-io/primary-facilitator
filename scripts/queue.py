@@ -287,7 +287,7 @@ def estimate(nodes_doc, pods_doc, state, now):
                 "from": (p["metadata"].get("annotations") or {}).get(f"{LABEL}/client") or None,
                 "session": (p["metadata"].get("annotations") or {}).get(f"{LABEL}/session") or None,
                 "branch": (p["metadata"].get("annotations") or {}).get(f"{LABEL}/branch") or None,
-                "class": (p["spec"].get("priorityClassName") or "").replace(f"{LABEL}-", "") or None,
+                "class": re.sub(r"-[0-9]+$", "", (p["spec"].get("priorityClassName") or "").replace(f"{LABEL}-", "")) or None,
                 "need": requests(p), "pod": p, "priority": p["spec"].get("priority") or 0,
                 "created": when(p["metadata"]["creationTimestamp"])}
         node = p["spec"].get("nodeName")

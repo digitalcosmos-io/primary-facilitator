@@ -5,6 +5,12 @@ project written against the old one would break; it is stated with each version.
 
 ## Unreleased (contract 1)
 
+- **Runs of one priority start in the order they were submitted.** The scheduler resets a waiting
+  run's age at every try that finds no room, so a newer run of the same size got the free place about
+  as often as the older one. Each run now has a rank within its priority; only one submitted seconds before a
+  place comes free can still slip ahead. It takes
+  effect once the runs waiting when this version is installed have started
+  (`docs/findings/queue-order.md`).
 - **`make cluster-usage` says when a machine's clock is held down**: `slowed-by-heat-to-N%`, and
   `clock-held-at-N%` on a cool machine, where it is a limit nobody lifted. Runbook 6 has the cause
   met and the fix.

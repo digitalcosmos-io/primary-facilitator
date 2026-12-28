@@ -183,6 +183,38 @@ caller_branch() { plain_name "${PRIMARY_FACILITATOR_BRANCH:-}"; }
 # and a job, a later wave, a retry or a run submitted again.
 runner_image() { printf '%s' "${PRIMARY_FACILITATOR_RUN_IMAGE:-$(cat "$STATE/images/$PROJECT" 2>/dev/null || true)}"; }
 
+# queue_rank — sets RANK for the run about to be submitted: one below the lowest rank still waiting at
+# its priority, 999 when nothing waits. The scheduler forgets a run's age at every try that finds no
+# room (docs/findings/queue-order.md), so among runs of one priority class the last one tried goes
+# last; a rank is a class of its own within the priority's band (runners/k8s/base/priority-classes.yaml)
+# and holds the order. Left empty, the run takes the plain class, below every rank: when the ranks
+# are used up, when a run without one waits, and when the cluster cannot be asked.
+queue_rank() {
+  local band=${PRIORITY:-new} base waiting lowest
+  RANK=''
+  ! dry || return 0
+  case $band in new) base=1000 ;; fix) base=2000 ;; land) base=3000 ;; *) return 0 ;; esac
+  # Of every project: they share the machines, and so the queue.
+  waiting=$(kc get jobs -A -l "$LABEL/part=run" -o go-template='{{range .items}}{{$over := .metadata.deletionTimestamp}}{{range .status.conditions}}{{if and (eq .status "True") (or (eq .type "Complete") (eq .type "Failed"))}}{{$over = "ended"}}{{end}}{{end}}{{if not (or $over .status.ready)}}{{.spec.template.spec.priorityClassName}}
+{{end}}{{end}}' 2>/dev/null) || return 0
+  lowest=$(awk -v c="primary-facilitator-$band" 'BEGIN { low = 1000 }
+    $1 == c { low = 0 }
+    index($1, c "-") == 1 { r = substr($1, length(c) + 2); if (r ~ /^[0-9]+$/ && r + 0 < low) low = r + 0 }
+    END { print low }' <<<"$waiting")
+  [ "$lowest" -gt 1 ] || return 0
+  kc apply -f - >/dev/null 2>&1 <<YAML || return 0
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: primary-facilitator-$band-$((lowest - 1))
+  labels: {$LABEL/part: queue-rank}
+value: $((base + lowest - 1))
+preemptionPolicy: Never
+description: "A place in the queue of the priority $band: a higher number was submitted earlier."
+YAML
+  RANK=$((lowest - 1))
+}
+
 # manifest RUN_ID STAGE REF LABEL CPUS MEMORY — the Job for one stage of one commit.
 manifest() {
   local id=$1 stage=$2 ref=$3 label=$4 cpus=$5 mem=$6
@@ -270,7 +302,7 @@ spec:
       annotations: {$LABEL/client: "${PRIMARY_FACILITATOR_CLIENT:-primary}", $LABEL/session: "$(caller_session)", $LABEL/branch: "$(caller_branch)", $LABEL/command: $(printf '%s' "$command" | sed 's/\\/\\\\/g; s/"/\\"/g; s/^/"/; s/$/"/')}
     spec:
       restartPolicy: Never
-      priorityClassName: primary-facilitator-${PRIORITY:-new}
+      priorityClassName: primary-facilitator-${PRIORITY:-new}${RANK:+-$RANK}
       activeDeadlineSeconds: $((${timeout:-60} * 60))
 $(if [ "${ON_PRIMARY:-0}" = 1 ]; then
   # Asked for by the operator: run on the primary itself, for when the lab is off. The primary
@@ -985,6 +1017,7 @@ cmd_test_run() {
       base=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
       [ "${shards:-1}" = 1 ] || GROUP=$base
       jobs=''
+      queue_rank
       for SHARD in $(seq 1 "${shards:-1}"); do
         id=$base
         [ -z "$GROUP" ] || id=$base-s$SHARD
@@ -1058,6 +1091,7 @@ cmd_test_run() {
           id=$(printf '%s-%s-%s' "$stage" "$(printf '%s' "$sha" | cut -c1-7)" "$(od -An -N3 -tx1 /dev/urandom | tr -d ' \n')")
           GROUP=''
           [ "$killed" = "$(run_of "$killed")" ] || GROUP=$(run_of "$killed")
+          queue_rank
           if ! manifest "$id" "$stage" "$sha" "$label" "$cpus" "$mem" | kc apply -f - >/dev/null; then
             say "[$id] was not accepted by the cluster (the reason is above); [$killed] stays without a verdict"
             id=$killed
@@ -1156,6 +1190,7 @@ cmd_test_status() {
     # A run that ended: what it used beside what it reserved, as the primary recorded it.
     case $phase in Succeeded | Failed) detail="$detail$(used_of "$run")" ;; esac
     priority=${priority:--}
+    priority=${priority%-[0-9]*}  # its rank in the queue is not its priority
     status_line "$run" "$stage" "${size:--}" "$state" "$node" \
       "$((end - $(date -d "$created" +%s)))" "${image:--}" "$from" "${priority#primary-facilitator-}" "${branch:--}" "${session:--}" "${detail:-$waiting}"
   done
@@ -1488,7 +1523,7 @@ project_runs() {
   pods=$(kc -n "$ns" get pods -l "$LABEL/part=run" -o go-template='{{range .items}}{{index .metadata.labels "primary-facilitator/run"}}|{{.status.phase}}
 {{end}}') || return 1
   awk -F'|' -v pods="$pods" 'BEGIN { n = split(pods, p, "\n"); for (i = 1; i <= n; i++) { split(p[i], c, "|"); if (c[2] != "" && c[2] != "Pending") on[c[1]] = 1 } }
-    NF >= 12 { sub(/^primary-facilitator-/, "", $5); OFS = "|"; $1 = $1; print $0 "|" (($1 in on) ? 1 : "") }' <<<"$jobs"
+    NF >= 12 { sub(/^primary-facilitator-/, "", $5); sub(/-[0-9]+$/, "", $5); OFS = "|"; $1 = $1; print $0 "|" (($1 in on) ? 1 : "") }' <<<"$jobs"
 }
 
 # stop_result RUN STAGE WAS NEXT WHY — one line for a program: WHY when it was refused.
@@ -1550,6 +1585,7 @@ stop_one() {
   if [ "${REQUEUE:-0}" = 1 ]; then
     # The replacement first: when it is not accepted the run is left as it was.
     ensure_docker_runs
+    queue_rank
     for SHARD in $(seq 1 "$n"); do
       id=$base
       [ -z "$GROUP" ] || id=$base-s$SHARD

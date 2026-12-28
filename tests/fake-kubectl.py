@@ -19,7 +19,7 @@ def jobs(ns):
         j["phase"] = said[0] if said else "Pending"
         j["code"] = said[1] if len(said) > 1 else {"Succeeded": "0", "Failed": "1"}.get(j["phase"], "")
         j["reason"] = said[2] if len(said) > 2 else {"Succeeded": "Completed", "Failed": "Error"}.get(j["phase"], "")
-        if j["ns"] == ns: out.append(j)
+        if j["ns"] == ns or "-A" in a: out.append(j)
     return out
 def drop(n):
     for e in ("", ".phase", ".evicted"):
@@ -32,6 +32,7 @@ if os.path.exists(os.path.join(K, ".down")): sys.exit(1)
 ns = a[a.index("-n") + 1] if "-n" in a else ""
 if "apply" in a:
     y = sys.stdin.read()
+    if "kind: PriorityClass" in y: sys.exit(0)
     g = lambda k: (re.search(r"primary-facilitator/" + k + r': "?([^",}]*)"?', y) or [None, ""])[1]
     name = re.search(r"^  name: (.*)$", y, re.M)[1]
     if os.path.exists(os.path.join(K, ".refuse")) and name.endswith(open(os.path.join(K, ".refuse")).read().strip()): sys.exit(1)
@@ -59,7 +60,9 @@ if "logs" in a:
 if word == "jobs":
     for j in mine:
         ended = j["phase"] in ("Succeeded", "Failed")
-        if "nodeSelector" in line:
+        if ".status.ready" in line:
+            if not ended and j["phase"] == "Pending": print(j["priority"])
+        elif "nodeSelector" in line:
             print("|".join([j["name"], j["group"] or j["name"], j["client"], j["session"], j["priority"], j["stage"], j["created"], j["ref"],
                             j["branch"], j["pipeline-run"], "", "1" if ended else ""]))
         elif "priorityClassName" in line: print(j["name"], j["priority"], j["branch"] or "-", j["session"] or "-", j["size"] or "-", j["client"] or "-", "registry/image:abc123")

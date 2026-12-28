@@ -1,6 +1,9 @@
 # Order in which pending test runs are scheduled when the cluster is full. A higher class jumps
 # the queue; it never evicts a run that is already executing (preemptionPolicy: Never), because
 # a killed test run is wasted work.
+# Between two of them lie the ranks (primary-facilitator-new-999 = 1999, and down): the scheduler does
+# not keep runs of one class in the order they came, so a run is given a class of its own below those
+# that wait already. scripts/test.sh (queue_rank) adds each when it is first needed.
 apiVersion: scheduling.k8s.io/v1
 kind: PriorityClass
 metadata:
