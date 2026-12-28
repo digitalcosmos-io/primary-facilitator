@@ -61,6 +61,27 @@ live() { find "$K" -maxdepth 1 -type f ! -name '.*' ! -name '*.phase' -name "$1"
 until_true() { for _ in $(seq 1 100); do ! "$@" >/dev/null 2>&1 || return 0; sleep 0.2; done; return 1; }
 gone() { [ ! -e "$K/$1" ]; }
 
+# The order of the queue: each run ranks below those of its priority that wait, whatever the project.
+rank() { sed -n 's/.*"priority": "primary-facilitator-\([a-z0-9-]*\)".*/\1/p' "$K/$1"; }
+is_rank() { [ "$(rank "$1")" = "$2" ] || fail "$3: $1 has $(rank "$1"), not $2"; }
+A=$(submit session-a STAGE=lint) B=$(submit session-b STAGE=lint FRESH=1) C=$(submit session-a STAGE=cut)
+is_rank "$A" new-999 'the first to wait'
+is_rank "$B" new-998 'the second to wait'
+is_rank "$C-s1" new-997 'a run cut into shards'
+is_rank "$C-s2" new-997 'its other shard'
+ok 'a run ranks below every run of its priority that waits; the shards of a run share a rank'
+is_rank "$(submit session-a STAGE=suite PRIORITY=fix)" fix-999 'another priority'
+ok 'each priority has ranks of its own'
+expect 0 "^$B .* pending .* new  *work/x" 'status shows the priority without the rank' as session-a scripts/test.sh status
+echo Running >"$K/$C-s1.phase"; echo Running >"$K/$C-s2.phase"; echo Running >"$K/$B.phase"
+is_rank "$(submit session-a STAGE=lint FRESH=1)" new-998 'after the later ones started'
+ok 'a rank is free again once its run started'
+sed -i 's/"primary-facilitator-new-999"/"primary-facilitator-new-1"/' "$K/$A"
+is_rank "$(submit session-a STAGE=lint FRESH=1)" new 'with the ranks used up'
+is_rank "$(submit session-a STAGE=lint FRESH=1)" new 'with a run without a rank waiting'
+ok 'with no rank left a run takes the plain class, behind those that wait'
+rm -f "${K:?}"/* "${STATE:?}"/going/example-project/* 2>/dev/null || true
+
 # Whose a run is.
 R=$(submit session-a STAGE=suite SIZE=large PRIORITY=land)
 grep -q '"session": "session-a"' "$K/$R" && grep -q '"branch": "work/x"' "$K/$R" && grep -q '"client": "lab-client"' "$K/$R" ||

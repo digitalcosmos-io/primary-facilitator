@@ -31,6 +31,10 @@ primary-facilitator run <stage> --on-primary       # on this machine: for when t
 primary-facilitator run <stage> --json             # one JSON object with the verdict on standard output
 ```
 
+Runs of one priority start in the order they were submitted, among those a free place is large
+enough for: a smaller run may still start before a larger one that waits, and now and then one
+submitted seconds before a place comes free.
+
 **Several stages at once.** `make test-run` without `STAGE=` runs every stage of the profile:
 stages that do not need each other are submitted together and run side by side on whatever
 machines have room; a stage that names others in `needs` starts after they pass. If a stage

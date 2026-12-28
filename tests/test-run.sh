@@ -539,6 +539,16 @@ ok 'node capacity: what each test node offers, and what is free of it after runn
 [ "$(cap test,primary | head -n 1)" = 'lab-host-a 10000 26624 10000 26624' ] || fail "the primary is not counted when it takes runs: $(cap test,primary)"
 ok 'node capacity counts the primary when it takes runs'
 expect 0 'place 1 of 2' 'one line for one run, for a follower to say' queue --run unit-run-2 --line
+cp "$Q/pods.json" "$Q/pods.keep"
+python3 - "$Q/pods.json" <<'PY'
+import json, sys
+d = json.load(open(sys.argv[1]))
+for p in d["items"]:
+    if not p["spec"].get("nodeName"): p["spec"]["priorityClassName"] = "primary-facilitator-new-998"
+json.dump(d, open(sys.argv[1], "w"))
+PY
+expect 0 '"priority": "new"' 'the queue names the priority without the rank' queue --json
+mv "$Q/pods.keep" "$Q/pods.json"
 ! grep -q 'can never start' "$OUT" || fail "a run that a node can take was called impossible"
 ok 'a run that one node can take is not marked as never starting'
 # The one node that could take the runs is out of scheduling (maintenance): not impossible. It

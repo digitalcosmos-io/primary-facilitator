@@ -222,6 +222,15 @@
    "source": "docs/findings/k3s-beside-docker.md"
   },
   {
+   "@id": "primary-facilitator:FindingQueueOrder",
+   "@type": "okf:Entity",
+   "label": "queue-order.md",
+   "kind": "document",
+   "path": "docs/findings/queue-order.md",
+   "description": "Why a newer run could start before an older one of the same priority, measured, and the ranks that keep the order.",
+   "source": "docs/findings/queue-order.md"
+  },
+  {
    "@id": "primary-facilitator:FindingStackSizing",
    "@type": "okf:Entity",
    "label": "stack-sizing.md",

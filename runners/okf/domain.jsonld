@@ -91,7 +91,7 @@
    "label": "Base manifests",
    "kind": "manifest",
    "path": "runners/k8s/base",
-   "description": "The facilitator's namespace and the three priority classes (land above fix above new); a higher class jumps the queue and never evicts a running job.",
+   "description": "The facilitator's namespace and the three priority classes (land above fix above new); a higher class jumps the queue and never evicts a running job. The ranks between them, added as runs are submitted, keep runs of one priority in the order they came.",
    "source": "runners/k8s/base/priority-classes.yaml",
    "relatesTo": [
     {
