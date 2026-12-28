@@ -20,8 +20,9 @@ make -s project-add NAME=example-project CHECKOUT="$CO" >/dev/null
 # The registry: one repository of the project, one of another project. SHARED's image is also NEW's.
 DELETED=$PRIMARY_FACILITATOR_LOCAL_DIR/deleted
 cat >"$PRIMARY_FACILITATOR_LOCAL_DIR/registry.py" <<PY
-import http.server, json, sys
-tags = {"primary-facilitator/example-project/api": {"$OLD": "sha256:a", "$SHARED": "sha256:b", "$NEW": "sha256:b", "$UNKNOWN": "sha256:c", "latest": "sha256:d"},
+import http.server, json, sys, urllib.parse
+tags = {"primary-facilitator/another-project/api": {"$OLD": "sha256:f"},
+        "primary-facilitator/example-project/api": {"$OLD": "sha256:a", "$SHARED": "sha256:b", "$NEW": "sha256:b", "$UNKNOWN": "sha256:c", "latest": "sha256:d"},
         "primary-facilitator/other-project/api": {"$OLD": "sha256:e"}}
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -30,7 +31,13 @@ class H(http.server.BaseHTTPRequestHandler):
         for k, v in headers: self.send_header(k, v)
         self.end_headers(); self.wfile.write(body)
     def do_GET(self):
-        if self.path.startswith("/v2/_catalog"): return self.send(json.dumps({"repositories": sorted(tags)}).encode())
+        if self.path.startswith("/v2/_catalog"):
+            # As the real one: a page above 1000 is refused, and a Link names the next. One name a page.
+            q = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(self.path).query))
+            if int(q.get("n", 100)) > 1000: return self.send_error(400)
+            left = [r for r in sorted(tags) if r > q.get("last", "")]
+            link = [("Link", '</v2/_catalog?last=%s&n=1>; rel="next"' % urllib.parse.quote(left[0], safe=""))] if left[1:] else []
+            return self.send(json.dumps({"repositories": left[:1]}).encode(), link)
         repo = self.path[4:].rsplit("/tags/list", 1)[0]
         self.send(json.dumps({"name": repo, "tags": sorted(tags[repo])}).encode())
     def do_HEAD(self):
@@ -57,7 +64,7 @@ grep -qx '/v2/primary-facilitator/example-project/api/manifests/sha256:a' "$DELE
 grep -q 'sha256:b' "$DELETED" && fail "an image a newer commit is also tagged with was deleted"
 grep -q "kept primary-facilitator/example-project/api:${SHARED:0:12}" "$OUT" || fail "the shared image was not said to be kept"
 ok 'an image also tagged with a newer commit stays'
-grep -q 'sha256:c\|sha256:d\|sha256:e' "$DELETED" && fail "an unknown commit, a named tag or another project's tag was deleted"
+grep -q 'sha256:c\|sha256:d\|sha256:e\|sha256:f' "$DELETED" && fail "an unknown commit, a named tag or another project's tag was deleted"
 ok "a commit not found here, a named tag and another project's tags stay"
 grep -q '1 of a commit not found here kept' "$OUT" || fail "the unknown commit is not counted"
 : >"$DELETED"

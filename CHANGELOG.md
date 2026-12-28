@@ -28,6 +28,9 @@ project written against the old one would break; it is stated with each version.
   `make primary-check` fails when Docker is missing or refuses this user. A failed image build is
   kept and the command to repeat it is printed whole. `project suggest` names only stages that can
   run, and `project audit` lists stage names that cannot.
+- **`make image-prune-commits` works against the real registry again.** It asked for the list of
+  repositories in one page of 10000, which the registry refuses with a 400; it now reads the list
+  page by page.
 
 ## 0.2.8 — 2026-12-25 (contract 1)
 

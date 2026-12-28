@@ -387,7 +387,7 @@ def words(a, project=None):
             parts.append(a["held_by"])
     if a["held_back"]:
         parts.append(", ".join(f"{n['node']} ({n['why']})" for n in a["held_back"])
-                     + " could take it: on the primary, make node-resume once the machine is on")
+                     + " could take it: on the primary, make node-resume NODE=<name> once the machine is on")
     if a["never_on"]:
         parts.append("never on " + "; ".join(f"{n['node']}: {n['why']}" for n in a["never_on"]))
     return "; ".join(parts)
