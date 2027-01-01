@@ -1,5 +1,5 @@
 #@ cluster The k3s test cluster on enrolled nodes
-.PHONY: cluster-destroy cluster-init cluster-join cluster-leave cluster-registry cluster-services cluster-status cluster-upgrade cluster-usage
+.PHONY: cluster-destroy cluster-init cluster-join cluster-leave cluster-registry cluster-report cluster-services cluster-status cluster-upgrade cluster-usage
 
 cluster-destroy: ## Remove k3s from every node and from this machine (asks to confirm)
 	@scripts/cluster.sh destroy
@@ -15,6 +15,9 @@ cluster-leave: ## Drain NODE=<name>, remove it from the cluster and uninstall k3
 
 cluster-registry: ## Run the image registry on this machine and point every node at it [REGISTRY_PORT=5000] [IMAGE_CACHE_PORT=]
 	@scripts/cluster.sh registry
+
+cluster-report: ## Read-only: the machines and the queue now, and the runs of the last HOURS: pass rate, times and waits per day, stage and node, and what each failed run failed on, marked when the same commit also passed [HOURS=72] [PROJECT=…]
+	@HOURS="$(HOURS)" PROJECT="$(PROJECT)" scripts/cluster.sh report
 
 cluster-services: ## Apply the base manifests: namespace and priority classes for test runs
 	@scripts/cluster.sh services

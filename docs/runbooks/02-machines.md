@@ -31,7 +31,8 @@ show: look at the machine), `slowed-by-heat-to-N%` and `clock-held-at-N%` when i
 below its full speed (runbook 6), and `busy-outside-the-cluster` when a
 machine is working although no job has reserved anything there (not in the minutes after a run
 ends, while its load only fades). `make cluster-status` and
-`make test-queue` show only the reserved side.
+`make test-queue` show only the reserved side. `make cluster-report` puts this table, the queue and
+the last days' runs on one page (runbook 4).
 
 ## Prepare, survey, cool — proven on four machines
 

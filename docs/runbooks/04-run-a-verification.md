@@ -246,6 +246,23 @@ the whole pod (runner and daemon). A line marked `inner` had its containers unme
 summary lists it under "Read with care" and suggests no size from it. Runs from before usage
 was recorded have none. The files are plain text and yours: delete `runs.tsv` to start over.
 
+## How the cluster has done lately
+
+```sh
+make cluster-report              # the last 72 hours; HOURS=24 for one day, PROJECT=<name> for one project
+```
+
+First the machines and the queue as they are now, then the runs that ended in that time, from the
+same record: how many passed, failed, were stopped or gave no verdict, with times and waits per
+day, per stage and per node. `SHARE` shows the stage that takes the most machine time, and
+`CPU_RESERVED` how much of a node the runs asked for. Each shard counts as a run.
+
+Last, the failed runs, grouped by the first failed test their log names. `INTERMITTENT` means the
+same commit also passed that stage: the code alone does not explain the failure. A group of several
+runs on different commits without that mark is as likely a broken test as broken code. The reason is
+read from the log by the forms common test runners print, so it is a pointer: read the log itself
+with `make test-logs RUN=<id>`. Read only.
+
 ## Find a run again
 
 ```sh

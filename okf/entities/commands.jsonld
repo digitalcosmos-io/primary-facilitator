@@ -218,6 +218,28 @@
    ]
   },
   {
+   "@id": "primary-facilitator:CmdClusterReport",
+   "@type": "okf:Entity",
+   "label": "make cluster-report",
+   "kind": "command",
+   "group": "cluster",
+   "status": "done",
+   "description": "Read-only: the machines and the queue now, and the runs of the last HOURS: pass rate, times and waits per day, stage and node, and what each failed run failed on, marked when the same commit also passed [HOURS=72] [PROJECT=…]",
+   "path": "make/cluster.mk",
+   "subsystem": "primary-facilitator:ClusterBootstrap",
+   "source": "make/cluster.mk",
+   "relatesTo": [
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptCluster"
+    },
+    {
+     "predicate": "runs",
+     "target": "primary-facilitator:ScriptReport"
+    }
+   ]
+  },
+  {
    "@id": "primary-facilitator:CmdClusterServices",
    "@type": "okf:Entity",
    "label": "make cluster-services",

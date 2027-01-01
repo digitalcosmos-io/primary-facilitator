@@ -209,6 +209,19 @@
    "relatesTo": []
   },
   {
+   "@id": "primary-facilitator:ScriptReport",
+   "@type": "okf:Entity",
+   "label": "report.py",
+   "kind": "script",
+   "path": "scripts/report.py",
+   "description": "What the recorded runs of the last hours say (config/local/state/benchmarks/*/runs.tsv): pass rate, times and waits per day, stage and node, the share of each node's CPU that was reserved, and the failed runs grouped by the first failed test their kept log names, marked when the same commit also passed the same stage and shard. Read only; behind `make cluster-report`. Standard library only.",
+   "subsystem": "primary-facilitator:TestJobs",
+   "partOf": "primary-facilitator:DirScripts",
+   "source": "scripts/report.py",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": []
+  },
+  {
    "@id": "primary-facilitator:TestPipeline",
    "@type": "okf:Entity",
    "label": "pipeline.sh",
@@ -460,6 +473,28 @@
     {
      "predicate": "tests",
      "target": "primary-facilitator:ScriptRegistryPrune"
+    }
+   ]
+  },
+  {
+   "@id": "primary-facilitator:TestClusterReport",
+   "@type": "okf:Entity",
+   "label": "cluster-report.sh",
+   "kind": "test",
+   "path": "tests/cluster-report.sh",
+   "description": "Test of cluster-report over a written record and logs: counts and pass rate, the window, stopped runs and runs without a verdict kept out of the rate, reasons read from several test runners' output, an intermittent failure told from a red commit, and a report without a cluster.",
+   "subsystem": "primary-facilitator:DevGates",
+   "partOf": "primary-facilitator:DirTests",
+   "source": "tests/cluster-report.sh",
+   "verify": "make dev-lint dev-test",
+   "relatesTo": [
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptReport"
+    },
+    {
+     "predicate": "tests",
+     "target": "primary-facilitator:ScriptCluster"
     }
    ]
   },
