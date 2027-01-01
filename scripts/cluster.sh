@@ -391,6 +391,33 @@ cmd_cluster_usage() {
   say "slowed-by-heat-to-N%: its clock is held down while it is hot. clock-held-at-N%: held down although it is cool: runbook 6, 'A machine is slower than it was'."
 }
 
+# The machines and the queue now, then what the recorded runs of the last HOURS say. Without the
+# cluster, or a machine, the record still answers: that is when it is wanted most.
+cmd_cluster_report() {
+  local hours=${HOURS:-72} project=${PROJECT:-} dir
+  [[ $hours =~ ^[1-9][0-9]{0,3}$ ]] || die "HOURS must be a whole number of hours, 1 to 9999: $hours"
+  [[ $project =~ ^[a-z0-9-]*$ ]] || die "PROJECT must be a project's name: $project"
+  [ -z "$project" ] || [ -d "$STATE/benchmarks/$project" ] || die "no runs of a project '$project' are recorded (make project-list)"
+  if dry; then plan @local "read-only: nodes, usage and queue now (from the cluster and over SSH); the runs recorded in $STATE/benchmarks/${project:-*}/runs.tsv in the last $hours hours, and the logs of those that failed"; return; fi
+  dir=$(mktemp -d)
+  # Side by side: each waits for other machines.
+  (kc --request-timeout=10s get nodes) >"$dir/nodes" 2>&1 &
+  (NODE='' cmd_cluster_usage) >"$dir/usage" 2>&1 &
+  "$ROOT/scripts/test.sh" queue >"$dir/queue" 2>&1 &
+  node_capacity >"$dir/capacity" 2>/dev/null || true
+  wait
+  say "Now ($(date -u '+%Y-%m-%d %H:%M') UTC)"
+  say
+  cat "$dir/nodes"
+  say
+  sed '/^$/,$d' "$dir/usage"  # without its legend: make cluster-usage prints it
+  say
+  cat "$dir/queue"
+  say
+  python3 "$ROOT/scripts/report.py" --state "$STATE" --hours "$hours" --project "$project" <"$dir/capacity"
+  rm -rf "$dir"
+}
+
 cmd_cluster_status() {
   if dry; then plan @local "kubectl get nodes; per node: allocatable and requested CPU and memory"; return; fi
   local lost
@@ -622,10 +649,11 @@ case ${1:-} in
   join) cmd_cluster_join ;;
   status) cmd_cluster_status ;;
   usage) cmd_cluster_usage ;;
+  report) cmd_cluster_report ;;
   machines) machines_report ;;
   services) cmd_cluster_services ;;
   registry) cmd_cluster_registry ;;
   leave) cmd_cluster_leave ;;
   destroy) cmd_cluster_destroy ;;
-  *) die "usage: $0 init|join|status|usage|services|registry|leave|destroy|upgrade" ;;
+  *) die "usage: $0 init|join|status|usage|report|services|registry|leave|destroy|upgrade" ;;
 esac

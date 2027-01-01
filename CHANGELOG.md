@@ -5,6 +5,11 @@ project written against the old one would break; it is stated with each version.
 
 ## Unreleased (contract 1)
 
+- **`make cluster-report` says how the cluster is doing and has done**: the machines and the queue now,
+  then the recorded runs of the last 72 hours (`HOURS=`): pass rate, times and waits per day, stage and
+  node, and the failed runs grouped by what failed first in their log. A failure is marked
+  `INTERMITTENT` when the same commit also passed that stage. It answers from the record when the cluster
+  does not.
 - **Runs of one priority start in the order they were submitted.** The scheduler resets a waiting
   run's age at every try that finds no room, so a newer run of the same size got the free place about
   as often as the older one. Each run now has a rank within its priority; only one submitted seconds before a
